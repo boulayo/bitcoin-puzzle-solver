@@ -376,17 +376,17 @@ step "end-to-end"
 if [ "$QUICK" = quick ]; then E2E_QUICK=1 run tests/e2e.sh build/pzsolve; else run tests/e2e.sh build/pzsolve; fi
 }
 
-# pzpeer and pzsign on this system, in a build folder of their own: the unit tests of src/peer, and the tests of pzsign where a C++
-# compiler and its OpenSSL are there (signer/openssl.sh builds it into build/openssl: make signer)
+# pzpeer and pzsign on this system, in a build folder of their own: pzsign and its tests where a C++ compiler and its OpenSSL are
+# there (signer/openssl.sh builds it into build/openssl: make signer), then the unit tests of src/peer, which sign with that pzsign
 sec_peer() {
-step "pzpeer: the unit tests of src/peer"
-run make BUILD=build/peerv -j"$(nproc)" peer-test >"$T/peer.log" 2>&1 && echo "  OK make peer-test" || tail -20 "$T/peer.log"
 step "pzsign: its self-test and two sessions relayed by signer/test.py"
 if command -v c++ >/dev/null && [ -e build/openssl/lib/libcrypto.a ]; then
   run make BUILD=build/peerv OSSL=build/openssl -j"$(nproc)" signer-test >"$T/signer.log" 2>&1 && echo "  OK make signer-test" || tail -20 "$T/signer.log"
 else
   echo "  no C++ compiler, or no build/openssl (make signer builds it): skipped"
 fi
+step "pzpeer: the unit tests of src/peer"
+run make BUILD=build/peerv -j"$(nproc)" peer-test >"$T/peer.log" 2>&1 && echo "  OK make peer-test" || tail -20 "$T/peer.log"
 }
 
 # ASan/UBSan: build, self-test, unit tests, library, campaigns
@@ -424,8 +424,10 @@ rm -rf "$T/a8"; run_until 'grep -q "table 32.00 MiB" "$T/a8/a/log.txt" 2>/dev/nu
 sec_asanocl() {
 step "AddressSanitizer + UndefinedBehaviorSanitizer: GPU paths"
 export ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
-rm -rf "$T/a4"; run env PZ_OPENCL_ALL=1 build/asan/pzsolve hunt -p 26 -a "$A" -c a -d "$T/a4" --ui log -q --gpu 0 --no-cpu
-check_found "$T/a4/a" "$K" && echo "  OK linear on OpenCL (ASan)" || echo "  (OpenCL not available or not used: ignored)"
+rm -rf "$T/a4"; OCL=$(env PZ_OPENCL_ALL=1 build/asan/pzsolve hunt -p 26 -a "$A" -c a -d "$T/a4" --ui log -q --gpu 0 --no-cpu 2>&1); RC=$?
+if grep -q "no GPU device found" <<<"$OCL"; then echo "  no OpenCL device (pocl gives one): skipped"
+elif [ $RC = 0 ] && check_found "$T/a4/a" "$K"; then echo "  OK linear on OpenCL (ASan)"
+else tail -20 <<<"$OCL"; echo "  FAIL linear on OpenCL (ASan)"; fail=$((fail+1)); fi
 
 $MOCK ASAN_OPTIONS=detect_leaks=1 build/asan/pzsolve selftest 2>&1 | grep -q "Mock CUDA GPU (CPU) via CUDA  *kernels identical to the CPU" && echo "  OK GPU self-test via CUDA (ASan)" || { echo "  FAIL GPU self-test via CUDA (ASan)"; fail=$((fail+1)); }
 }
@@ -596,7 +598,8 @@ finish() {
 }
 
 echo "verify: $NSEC sections, up to $JOBS at a time${QUICK:+ (quick)}; the output of each one comes when it ends"
-make clean >/dev/null || { echo "verify: make clean failed"; exit 2; }   # build/ from scratch: the sections build in it, or below it
+# build/ from scratch: the sections build in it, or below it. The OpenSSL of pzsign stays: minutes to build, and none of this code
+[ ! -d build ] || find build -mindepth 1 -maxdepth 1 ! -name openssl -exec rm -rf {} + || { echo "verify: build/ cannot be emptied"; exit 2; }
 while [ ${#PENDING[@]} -gt 0 ] || [ ${#STARTED[@]} -gt 0 ]; do
   while [ ${#STARTED[@]} -lt "$JOBS" ]; do
     n=$(pick)

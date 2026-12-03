@@ -130,17 +130,20 @@ the exit status is not zero when anything failed. `verify.sh quick` takes about 
 7. the **aarch64** build, cross-compiled and run under QEMU (the NEON and SHA-256 code of the library and of the engines);
 8. the **Windows** programs (static MinGW-w64) under Wine: `check_binary.sh windows` on `pzsolve.exe` and `pzpeer.exe`, the unit
    tests of both, the self-test and campaigns of pzsolve with the simulated driver as `nvcuda.dll`, and three `pzpeer.exe` nodes
-   that find each other.
+   that find each other;
+9. **pzpeer and pzsign** on this machine: the unit tests of `src/peer` (`make peer-test`) and, where `make signer` was run
+   before (it builds OpenSSL into `build/openssl`, which `verify.sh` keeps), the self-test of pzsign, two sessions of it, and the
+   two-party signing in the tests of pzpeer.
 
-A step whose tools are not installed (Valgrind, QEMU, MinGW-w64, Wine) is skipped with a message. If the machine has a GPU (CUDA
-or OpenCL), also run `pzsolve selftest` and `pzsolve bench` and check that the GPU self-test passes.
+A step whose tools are not installed (Valgrind, QEMU, MinGW-w64, Wine, an OpenCL device) is skipped with a message. If the machine
+has a GPU (CUDA or OpenCL), also run `pzsolve selftest` and `pzsolve bench` and check that the GPU self-test passes.
 
-**pzpeer and pzsign on Linux and macOS are tested by the CI, not by `verify.sh`**: one more reason why a release needs a green CI.
-Besides the build and the self-test of pzsolve on the five platforms and its unit tests, `ci.yml` runs `make peer-test` with the
-real pzsign, the unit tests of pzpeer and its fuzzer under ASAN, UBSAN and TSAN, pzsign under TSAN, and on a Bitcoin Core in
-regtest the session of two homes, the whole network with a node and with the light chain, `pzpeer sweep` and the shared linear
-search (`tests/peer/e2e_*.sh`); also `tools/check_binary.sh`, `tools/gen_puzzles.py --check`, `tools/check_docs.sh` and
-`make test-shani` (the SHA-extension code under QEMU).
+**The CI tests pzpeer and pzsign further than `verify.sh`**: one more reason why a release needs a green CI. Besides the build and
+the self-test of pzsolve on the five platforms and its unit tests, `ci.yml` runs `make peer-test` with the real pzsign, the unit
+tests of pzpeer and its fuzzer under ASAN, UBSAN and TSAN, pzsign under TSAN, and on a Bitcoin Core in regtest the session of two
+homes, the whole network with a node and with the light chain, `pzpeer sweep` and the shared linear search
+(`tests/peer/e2e_*.sh`); also `tools/check_binary.sh`, `tools/gen_puzzles.py --check`, `tools/check_docs.sh` and `make test-shani`
+(the SHA-extension code under QEMU).
 
 Two checks that no workflow gates a release on:
 

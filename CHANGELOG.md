@@ -155,6 +155,8 @@ pzpeer and pzsign have not run on a public network yet:
   from it: the reports give no speed and "Time left: unknown".
 - `near.txt`: a last line that a crash cut short is removed before the next session writes (the next line was joined to it).
 - `bench --variants` marked a launch length as "saved" when nothing was saved.
+- `tools/verify.sh` keeps `build/openssl`, which its own clean removed: its tests of pzsign, and of the two-party signing in
+  the tests of pzpeer, were always skipped. Without an OpenCL device its sanitizer step is skipped, not counted as a failure.
 
 ### Security
 
