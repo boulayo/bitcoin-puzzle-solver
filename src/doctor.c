@@ -52,14 +52,14 @@ static void check_system(const sysinfo_t *s)
     doctor_line('i', "CPU: %s", s->model);
     doctor_line('i', "%d usable logical threads, %d physical cores", s->ncpu, s->ncore);
     if (s->ncpu > s->ncore && s->ncore > 0)
-        doctor_line('i', "hyper-threading/SMT is on: kangaroo runs faster with all threads; for the linear search see 'bench' (one thread per core is sometimes better)");
+        doctor_line('i', "SMT is on: the kangaroo is faster with all the threads; for the linear search see 'bench'");
     pz_fmt_bytes((double)s->mem_total, ram_total_text, sizeof ram_total_text);
     pz_fmt_bytes((double)s->mem_avail, ram_avail_text, sizeof ram_avail_text);
-    if (s->mem_avail < ((u64)2 << 30)) doctor_line('w', "available RAM %s of %s: low (kangaroo and BSGS keep their tables in RAM: close other programs or use --mem)", ram_avail_text, ram_total_text);
+    if (s->mem_avail < ((u64)2 << 30)) doctor_line('w', "RAM: %s available of %s: little for the tables of the kangaroo and BSGS", ram_avail_text, ram_total_text);
     else doctor_line('o', "RAM: %s total, %s available", ram_total_text, ram_avail_text);
     if (gpu_count_usable() <= 0) return;                       /* the priority of the threads that serve the GPUs */
-    if (pz_boost_possible()) doctor_line('i', "high priority for the GPU threads: possible (the first-run tuning tries it by itself; PZ_PRIO_GPU=yes|no forces it)");
-    else doctor_line('i', "high priority for the GPU threads: not possible for this user (on Linux it needs root or CAP_SYS_NICE): stays normal");
+    if (pz_boost_possible()) doctor_line('i', "high priority for the GPU threads: possible (the tuning tries it; PZ_PRIO_GPU=yes|no decides it)");
+    else doctor_line('i', "high priority for the GPU threads: not allowed for this user (on Linux: root or CAP_SYS_NICE)");
 }
 
 static void check_cpu_engines(void)
@@ -173,7 +173,7 @@ static void check_campaigns(const char *base)
         snprintf(file, sizeof file, "%s/log.txt", dir);
         const long long sleeps = pz_file_count(file, "system suspension detected");   /* streamed: after months the log is tens of MB */
         doctor_line(found ? 'o' : 'i', "%-10s %-9s %s: %s, last save %s", name, mode_name(c.mode), pz, state, age);
-        if (sleeps > 0) doctor_line('i', "%-10s system suspensions detected during the campaign: %lld (handled: suspended time is not counted and the state is saved)", name, sleeps);
+        if (sleeps > 0) doctor_line('i', "%-10s system suspensions detected during the campaign: %lld (their time is not counted)", name, sleeps);
     }
     for (size_t k = 0; k < ncampaigns; k++) free(names[k]);
     free(names);
@@ -216,7 +216,7 @@ static void check_env(void)
     section("Environment variables PZ_*");
     const int n = pz_env_each_pz(env_entry_line, NULL);
     if (!n) doctor_line('i', "none set");
-    else doctor_line('w', "%d PZ_* variable%s set: %s the behavior (tuning, GPU, engines); if you did not set %s yourself, remove %s", n, n == 1 ? "" : "s",
+    else doctor_line('w', "%d PZ_* variable%s set: %s what the program does; remove %s unless you set %s", n, n == 1 ? "" : "s",
                      n == 1 ? "it changes" : "they change", n == 1 ? "it" : "them", n == 1 ? "it" : "them");
 }
 
@@ -233,7 +233,7 @@ int doctor_run(int argc, char **argv)
     }
     sysinfo_t s;
     sysinfo_detect(&s);
-    pz_fputs_wrap(stdout, "pzsolve doctor - checks the program, the machine and the saved state (paste this page if you ask for help)\n", PZ_LINE_MAX, 2);
+    printf("pzsolve doctor: the program, the machine and the campaigns\n(paste this page when you ask for help)\n");
     check_program();
     check_system(&s);
     check_primitives();

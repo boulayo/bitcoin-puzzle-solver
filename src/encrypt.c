@@ -44,8 +44,9 @@ static unsigned enc_log2n(void)
     if (!g_env.test_seal_log2n) return PZ_SEAL_SCRYPT_LOG2N;
     if (!warned) {
         warned = true;
-        fprintf(stderr, "WARNING: PZ_TEST_SEAL_LOG2N=%d: the key of the password is derived at a test cost (2^%d instead of 2^%d): a password protected this way is weak.\n"
-                        "         This variable is for the tests of the program only.\n", g_env.test_seal_log2n, g_env.test_seal_log2n, PZ_SEAL_SCRYPT_LOG2N);
+        pz_printf_wrap(stderr, 9, "WARNING: PZ_TEST_SEAL_LOG2N=%d: the key of the password is made at a test cost (2^%d, not 2^%d), which protects "
+                       "the password badly. This variable is for the tests of the program only.\n", g_env.test_seal_log2n, g_env.test_seal_log2n,
+                       PZ_SEAL_SCRYPT_LOG2N);
     }
     return (unsigned)g_env.test_seal_log2n;
 }
@@ -108,13 +109,6 @@ bool enc_key_from_password(pz_u256 *d, const char *pw, size_t pwlen)
     return ok;
 }
 
-void enc_print_password_advice(FILE *f)
-{
-    fputs("The password is all that protects the encrypted key: anyone who knows the public key can try passwords against it offline, as fast as\n"
-          "their computers allow (the derivation costs about a second and 256 MiB per guess, which slows a guess down but does not stop one).\n"
-          "Use 7 or more random words (diceware: about 90 bits) or 20 or more random characters. If you lose the password, the key is lost.\n", f);
-}
-
 static size_t utf8_chars(const char *s)
 {
     size_t n = 0;
@@ -132,11 +126,9 @@ void enc_password_to_pubkey(bool hunt, pz_ge *q, u8 q33[33])
     if (!pz_mem_lock(pw, sizeof pw) || !pz_mem_lock(pw2, sizeof pw2)) pz_log(PZ_LOG_DEBUG, "the password buffers could not be locked in RAM (limit on locked memory)");
     const bool tty = pz_stdin_is_terminal();
     if (hunt) {
-        fputs("The key that this campaign finds will be encrypted to a key made from a password that you type now.\n"
-              "Use this only on a computer you trust while you type: whatever sees the keyboard, the terminal or the memory of this program at this\n"
-              "moment can capture the password and then open the encrypted key. It protects what happens AFTER this first step (an unattended machine,\n"
-              "files, backups, disks returned after the rental), not a hostile machine from the start. The safer way is 'pzsolve encrypt-keygen' on a\n"
-              "computer you trust and 'hunt --encrypt-pubkey'.\n", stderr);
+        pz_printf_wrap(stderr, 2, "The key this campaign finds will be encrypted to a public key made from the password you type now. Do it only on "
+                       "a computer you trust at this moment: what sees the keyboard or the memory of the program now can capture the password. "
+                       "Safer: 'pzsolve encrypt-keygen' on a computer you trust, and 'hunt --encrypt-pubkey'.\n");
     }
     const int n = pz_read_secret("Password: ", pw, sizeof pw, false);
     const char *fail = NULL;
@@ -150,8 +142,8 @@ void enc_password_to_pubkey(bool hunt, pz_ge *q, u8 q33[33])
     if (!fail) {
         const size_t chars = utf8_chars(pw);
         if (chars < ENC_PASSWORD_ADVISED)
-            fprintf(stderr, "WARNING: the password has only %zu character%s (at least %d are advised, and 7 random words or 20 random characters are better):\n"
-                            "         anyone who sees the public key can guess a short password offline.\n", chars, chars == 1 ? "" : "s", ENC_PASSWORD_ADVISED);
+            pz_printf_wrap(stderr, 9, "WARNING: the password has only %zu character%s: whoever has the public key can guess a short password. Use 7 "
+                           "random words or 20 random characters.\n", chars, chars == 1 ? "" : "s");
         fputs("Deriving the key from the password (about a second)...\n", stderr);
         if (!enc_key_from_password(&d, pw, (size_t)n)) fail = "not enough memory for the key derivation (256 MiB)";
     }

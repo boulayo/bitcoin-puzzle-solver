@@ -62,6 +62,8 @@ typedef struct {
     bool net;                    /* a shared walk (--jump-seed, --start-key: docs/NETWORK.md 6): seed is the start key, in memory only */
     u8 net_jumpseed[32];         /* the public seed of the jump table */
     char net_keyid[17];          /* seed_to_id of the start key: a resume with another key is refused */
+    char test_herd;              /* PZ_TEST_HERD at the creation of a kangaroo campaign: 't' only its tame species walk, 'w' only its wild
+                                  * ones, and it finds no key alone (the tests of two homes that must meet); 0: all of them */
     bool has_step;               /* --step: the keys are step_base + i * step for the index i of the range (1 to their number); the
                                   * engines count, the campaign schedules and the reports measure in i (docs/USAGE.md, section 3) */
     pz_u256 step, step_base;     /* step_base = START - step mod n, so that START, the first key, is i = 1 */

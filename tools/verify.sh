@@ -1,6 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Full verification before a release: unit tests, end-to-end, ASan/UBSan, TSan, Valgrind, aarch64 under QEMU, Windows under Wine.
+# Full verification before a release: unit tests (pzsolve, pzpeer, pzsign), end-to-end, ASan/UBSan, TSan, Valgrind, aarch64 under QEMU,
+# Windows under Wine.
 # Usage: tools/verify.sh [-j N] [quick]      (quick = shorter end-to-end)
 #
 # The checks are grouped in sections (the table SECTIONS below) that run at the same time, up to N of them (-j N, default the number of
@@ -46,8 +47,9 @@ ifma_env() {
   elif PZ_ASSUME_IFMA=1 build/pzcore/t_fev52 >/dev/null 2>&1; then echo PZ_ASSUME_IFMA=1
   else echo PZ_IFMA_UNUSED=1; fi
 }
-# outhas PATTERN COMMAND...: the whole output is captured first (grep -q exiting early would kill the command with SIGPIPE, and pipefail turns that into a failure)
-outhas() { local pat=$1 o; shift; o=$("$@" 2>&1); grep -q -- "$pat" <<<"$o"; }
+# outhas PATTERN COMMAND...: the whole output is captured first (grep -q exiting early would kill the command with SIGPIPE, and pipefail
+# turns that into a failure), and its lines are joined: the program wraps its texts at 80 columns
+outhas() { local pat=$1 o; shift; o=$("$@" 2>&1 | tr -s '\n ' '  '); grep -q -- "$pat" <<<"$o"; }
 check_found() { grep -q "private key hex: 0x${2#0x}" "$1/FOUND.txt" 2>/dev/null; }
 # The timed checks wait for a state with a deadline (WAIT seconds) instead of sleeping a fixed time, so that a loaded machine only makes
 # them slower (the helpers are those of tests/e2e.sh)
@@ -185,11 +187,12 @@ step "bench, widths and PZ_PRIO_GPU (simulated GPU)"
 outhas "copy bandwidth" $MOCK PZ_GPU_TUNE=1 build/pzsolve bench --gpu-only && echo "  OK GPU bench (bandwidth and throughput probes) via CUDA" || { echo "  FAIL GPU bench via CUDA"; fail=$((fail+1)); }
 outhas "the first configuration measured again" $MOCK PZ_GPU_TUNE=1 PZ_BENCH_SCALE=0.15 build/pzsolve bench --together -t 1 && echo "  OK bench --together via CUDA" || { echo "  FAIL bench --together via CUDA"; fail=$((fail+1)); }
 outhas "the first configuration measured again" $MOCK PZ_GPU_TUNE=1 PZ_BENCH_SCALE=0.15 build/pzsolve bench --together --linear -t 1 && echo "  OK bench --together --linear via CUDA" || { echo "  FAIL bench --together --linear via CUDA"; fail=$((fail+1)); }
-# nothing printed is longer than 128 columns, GPUs included (log records are one line each when stderr is not a terminal: not counted)
-width() { grep -v -E '^\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] ' | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }'; }
+# nothing printed is longer than 80 columns, GPUs included, but a word that cannot be broken, alone on its line (log records are one
+# line each when stderr is not a terminal: not counted)
+width() { grep -v -E '^\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] ' | awk 'NF > 1 { if (length($0) > m) m = length($0) } END { print m + 0 }'; }
 for c in "build/pzsolve devices" "build/pzsolve selftest" "build/pzsolve bench --gpu-only" "build/pzsolve bench --together -t 1" "build/pzsolve bench --together --linear -t 1"; do
   w=$($MOCK PZ_GPU_TUNE=1 PZ_BENCH_SCALE=0.15 $c 2>&1 | width)
-  [ "$w" -le 128 ] && echo "  OK '${c#build/pzsolve }' via CUDA: lines of at most 128 columns ($w)" || { echo "  FAIL '${c#build/pzsolve }' via CUDA: a line of $w columns"; fail=$((fail+1)); }
+  [ "$w" -le 80 ] && echo "  OK '${c#build/pzsolve }' via CUDA: lines of at most 80 columns ($w)" || { echo "  FAIL '${c#build/pzsolve }' via CUDA: a line of $w columns"; fail=$((fail+1)); }
 done
 # priority of the threads serving the GPUs: PZ_PRIO_GPU=yes|no fixes it (no measurement); in auto mode it is measured,
 # but only where the system lets the program raise a thread's priority (root / CAP_SYS_NICE on Linux)
@@ -321,7 +324,7 @@ MC="$T/mc"; mkdir -p "$MC/p140"
 printf 'PZDP2\n' > "$MC/p140/dp.bin"; head -c 32 /dev/zero >> "$MC/p140/dp.bin"; cp "$MC/p140/dp.bin" "$T/dp.old"
 build/pzsolve hunt -p 140 -s "$NS" --dp-bits 22 --node 2 --no-gpu -t 2 --mem 0.05 -c p140 -d "$MC" --ui log >"$T/old.log" 2>&1 && { echo "  FAIL hunt accepted a dp.bin of an older layout"; fail=$((fail+1)); } \
   || { grep -q "does not belong to this campaign" "$T/old.log" && cmp -s "$MC/p140/dp.bin" "$T/dp.old" && echo "  OK hunt refuses a dp.bin of an older kangaroo layout and leaves it alone" || { echo "  FAIL old dp.bin"; fail=$((fail+1)); }; }
-outhas "not the log of this campaign" build/pzsolve merge -c p140 -d "$MA" -f "$T/dp.old" && echo "  OK merge refuses a log of an older kangaroo layout" || { echo "  FAIL merge of an old log"; fail=$((fail+1)); }
+outhas "not a log of this campaign" build/pzsolve merge -c p140 -d "$MA" -f "$T/dp.old" && echo "  OK merge refuses a log of an older kangaroo layout" || { echo "  FAIL merge of an old log"; fail=$((fail+1)); }
 # a dp.bin of a NEWER version ("PZDP6") is not an older layout: hunt refuses it and leaves it alone (no dp.bin.v6), merge says where it comes from
 MD="$T/md"; mkdir -p "$MD/p140"
 printf 'PZDP6\n' > "$MD/p140/dp.bin"; head -c 64 /dev/zero >> "$MD/p140/dp.bin"; cp "$MD/p140/dp.bin" "$T/dp.new"
@@ -371,6 +374,19 @@ build/pzsolve hunt -p 26 -a "$A" -m linear -c bad -d "$T/limbad" --limit 50 --re
 sec_e2e() {
 step "end-to-end"
 if [ "$QUICK" = quick ]; then E2E_QUICK=1 run tests/e2e.sh build/pzsolve; else run tests/e2e.sh build/pzsolve; fi
+}
+
+# pzpeer and pzsign on this system, in a build folder of their own: the unit tests of src/peer, and the tests of pzsign where a C++
+# compiler and its OpenSSL are there (signer/openssl.sh builds it into build/openssl: make signer)
+sec_peer() {
+step "pzpeer: the unit tests of src/peer"
+run make BUILD=build/peerv -j"$(nproc)" peer-test >"$T/peer.log" 2>&1 && echo "  OK make peer-test" || tail -20 "$T/peer.log"
+step "pzsign: its self-test and two sessions relayed by signer/test.py"
+if command -v c++ >/dev/null && [ -e build/openssl/lib/libcrypto.a ]; then
+  run make BUILD=build/peerv OSSL=build/openssl -j"$(nproc)" signer-test >"$T/signer.log" 2>&1 && echo "  OK make signer-test" || tail -20 "$T/signer.log"
+else
+  echo "  no C++ compiler, or no build/openssl (make signer builds it): skipped"
+fi
 }
 
 # ASan/UBSan: build, self-test, unit tests, library, campaigns
@@ -529,6 +545,7 @@ SECTIONS="
    merge      build    190
    parts      build    15
    e2e        build    300
+   peer       -        120
    asan       -        230
    asanocl    asan     70
    tsan       -        80

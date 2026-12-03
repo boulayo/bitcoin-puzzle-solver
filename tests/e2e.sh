@@ -13,7 +13,7 @@ vec()  { python3 tools/ref.py "$1"; }   # prints key/pub/h160/addr/wif/x/y lines
 field(){ vec "$1" | awk -v k="$2" '$1==k{print $2}'; }
 dbfield() { awk -F, -v n="$1" -v c="$2" 'NR>1 && $1==n{print $c}' data/puzzles.csv; }
 rndkey() { python3 -c "import random,sys; random.seed($2); n=$1; print(hex(random.randrange(2**(n-1), 2**n)))"; }
-oneline() { tr -s '\n ' '  '; }   # a message with its lines joined: the program wraps them at 128 columns
+oneline() { tr -s '\n ' '  '; }   # a message with its lines joined: the program wraps them at 80 columns
 
 # A slow or loaded machine takes longer to reach a state, so the checks wait for the state with a deadline (E2E_WAIT seconds, 60 by default)
 # instead of sleeping a fixed time; what a check proves does not change, only how long it may take.
@@ -90,7 +90,7 @@ $BIN hunt -p 20 -a "$A" -c nf -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1; RC
 [ "$RC" = 0 ] && grep -qi "9a3b1" "$DIR/nf/FOUND.txt" && ok "the next start finds the key again and saves it" || bad "after a key that was not saved: rc=$RC"
 [ -s "$DIR/nf/reserve.bin" ] && [ "$(stat -c %a "$DIR/nf")" = 700 ] && ok "a campaign keeps two blocks of the disk for FOUND.txt, and its folder is its owner's alone (0700)" || bad "reserve.bin or the mode of the folder: $(stat -c %a "$DIR/nf") $(ls "$DIR/nf" | tr '\n' ' ')"
 echo "$OUT" | grep -q "Congratulations, you solved it" && echo "$OUT" | grep -q "Bitcoin: *bc1qfw2y5xzvsy6w70rwqfq6n65tahk906678c7tvz" \
-  && echo "$OUT" | grep -q "Lightning address: *trivialalarm90@cake.cash" && echo "$OUT" | grep -q "README of https://github.com/boulayo/bitcoin-puzzle-solver" \
+  && echo "$OUT" | grep -q "Lightning address: *trivialalarm90@cake.cash" && echo "$OUT" | grep -q "^ *https://github.com/boulayo/bitcoin-puzzle-solver\$" \
   && ok "under the box: congratulations and the donation addresses of the README" || bad "no congratulations or donation addresses under the box: $(echo "$OUT" | tail -8 | tr '\n' ' ')"
 
 echo "== kangaroo (public key known)"
@@ -119,7 +119,7 @@ KW=(-p 80 -a "$A" -k "$PUB" -m kangaroo --dp-bits 12 --mem 0.05 -c kherd -d "$DI
 OUT=$(run_until 'running "$DIR/kherd"' $BIN hunt "${KW[@]}" --node 2 2>&1)
 grep -q "stopping: saving the state and the walkers (Ctrl-C again quits without them)" <<<"$OUT" && [ -s "$DIR/kherd/herd.bin" ] \
   && ok "a stop says that it saves the walkers, and herd.bin is written" || bad "stop of a kangaroo: $(tail -3 <<<"$OUT")"
-grep -q "Resume with:  pzsolve hunt -c kherd -d $DIR --node 2\$" <<<"$OUT" && ok "the line that says how to resume has --node 2" || bad "resume line: $(grep Resume <<<"$OUT")"
+grep -q "^  pzsolve hunt -c kherd -d $DIR --node 2\$" <<<"$OUT" && ok "the line that says how to resume has --node 2" || bad "resume line: $(grep -A1 resume <<<"$OUT")"
 # a start that ends after it saved its session number, before its walkers moved: a dp.bin of another jump table stops it
 cp "$DIR/kherd/dp.bin" "$DIR/kherd.dp"; printf '\377' | dd of="$DIR/kherd/dp.bin" bs=1 seek=38 conv=notrunc 2>/dev/null
 OUT=$($BIN hunt "${KW[@]}" --node 2 2>&1); RC=$?
@@ -225,8 +225,12 @@ grep -q "campaign resumed" "$DIR/bsr.out" && [ "$SES" = 2 ] && ok "BSGS resumed 
 OUT=$($BIN hunt -c bsr -d "$DIR" --no-cpu --ui log 2>&1); RC=$?
 [ $RC -eq 2 ] && echo "$OUT" | grep -q "drop --no-cpu" && tail -n 1 "$DIR/bsr/log.txt" | grep -q -E '^[0-9-]+ [0-9:]+ \[ERROR\] bsgs mode uses the CPU and RAM .*drop --no-cpu$' \
   && ok "a refused resume (BSGS with --no-cpu): the error is the last line of log.txt" || bad "fatal error not in log.txt (rc=$RC): $(tail -n 1 "$DIR/bsr/log.txt")"
+# a session stopped while the table is built has no speed of the search: the report gives no time left made from the speed of the table
+run_until 'grep -q "building the table" "$DIR/bstop/log.txt" 2>/dev/null' $BIN hunt -p 62 -m bsgs --bsgs-entries 400000000 -c bstop -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
+grep -q "^Time left: *unknown (no speed was measured)" "$DIR/bstop/report.txt" && grep -q '"rate_per_second": 0.0,' "$DIR/bstop/status.json" && grep -q '"eta_seconds_50": null,' "$DIR/bstop/status.json" \
+  && ok "BSGS stopped in the table phase: no speed and no time left in the reports" || bad "BSGS stopped in the table phase: $(grep -E '^(Speed|Time left)' "$DIR/bstop/report.txt" | oneline)"
 # 'where' on a BSGS campaign: the step of a key a quarter and three quarters into the range are different, in order, and below the number of steps
-bstep() { $BIN where -c bsr -d "$DIR" --key "$1" | sed -n 's/.*the key will be found at step \([0-9,]*\) of \([0-9,]*\).*/\1 \2/p' | tr -d ,; }
+bstep() { $BIN where -c bsr -d "$DIR" --key "$1" | oneline | sed -n 's/.*the key will be found at step \([0-9,]*\) of \([0-9,]*\).*/\1 \2/p' | tr -d ,; }
 read S1 N1 <<< "$(bstep a00000000000000)"; read S2 N2 <<< "$(bstep e00000000000000)"
 [ -n "$S1" ] && [ "$N1" = "$N2" ] && [ "$S1" -gt 0 ] && [ "$S1" -lt "$S2" ] && [ "$S2" -lt "$N1" ] && ok "where for a BSGS campaign: step $S1 and $S2 of $N1" || bad "where BSGS: steps '$S1' '$S2' of '$N1' '$N2'"
 $BIN where -c bsr -d "$DIR" --key $(dbfield 60 4) | grep -q "giant step" && ok "where for the key of puzzle 60" || bad "where BSGS (puzzle 60 key)"
@@ -293,6 +297,10 @@ $BIN hunt -r 1:fff -a "$A" -c xe1 -d "$DIR" --ui log -q --no-gpu >"$DIR/xe1.out"
 [ $RC -eq 1 ] && [ ! -e "$DIR/xe1/FOUND.txt" ] && grep -q "Campaign completed" "$DIR/xe1.out" && ok "a key one past the end of the range is not reported: exit status 1" || bad "key past the end of the range: exit status $RC"
 $BIN hunt -r 1:1000 -a "$A" -c xe2 -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1; RC=$?
 [ $RC -eq 0 ] && [ -s "$DIR/xe2/FOUND.txt" ] && ok "the same key with the range extended to it: found" || bad "last key of the range: exit status $RC"
+# with a public key the key that is found is the key asked for, wherever it lies: BSGS reaches 0x3d94cd64, the key of puzzle 30, a little
+# past a range that ends at 0x3d94cd00, and reports it (a found key is never dropped)
+$BIN hunt -r 20000000:3d94cd00 -k "$(dbfield 30 3)" -m bsgs -c xe3 -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1; RC=$?
+[ $RC -eq 0 ] && grep -qi "private key hex: 0x3d94cd64" "$DIR/xe3/FOUND.txt" && ok "BSGS: the key of the public key a little past the end of the range is reported" || bad "BSGS, key a little past the end of the range: exit status $RC"
 $BIN hunt -c xn -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1; RC=$?
 [ $RC -eq 1 ] && ok "campaign already completed: exit status 1" || bad "already completed: exit status $RC"
 A=$(field 0x200000 addr)
@@ -303,7 +311,7 @@ $BIN hunt -r 1:fffff -a "$A" --part 1/2 -c xq -d "$DIR" --ui log -q --no-gpu >"$
 [ $RC -eq 2 ] && [ ! -e "$DIR/xq" ] && grep -q "part needs -s" "$DIR/xq.out" && ok "a new share of a split without -s: refused, nothing created" || bad "share without -s: exit status $RC"
 # the split id: the same on every computer of a split, another one with another --chunk-bits; the seed of a file and of the standard input is
 # the seed of -s (the first line only), and another one on resume is refused
-splitid() { sed -n 's/^Part: .*split id \([0-9a-f]*\) .*/\1/p' "$DIR/$1/report.txt" 2>/dev/null; }
+splitid() { sed -n 's/^Part: .*split id \([0-9a-f]*\)$/\1/p' "$DIR/$1/report.txt" 2>/dev/null; }
 $BIN hunt -r 1:fffff -a "$A" --part 1/2 -s split -c xp1 -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
 $BIN hunt -r 1:fffff -a "$A" --part 1/2 -s split --chunk-bits 20 -c xp2 -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
 [ -n "$(splitid xp)" ] && [ "$(splitid xp)" = "$(splitid xp1)" ] && [ -n "$(splitid xp2)" ] && [ "$(splitid xp2)" != "$(splitid xp)" ] &&
@@ -317,7 +325,7 @@ SEEDL=$(grep '^seed=' "$DIR/xp1/campaign.conf" 2>/dev/null)
   [ "$(splitid xp3)" = "$(splitid xp1)" ] && ok "--seed-file: the seed of a file and of the standard input is the one of -s" ||
   bad "--seed-file: $(grep -h '^seed=' "$DIR"/xp[134]/campaign.conf 2>&1 | tr '\n' ' ')"
 OUT=$($BIN hunt -r 1:fffff -a "$A" -s auto -c xauto -d "$DIR" --ui log -q --no-gpu 2>&1); RC=$?
-[ $RC -eq 2 ] && [ ! -e "$DIR/xauto" ] && echo "$OUT" | grep -q "'auto' is no longer a seed" && ok "-s auto: refused (it is not a seed, and no longer means none), nothing created" || bad "-s auto: rc=$RC $OUT"
+[ $RC -eq 2 ] && [ ! -e "$DIR/xauto" ] && echo "$OUT" | grep -q "s auto: not a seed" && ok "-s auto: refused (it is not a seed), nothing created" || bad "-s auto: rc=$RC $OUT"
 printf 'other\n' > "$DIR/seed2.txt"
 OUT=$($BIN hunt -c xp1 -d "$DIR" --seed-file "$DIR/seed2.txt" --ui log -q --no-gpu 2>&1); RC=$?
 [ $RC -eq 2 ] && echo "$OUT" | grep -q "seed does not match" && ok "--seed-file: another seed on resume is refused" || bad "--seed-file on resume: rc=$RC $OUT"
@@ -458,7 +466,7 @@ chk() {   # chk FRAGMENT COMMAND...: fails with that text, in a folder of its ow
   local frag=$1 out rc label; shift
   label=$(printf '%s ' "$@" | sed -E 's/[^ ]{40,}/<long>/g')
   out=$(cd "$DIR/ov" && timeout 20 "$BINABS" "$@" 2>&1 </dev/null); rc=$?
-  [ $rc -ne 0 ] && echo "$out" | grep -q -- "$frag" && [ -z "$(ls -A "$DIR/ov")" ] && ok "$label: '$frag'" || bad "$label: rc=$rc: $(echo "$out" | head -1 | cut -c1-120)"
+  [ $rc -ne 0 ] && echo "$out" | oneline | grep -q -- "$frag" && [ -z "$(ls -A "$DIR/ov")" ] && ok "$label: '$frag'" || bad "$label: rc=$rc: $(echo "$out" | head -1 | cut -c1-120)"
 }
 chk "unrecognized option '-x'" hunt -xq
 chk "unrecognized option '-x'" hunt -p 20 -qx
@@ -671,9 +679,9 @@ OUT=$($BIN hunt -p 20 -a "$(field $K addr)" -c encd -d "$DIR" --ui log -q --no-g
 # the checks of decrypt-key on the first campaign
 EL="$DIR/encl/FOUND.txt"; HEXL=2a3f5c1; AL=$(field 0x2a3f5c1 addr)
 OUT=$(printf '%s\n' "$OTHERPRIV" | $BIN decrypt-key --raw-key "$EL" 2>&1); RC=$?
-[ $RC -eq 1 ] && echo "$OUT" | grep -q "encrypted to the public key with id $EID, but this private key gives id" && echo "$OUT" | grep -q "wrong key" && ok "decrypt-key: a wrong private key is said to be wrong, by key id" || bad "wrong key: rc=$RC $OUT"
+[ $RC -eq 1 ] && echo "$OUT" | oneline | grep -q "encrypted to the public key with id $EID, but this private key gives id" && echo "$OUT" | oneline | grep -q "wrong key" && ok "decrypt-key: a wrong private key is said to be wrong, by key id" || bad "wrong key: rc=$RC $OUT"
 OUT=$(printf 'not the password\n' | $BIN decrypt-key "$DIR/encp/FOUND.txt" 2>&1); RC=$?
-[ $RC -eq 1 ] && echo "$OUT" | grep -q "but this password gives id" && echo "$OUT" | grep -q "wrong password" && ok "decrypt-key: a wrong password is said to be wrong, by key id" || bad "wrong password: rc=$RC $OUT"
+[ $RC -eq 1 ] && echo "$OUT" | oneline | grep -q "but this password gives id" && echo "$OUT" | oneline | grep -q "wrong password" && ok "decrypt-key: a wrong password is said to be wrong, by key id" || bad "wrong password: rc=$RC $OUT"
 OUT=$(printf '%s\n' "$EPW" | $BIN decrypt-key "$DIR/encp/FOUND.txt" 2>&1); RC=$?
 [ $RC -eq 0 ] && echo "$OUT" | grep -q "check: *OK" && ok "decrypt-key: the password opens it" || bad "password: rc=$RC $OUT"
 LINE=$(grep '^PZENC1:' "$EL")
@@ -686,7 +694,7 @@ OUT=$(printf '%s\n' "$EPRIV" | $BIN decrypt-key --raw-key "$DIR/typo.txt" 2>&1);
 [ $RC -eq 2 ] && echo "$OUT" | grep -q "damaged or incomplete" && ok "decrypt-key: a mistyped character is caught by the check characters" || bad "typo: rc=$RC $OUT"
 echo "$LINE" > "$DIR/line.txt"
 OUT=$(printf '%s\n' "$EPRIV" | $BIN decrypt-key --raw-key "$DIR/line.txt" 2>&1); RC=$?
-[ $RC -eq 0 ] && echo "$OUT" | grep -q "key (hex): *0x$HEXL\$" && echo "$OUT" | grep -q "address not checked: no address: line in the text and no --address" && echo "$OUT" | grep -q "address (P2PKH): *$AL" && echo "$OUT" | grep -q "address (P2WPKH): *bc1q" && ok "decrypt-key: the line alone opens with the secret alone; it shows the key and its addresses and says that the address was not checked (exit status 0)" || bad "line alone: rc=$RC $OUT"
+[ $RC -eq 0 ] && echo "$OUT" | grep -q "key (hex): *0x$HEXL\$" && echo "$OUT" | grep -q "address not checked: no 'address:' line and no --address" && echo "$OUT" | grep -q "address (P2PKH): *$AL" && echo "$OUT" | grep -q "address (P2WPKH): *bc1q" && ok "decrypt-key: the line alone opens with the secret alone; it shows the key and its addresses and says that the address was not checked (exit status 0)" || bad "line alone: rc=$RC $OUT"
 printf '%s\n%s\n' "$LINE" "${LINE%???}" > "$DIR/two.txt"
 OUT=$(printf '%s\n' "$EPRIV" | $BIN decrypt-key --raw-key "$DIR/two.txt" 2>&1); RC=$?
 [ $RC -eq 0 ] && echo "$OUT" | grep -q "only the first one (line 1) is opened" && echo "$OUT" | grep -q "key (hex): *0x$HEXL\$" && ok "decrypt-key: of two lines the first is opened, and it says so" || bad "two lines: rc=$RC $OUT"
@@ -821,7 +829,7 @@ C="$DIR/net/net-e2e"
 grep -q "^jumpseed=$NJ$" "$C/campaign.conf" && grep -q "^seed=$" "$C/campaign.conf" && grep -q "^start_key_id=$(seedid "$SK")$" "$C/campaign.conf" \
   && grep -q "^requires=1.24.0$" "$C/campaign.conf" && ok "shared walk campaign.conf: jump seed, empty seed, start key id" || bad "shared walk campaign.conf: $(tr '\n' ' ' < "$C/campaign.conf")"
 grep -rlq "$SK" "$C" && bad "the start key is written in the campaign folder" || ok "the start key is in no file of the campaign"
-nchk() { local frag=$1 out; shift; out=$($BIN hunt "$@" -d "$DIR/net" --ui log 2>&1) && bad "accepted: $*" || { echo "$out" | grep -q -- "$frag" && ok "refused: $frag" || bad "$frag: $(echo "$out" | head -2)"; }; }
+nchk() { local frag=$1 out; shift; out=$($BIN hunt "$@" -d "$DIR/net" --ui log 2>&1) && bad "accepted: $*" || { echo "$out" | oneline | grep -q -- "$frag" && ok "refused: $frag" || bad "$frag: $(echo "$out" | head -2)"; }; }
 echo "$(python3 -c "print('3d'*32)")" > "$DIR/net/sk2.txt"
 nchk "another start key" "${SW[@]}" --start-key "$DIR/net/sk2.txt" -c net-e2e
 nchk "resumes only with its --jump-seed" -c net-e2e
@@ -832,18 +840,39 @@ nchk "expected 64 hex digits" -r 8000000000:ffffffffff -k "$NPUB" --dp-bits 8 --
 OUT=$($BIN kstat net 30 4 2>&1); echo "$OUT" | grep -q "walk of the network" && ok "kstat net" || bad "kstat net: $OUT"
 
 
-echo "== line width: nothing printed is longer than 128 columns"
-chk_width() {   # chk_width LABEL COMMAND...: the longest line of stdout and stderr; log records ("[12:00:00] INFO ...") are one line each in a pipe
+echo "== PZ_TEST_HERD: a kangaroo of the tame species only, or of the wild ones only, finds no key alone; their points together do"
+K=$(rndkey 40 4040); PUB=$(field $K pub)
+HW=(-r 8000000000:ffffffffff -k "$PUB" -m kangaroo -s herd --dp-bits 6 -d "$DIR/herd" --ui log -q --no-gpu)
+for h in tame wild; do
+  PZ_TEST_HERD=$h timeout -k 30 -s INT 8 $BIN hunt "${HW[@]}" -c $h >"$DIR/herd.$h.out" 2>&1; RC=$?
+  [ $RC -eq 124 ] && [ ! -e "$DIR/herd/$h/FOUND.txt" ] && grep -q "^test_herd=$h\$" "$DIR/herd/$h/campaign.conf" && [ -s "$DIR/herd/$h/dp.bin" ] \
+    && ok "PZ_TEST_HERD=$h: 8 s on a range of 2^39 keys (a second of work) and no key" || bad "PZ_TEST_HERD=$h: rc=$RC $(tail -2 "$DIR/herd.$h.out" | oneline)"
+done
+OUT=$(PZ_TEST_HERD=wild $BIN hunt "${HW[@]}" -c tame 2>&1); RC=$?
+[ $RC -eq 2 ] && echo "$OUT" | grep -q "PZ_TEST_HERD: campaign 'tame' was not made with this herd" && ok "a resume with the other herd is refused" || bad "resume with another herd: rc=$RC $OUT"
+timeout -k 30 -s INT 5 $BIN hunt "${HW[@]}" -c tame >/dev/null 2>&1; RC=$?
+[ $RC -eq 124 ] && [ ! -e "$DIR/herd/tame/FOUND.txt" ] && ok "a resume without the variable keeps the herd of the campaign: still no key" || bad "resume of a tame campaign without the variable: rc=$RC"
+OUT=$($BIN merge -c tame -d "$DIR/herd" -f "$DIR/herd/wild" 2>&1); RC=$?
+[ $RC -eq 0 ] && grep -qi "private key hex: 0x${K#0x}" "$DIR/herd/tame/FOUND.txt" && ok "the tame points and the wild points merged: the key" || bad "merge of the two herds: rc=$RC $(echo "$OUT" | tail -3 | oneline)"
+OUT=$(PZ_TEST_HERD=both $BIN version 2>&1 >/dev/null); echo "$OUT" | grep -q "PZ_TEST_HERD=both ignored (expected tame or wild)" && ok "PZ_TEST_HERD=both: reported and ignored" || bad "PZ_TEST_HERD=both: $OUT"
+
+echo "== near.txt: a last line that a crash cut short is cut off before the next session writes"
+A=$(field 0x20000 addr)
+printf 'aaaa\nbbbb\nabcd12' >"$DIR/near.seed"
+$BIN hunt -r 1:ffff -a "$A" -c nt -d "$DIR" --ui log -q --no-gpu --near >/dev/null 2>&1
+cp "$DIR/near.seed" "$DIR/nt/near.txt"; rm -f "$DIR/nt/state.dat" "$DIR/nt/state.dat.bak" "$DIR/nt/status.json"
+$BIN hunt -c nt -d "$DIR" --ui log -q --no-gpu --near >/dev/null 2>&1
+[ "$(cat "$DIR/nt/near.txt")" = "$(printf 'aaaa\nbbbb')" ] && [ "$(wc -c <"$DIR/nt/near.txt")" = 10 ] && ok "the unfinished line is gone, the whole ones stay" || bad "near.txt after a torn line: $(od -c "$DIR/nt/near.txt" | head -2 | oneline)"
+
+echo "== line width: nothing printed is longer than 80 columns but a word that cannot be broken (a key, a path), on a line of its own"
+chk_width() {   # chk_width LABEL COMMAND...: the longest line of stdout and stderr that is more than one word; log records ("[12:00:00] INFO ...") are one line each in a pipe
   local label=$1 out w; shift
   out=$(timeout 300 "$@" 2>&1 </dev/null | grep -v -E '^\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] ')
-  w=$(printf '%s\n' "$out" | tr -d '\r' | python3 -c "import sys; print(max((len(l.rstrip('\n')) for l in sys.stdin), default=0))")
-  [ "$w" -le 128 ] && ok "$label (longest line: $w)" || bad "$label: a line of $w columns"
+  w=$(printf '%s\n' "$out" | tr -d '\r' | python3 -c "import sys; print(max((len(l.rstrip('\n')) for l in sys.stdin if len(l.split()) > 1), default=0))")
+  [ "$w" -le 80 ] && ok "$label (longest line: $w)" || bad "$label: a line of $w columns"
 }
-chk_width "help" $BIN help
-chk_width "hunt --help" $BIN hunt --help
-chk_width "help encrypt-keygen" $BIN help encrypt-keygen
-chk_width "help decrypt-key" $BIN help decrypt-key
-chk_width "help merge" $BIN help merge
+for c in "" hunt info list where merge split puzzle puzzles encrypt-keygen decrypt-key devices selftest bench doctor kstat version; do chk_width "help $c" $BIN help $c; done
+chk_width "version" $BIN version
 chk_width "puzzles" $BIN puzzles
 chk_width "puzzle 71" $BIN puzzle 71
 chk_width "puzzle 140" $BIN puzzle 140
@@ -857,6 +886,12 @@ chk_width "selftest" $BIN selftest
 chk_width "hunt, linear search" timeout -s INT 4 $BIN hunt -p 71 -m linear -d "$DIR/w1" --ui log --no-gpu
 chk_width "hunt, kangaroo" timeout -s INT 6 $BIN hunt -p 120 -d "$DIR/w2" --ui log --no-gpu
 chk_width "hunt, BSGS to the key" $BIN hunt -p 30 -d "$DIR/w3" --ui log --no-gpu
+chk_width "hunt, a campaign that found its key" $BIN hunt -p 30 -d "$DIR/w3" --ui log --no-gpu
+chk_width "hunt, an encrypted key" $BIN hunt -p 30 -c w4 -d "$DIR" --ui log --no-gpu --encrypt-pubkey "$(dbfield 40 3)"
+chk_width "info of it" $BIN info -c w4 -d "$DIR"
+chk_width "encrypt-keygen --random" $BIN encrypt-keygen --random
+chk_width "bench of the CPU" env PZ_BENCH_SCALE=0.02 PZ_NO_CUDA=1 PZ_NO_OPENCL=1 $BIN bench
+chk_width "kstat" $BIN kstat 20 2
 chk_width "error: unknown option" $BIN hunt -p 71 --nonsense
 chk_width "error: conflict with a campaign" $BIN hunt -p 71 -c p71 -d "$DIR/rc" -s somethingelse
 chk_width "merge usage" $BIN merge

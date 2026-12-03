@@ -100,6 +100,14 @@ static void env_gpu_nk(void)
     memcpy(g_env.gpu_nk_text, v, strlen(v) + 1);
 }
 
+static void env_test_herd(void)
+{
+    const char *v = env_get("PZ_TEST_HERD");
+    if (!v) return;
+    if (!strcmp(v, "tame") || !strcmp(v, "wild")) g_env.test_herd = v[0];
+    else env_ignored("PZ_TEST_HERD", v, "expected tame or wild");
+}
+
 static void env_bench_scale(void)
 {
     const char *v = env_get("PZ_BENCH_SCALE");
@@ -153,4 +161,5 @@ void pz_env_init(void)
     if (env_int("PZ_TEST_DP_CAP", 0, (long long)1 << 62, &n)) g_env.test_dp_cap = n;
     if (env_int("PZ_TEST_SEAL_LOG2N", 1, 17, &n)) g_env.test_seal_log2n = (int)n;
     if (env_int("PZ_TEST_CHECKPOINT_INTERVAL", 1, 86400, &n)) g_env.test_checkpoint_interval = (int)n;
+    env_test_herd();
 }

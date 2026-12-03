@@ -124,7 +124,7 @@ static void vlog(pz_loglevel lvl, bool terminal, const char *fmt, va_list ap)
         block_erase_locked();   /* the dashboard is redrawn below the message at its next update */
         char ln[1100 + 32];
         snprintf(ln, sizeof ln, "[%s] %-6s %s", ts + 11, tag[lvl], msg);
-        if (pz_fd_terminal_cols(2) > 0) pz_fputs_wrap(stderr, ln, PZ_LINE_MAX, 18);
+        if (pz_fd_terminal_cols(2) > 0) pz_fputs_wrap(stderr, ln, PZ_LINE_MAX, PZ_LOG_PREFIX);
         else fputs(ln, stderr);   /* a file or a pipe: one record per line, for grep and for tools that read the log */
         fputc('\n', stderr);
     }
@@ -147,7 +147,7 @@ void pz_log_file(pz_loglevel lvl, const char *fmt, ...)
     va_end(ap);
 }
 
-/* ---- lines of at most PZ_LINE_MAX columns ---- */
+/* ---- lines of at most PZ_LINE_MAX columns (pz_fputs_wrap) ---- */
 
 static int text_cols(const char *s, size_t n)
 {
@@ -156,33 +156,34 @@ static int text_cols(const char *s, size_t n)
     return c;
 }
 
-/* Where to break the text s..end so that the first line fits `width` columns (it starts at column col0): at the last space that fits
- * (the last of a run of spaces, never one at either end); NULL when there is no space to break at. The next line starts at column
- * `hang`: a word that would not fit there either (a key, a path) is never moved to it, nor is the text before it when the word starts
- * on this line: the line is left longer instead, and broken after the word. */
-static const char *pick_break(const char *s, const char *end, int col0, int width, int hang)
+/* Writes the text s..end, one line of the caller's (no '\n' in it), with no line longer than `width` columns where it can be helped. A
+ * word that does not fit on its line starts the next one, at column `hang`. A word that does not fit there either (a path, a key, a
+ * txid) is not cut: it gets a line of its own, indented like the first line, or not at all when only so it fits. The blanks between the
+ * words of a line are kept, those where a line is broken are dropped. */
+static void wrap_line(FILE *fp, const char *s, const char *end, int width, int hang)
 {
-    const char *fit = NULL, *keep_to = s, *no_break = NULL;
-    int col = col0;
-    for (const char *w = s; w < end;) {                 /* the first word too long for a line of its own */
-        const char *we = w;
-        while (we < end && *we != ' ') we++;
-        if (hang + text_cols(w, (size_t)(we - w)) > width) {
-            if (col0 + text_cols(s, (size_t)(w - s)) < width) keep_to = w;   /* it starts on this line: it stays there */
-            else no_break = w - 1;                                               /* further on: only never alone on the next line */
-            break;
+    int col = 0, lead = 0;
+    bool first = true, alone = false;           /* alone: the last word has a line of its own */
+    while (s < end) {
+        const char *gap = s;
+        while (s < end && *s == ' ') s++;
+        const char *word = s;
+        while (s < end && *s != ' ') s++;
+        if (s == word) break;                   /* blanks at the end */
+        const int gc = (int)(word - gap), wc = text_cols(word, (size_t)(s - word));
+        if (first) lead = gc;
+        if (first || (!alone && col + gc + wc <= width)) {
+            fwrite(gap, 1, (size_t)(s - gap), fp);
+            col += gc + wc;
+        } else {
+            alone = hang + wc > width;
+            const int indent = !alone ? hang : lead + wc <= width ? lead : 0;
+            fprintf(fp, "\n%*s", indent, "");
+            fwrite(word, 1, (size_t)(s - word), fp);
+            col = indent + wc;
         }
-        w = we;
-        while (w < end && *w == ' ') w++;
+        first = false;
     }
-    for (const char *q = s; q < end; q++) {
-        if (*q == ' ' && q > s && q + 1 < end && q[1] != ' ' && q >= keep_to && q != no_break) {
-            if (col > width) return fit ? fit : q;      /* nothing fits before a word longer than the line: break after it */
-            fit = q;
-        }
-        if (((unsigned char)*q & 0xC0) != 0x80) col++;
-    }
-    return fit;
 }
 
 /* Column where the description of an option or command starts in this line, or -1 when the line has none. */
@@ -204,7 +205,8 @@ void pz_fputs_wrap(FILE *fp, const char *text, int width, int hang)
 {
     if (width == PZ_LINE_MAX) {               /* the usual width: no wider than the terminal it is written to */
         const int fd = fileno(fp), cols = fd == 1 || fd == 2 ? pz_fd_terminal_cols(fd) : 0;
-        if (cols >= 40 && cols <= width) width = cols - 1;  /* not the last column: some terminals wrap a line that fills it */
+        if (cols >= 40 && cols < width) width = cols;
+        width--;                              /* not the last column: some terminals wrap a line that fills it */
     }
     bool first = true;
     char *line = NULL;
@@ -215,9 +217,9 @@ void pz_fputs_wrap(FILE *fp, const char *text, int width, int hang)
         const char *next = nl ? nl + 1 : p + len;
         size_t lead = 0;
         while (lead < len && p[lead] == ' ') lead++;
-        int h = (int)lead + 2;
-        if (hang >= 0 && first) h = hang;
-        else if (hang < 0) {
+        int h = hang;
+        if (hang < 0 || !first) {
+            h = (int)lead + 2;
             int dc = desc_col(p, len, width);
             if (dc >= 0) {
                 h = dc;
@@ -256,26 +258,22 @@ void pz_fputs_wrap(FILE *fp, const char *text, int width, int hang)
                 }
             }
         }
-        const char *s = p, *end = p + len;
-        int col0 = 0;
-        while (text_cols(s, (size_t)(end - s)) + col0 > width) {
-            const char *brk = pick_break(s, end, col0, width, h);
-            if (!brk) break;
-            const char *e = brk;
-            while (e > s && e[-1] == ' ') e--;
-            fwrite(s, 1, (size_t)(e - s), fp);
-            fputc('\n', fp);
-            for (int i = 0; i < h; i++) fputc(' ', fp);
-            col0 = h;
-            s = brk;
-            while (s < end && *s == ' ') s++;
-        }
-        fwrite(s, 1, (size_t)(end - s), fp);
+        wrap_line(fp, p, p + len, width, h);
         if (next > text && next[-1] == '\n') fputc('\n', fp);
         p = next;
-        first = false;
+        if (lead < len) first = false;        /* an empty line before the text does not take its hang */
     }
     free(line);
+}
+
+void pz_printf_wrap(FILE *fp, int hang, const char *fmt, ...)
+{
+    char text[2000];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    pz_fputs_wrap(fp, text, PZ_LINE_MAX, hang);
 }
 
 /* ---- strings, numbers and key=value lines ---- */

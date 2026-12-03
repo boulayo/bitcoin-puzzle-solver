@@ -205,9 +205,17 @@ static void t_cfg(void)
     CHECK(cfg_load(&l, PZ_TEST_DIR "/t_jobq.conf", err, sizeof err) == 0 && l.has_step);   /* this version is at or above PZ_REQUIRES_STEP */
     free(t);
     c.has_step = false;
+    c.test_herd = 'w';                                                                  /* PZ_TEST_HERD: kept by the campaign */
     CHECK(cfg_save(&c, PZ_TEST_DIR "/t_jobq.conf") == 0);
     t = pz_read_file(PZ_TEST_DIR "/t_jobq.conf", NULL);
-    CHECK(t && !strstr(t, "requires="));                                                /* neither: no line, the file is as before */
+    CHECK(t && strstr(t, "\ntest_herd=wild\n"));
+    CHECK(cfg_load(&l, PZ_TEST_DIR "/t_jobq.conf", err, sizeof err) == 0 && l.test_herd == 'w');
+    free(t);
+    c.test_herd = 0;
+    CHECK(cfg_save(&c, PZ_TEST_DIR "/t_jobq.conf") == 0);
+    t = pz_read_file(PZ_TEST_DIR "/t_jobq.conf", NULL);
+    CHECK(t && !strstr(t, "requires=") && !strstr(t, "test_herd"));                     /* none of them: no line, the file is as before */
+    CHECK(cfg_load(&l, PZ_TEST_DIR "/t_jobq.conf", err, sizeof err) == 0 && l.test_herd == 0);
     char above[40];
     snprintf(above, sizeof above, "%lu.%lu.%lu", V[0], V[1], V[2] + 1);                 /* the next patch version: above this one */
     const struct { const char *req; bool ok; } reqs[] = {

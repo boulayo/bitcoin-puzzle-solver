@@ -30,7 +30,4 @@ bool enc_key_from_password(pz_u256 *d, const char *pw, size_t pwlen);
  * the public key q (and q33), wipes the password and the scalar. This is what encrypt-keygen does, and `hunt --encrypt-password`
  * (hunt = true), which adds the notice about the trust that the machine needs. Exits with a message when the password cannot be had. */
 void enc_password_to_pubkey(bool hunt, pz_ge *q, u8 q33[33]);
-/* The advice on the password, for the commands that make a key. */
-void enc_print_password_advice(FILE *f);
-
 #endif

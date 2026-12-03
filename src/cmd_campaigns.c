@@ -6,33 +6,42 @@
 #include "outfmt.h"
 #include <unistd.h>
 
+void find_campaign(const opts_t *o, const char *cmd, char *cdir, size_t n)
+{
+    char conf[700];
+    if (!o->campaign[0]) pz_usage_error(cmd, "the campaign is missing: -c NAME or -p N");
+    snprintf(cdir, n, "%s/%s", o->dir, o->campaign);
+    snprintf(conf, sizeof conf, "%s/campaign.conf", cdir);
+    if (access(conf, F_OK) != 0) pz_die("campaign '%s' not found in %s", o->campaign, o->dir);
+}
+
 int cmd_info(int argc, char **argv)
 {
     opts_t o;
+    char cdir[600], p[700];
     parse_opts(argc, argv, &o);
-    if (!o.campaign[0]) pz_die("specify the campaign with -c NAME or -p N");
-    char p[700];
-    snprintf(p, sizeof p, "%s/%s", o.dir, o.campaign);
-    char *t = campaign_report(p);
+    find_campaign(&o, "info", cdir, sizeof cdir);
+    char *t = campaign_report(cdir);
     if (t) {
-        /* report.txt is written for any width: on a terminal each line is wrapped under its value (column 16) */
+        /* the long lines of report.txt (a range, a list of shares, a path) are wrapped under their values */
         for (char *q = t; *q;) {
             char *nl = strchr(q, '\n');
             if (nl) *nl = 0;
-            pz_fputs_wrap(stdout, q, PZ_LINE_MAX, 16);
+            pz_fputs_wrap(stdout, q, PZ_LINE_MAX, REPORT_COL);
             putchar('\n');
             q = nl ? nl + 1 : q + strlen(q);
         }
         free(t);
         return 0;
     }
-    snprintf(p, sizeof p, "%s/%s/FOUND.txt", o.dir, o.campaign);
+    snprintf(p, sizeof p, "%s/FOUND.txt", cdir);
     const bool found = access(p, F_OK) == 0;      /* without a report: an encrypting campaign, which keeps nothing else (forget_search) */
-    snprintf(p, sizeof p, "%s/%s/campaign.conf", o.dir, o.campaign);
+    snprintf(p, sizeof p, "%s/campaign.conf", cdir);
     t = pz_read_file(p, NULL);
-    if (!t) pz_die("campaign '%s' not found in %s", o.campaign, o.dir);
-    printf("(%s)\n\n%s", found ? "the campaign found its key and encrypted it: FOUND.txt and this configuration are all it keeps"
-                                : "no report yet: the campaign has never been started", t);
+    if (!t) pz_die("cannot read %s", p);
+    pz_printf_wrap(stdout, 2, "%s\n\n", found ? "The campaign found its key and encrypted it: FOUND.txt and this configuration are all it keeps."
+                                             : "No report yet: the campaign has never run.");
+    fputs(t, stdout);
     free(t);
     return 0;
 }
@@ -74,19 +83,18 @@ int cmd_where(int argc, char **argv)
 {
     opts_t o;
     parse_opts(argc, argv, &o);
-    if (!o.campaign[0]) pz_usage_error("where", "the campaign is missing: -c NAME or -p N");
-    if (!o.key[0]) pz_usage_error("where", "the key is missing: --key HEX");
     campaign_cfg c;
     char p[700], err[256], cdir[600];
-    snprintf(cdir, sizeof cdir, "%s/%s", o.dir, o.campaign);
+    find_campaign(&o, "where", cdir, sizeof cdir);
+    if (!o.key[0]) pz_usage_error("where", "the key is missing: --key HEX");
     snprintf(p, sizeof p, "%s/campaign.conf", cdir);
     if (cfg_load(&c, p, err, sizeof err) != 0) pz_die("%s", err);
     snprintf(p, sizeof p, "%s/FOUND.txt", cdir);
     if (c.has_encrypt && access(p, F_OK) == 0)
-        pz_die("campaign '%s' found its key and encrypted it: its search is over, and the seed that gave its visit order is forgotten", o.campaign);
+        pz_die("campaign '%s' found its key and encrypted it: the seed of its visit order is forgotten", o.campaign);
     pz_u256 given, key;
     if (!pz_u256_from_hex(&given, o.key)) pz_die("invalid key (hexadecimal digits expected)");
-    if (c.mode == MODE_KANGAROO) pz_die("the campaign uses the kangaroo: it has no predetermined visit order, 'where' does not apply");
+    if (c.mode == MODE_KANGAROO) pz_die("the campaign uses the kangaroo, which has no visit order: 'where' does not apply");
     char rng[3 * PZ_U256_HEX_BUF + 40];
     const char *ra = cfg_range_text(&c, rng, sizeof rng);       /* the order is of the index of the key (with --step, not the key) */
     if (!cfg_index_of(&c, &given, &key)) pz_die("the key is not among the keys of the campaign (%s)", ra);
@@ -168,10 +176,10 @@ int cmd_split(int argc, char **argv)
         if (counts[i] == 1) snprintf(txt, sizeof txt, "%u/%u", first, total);
         if (!part_parse(txt, &ps, err, sizeof err)) pz_die("%s", err);
         part_format(&ps, txt, sizeof txt);
-        printf("  computer %u:  --part %-10s %3u%% of the range%s\n", i + 1, txt, counts[i],
-               (u128)speed[i] * 200 < (u128)wsum ? "   (too slow for this split: its minimum share is more than its fair share)" : "");
+        pz_printf_wrap(stdout, 4, "  computer %u:  --part %-10s %3u%% of the range%s\n", i + 1, txt, counts[i],
+                       (u128)speed[i] * 200 < (u128)wsum ? " (more than its speed earns: one share is the least)" : "");
         first += counts[i];
     }
-    pz_fputs_wrap(stdout, "On every computer use the same puzzle or range (-p or -r), the same --step, -s and --chunk-bits, and -m linear.\n", PZ_LINE_MAX, 2);
+    pz_printf_wrap(stdout, 2, "On every computer: the same puzzle or range (-p or -r), --step, -s and --chunk-bits, and -m linear.\n");
     return 0;
 }

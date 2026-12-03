@@ -26,6 +26,7 @@ typedef struct {
     int widx[MAX_WORKERS];
     double table_seconds;
     bool table_from_file;
+    bool searched;                      /* the giant-step search began in this session */
     pthread_t driver;
 } bs_run;
 
@@ -165,6 +166,7 @@ static void *driver_main(void *p)
     /* the same counters count the giant steps from now on: the speeds, the peak and the session average start over */
     atomic_store(&r->units_base, run_session_units(r));
     atomic_store(&r->rate_restart, 1);
+    b->searched = true;
     atomic_store(&b->phase, PH_SEARCH);
     pthread_t th[MAX_WORKERS];
     bs_warg args[MAX_WORKERS];
@@ -219,7 +221,8 @@ void run_bsgs_check(const campaign_cfg *cfg, const sysinfo_t *sys, bool use_cpu,
     const bool have_table = table_path[0] && access(table_path, F_OK) == 0;
     if (!have_table) {
         if ((double)bytes > 0.95 * (double)sys->mem_avail)
-            pz_die("the BSGS table needs %s but only %s of RAM are available: free some memory, or create a new campaign with fewer baby steps (--bsgs-entries) or with the kangaroo (--mode kangaroo): the number of baby steps of this campaign cannot be changed", mb, ma);
+            pz_die("the BSGS table needs %s but only %s of RAM are available: free some memory, or start another campaign (-c) with fewer "
+                   "baby steps (--bsgs-entries) or with -m kangaroo", mb, ma);
         if (mem_limit && bytes > mem_limit)
             pz_die("the BSGS table needs %s, above the --mem limit given", mb);
     } else if ((double)bytes > 0.95 * (double)sys->mem_avail) {
@@ -247,17 +250,16 @@ int run_bsgs(run_ctx *r)
 
     const u64 T = r->cfg.bsgs_t;
     const u64 bytes = bsgs_bytes_for(T);
-    char mb[48], ma[48], bsgs_cost[48], kang_cost[48], tg[32], ng[32];
+    char mb[48], bsgs_cost[48], kang_cost[48], tg[32], ng[32];
     pz_fmt_bytes((double)bytes, mb, sizeof mb);
-    pz_fmt_bytes((double)r->sys.mem_avail, ma, sizeof ma);
     pz_fmt_si((double)bsgs_mean_cost(&b->P.W, T), bsgs_cost, sizeof bsgs_cost);
     pz_fmt_si((double)kang_mean_cost(&b->P.W), kang_cost, sizeof kang_cost);
-    pz_log(PZ_LOG_INFO, "BSGS: %s baby steps (table %s, available RAM %s), %s giant steps; expected mean cost %s operations (kangaroo: %s)",
-           pz_fmt_u64(T, tg, sizeof tg), mb, ma, pz_fmt_u64(b->P.Ng, ng, sizeof ng), bsgs_cost, kang_cost);
+    pz_log(PZ_LOG_INFO, "BSGS: table of %s baby steps (%s), %s giant steps", pz_fmt_u64(T, tg, sizeof tg), mb, pz_fmt_u64(b->P.Ng, ng, sizeof ng));
+    pz_log(PZ_LOG_INFO, "BSGS: mean cost %s operations (the kangaroo: %s)", bsgs_cost, kang_cost);
     if (r->use_gpu && gpu_count_usable() > 0)
-        pz_log(PZ_LOG_INFO, "BSGS: GPUs do not take part in this mode%s", r->mode_auto ? "" : " (use --mode kangaroo to put them to work)");
+        pz_log(PZ_LOG_INFO, "BSGS: the GPUs take no part%s", r->mode_auto ? "" : " (-m kangaroo uses them)");
     if (bsgs_mean_cost(&b->P.W, T) > kang_mean_cost(&b->P.W))
-        pz_log(PZ_LOG_WARN, "BSGS: with %s baby steps it costs more than the kangaroo (table too small for this range)", tg);
+        pz_log(PZ_LOG_WARN, "BSGS: with %s baby steps it costs more than the kangaroo (a table too small for this range)", tg);
 
     b->table_bytes = bytes;
     r->progress = bs_progress;
@@ -280,7 +282,7 @@ int run_bsgs(run_ctx *r)
     }
 
     if (sched_finished(r->sched)) {
-        pz_log(PZ_LOG_INFO, "the campaign is already complete: all giant steps were checked without finding the key");
+        pz_log(PZ_LOG_INFO, "the campaign is already completed: every giant step was checked without the key");
         atomic_store(&b->phase, PH_DONE);
         return 0;
     }
@@ -294,5 +296,9 @@ int run_bsgs(run_ctx *r)
     if (pthread_create(&b->driver, NULL, driver_main, b) != 0) pz_die("pthread_create failed");
     run_reporter_loop(r);
     pthread_join(b->driver, NULL);
+    if (!b->searched) {                  /* stopped while the table was made: the speeds are of baby steps, and the search has none yet */
+        for (int i = 0; i < r->nws; i++) r->ws[i].rate = 0;
+        r->rate_eta = 0;
+    }
     return 0;
 }

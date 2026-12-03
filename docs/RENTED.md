@@ -11,11 +11,11 @@ archive, so that what runs is the published program and not a copy somebody alte
 run the same check on the rented machine before unpacking it there.
 
 ```sh
-sha256sum -c SHA256SUMS --ignore-missing          # Linux: "pzsolve-1.21.1-linux-x86_64.tar.gz: OK"
+sha256sum -c SHA256SUMS --ignore-missing          # Linux: "pzsolve-X.Y.Z-linux-x86_64.tar.gz: OK"
 ```
 
 ```powershell
-Get-FileHash .\pzsolve-1.21.1-windows-x86_64.zip   # Windows: the hash must be the one on the "windows" line of SHA256SUMS
+Get-FileHash .\pzsolve-X.Y.Z-windows-x86_64.zip    # Windows: the hash must be the one on the "windows" line of SHA256SUMS
 Get-Content .\SHA256SUMS                           # (letters in upper or lower case: both are the same hash)
 ```
 
@@ -32,8 +32,8 @@ pzsolve encrypt-keygen
 
 Rehearse the whole path once on a solved puzzle before any real rental, with the same command line as the real one apart from the
 puzzle: puzzle 40 ends in seconds. Do it on the same kind of system as the rental if you can (the same operating system, the same shell
-for the `--on-found` command), and once on Windows if the rental is a Windows machine: the hidden password prompt of the Windows console
-is not exercised by the tests of this project (they run the exe under Wine and feed the password through a pipe), so try it yourself.
+for the `--on-found` command), and once on Windows if the rental is a Windows machine: the tests of this project do not type at the
+hidden password prompt of the Windows console (they feed the password through a pipe), so try it yourself.
 
 ```sh
 pzsolve hunt -p 40 --encrypt-pubkey PUBKEY -c rehearsal --on-found 'curl -s -d "$PZ_FOUND_SEALED" https://example.com/hook'
@@ -77,10 +77,11 @@ the shares among machines of different speeds).
 
 ## 4. What the owner of the machine can and cannot see
 
-* Protected: whoever reads, after you, the files of the campaign, the screen or its scrollback, the log, a backup, a disk image or a
-  returned disk: they find the encrypted line, which opens only with your password.
+* Protected: whoever reads, after you, the files of the campaign, the screen or its scrollback, the log or a backup: they find the
+  encrypted line, which opens only with your password.
 * Not protected: an administrator (root, the provider of a virtual machine) who reads the memory of the process at the moment the key is
-  found, or who replaces the binary or the public key on the command line (the key id in the log tells you after the fact, not before).
+  found, or who replaces the binary or the public key on the command line (the key id in the log tells you after the fact, not before);
+  what the disk still holds of the files the program deleted at the find, for whoever reads the disk itself.
 * In the clear by nature: the address, the puzzle, the range, the progress and the time of the find; the seed too, until the key is found. USAGE section 11.5 has the
   whole threat model.
 
@@ -93,7 +94,12 @@ pzsolve decrypt-key FOUND.txt                            # the password; prints 
 ```
 
 It must print `check: OK` with the address you were hunting: a line can be made by anyone who knows the public key, so only the address
-check proves that the key is the right one. Move the funds with a wallet that imports the WIF. When the rental ends, delete the campaign
-folder on the rented machine (`rm -rf campaigns/p71`): after the find it holds `FOUND.txt` and `campaign.conf` (the range, the target,
-the public key), never the key (the program removed the seed and every file that said where the search stood, which together led to
-it), but there is no reason to leave them behind.
+check proves that the key is the right one.
+
+Moving the funds: for a puzzle whose public key was known (the kangaroo, BSGS), any wallet that imports the WIF. For a puzzle known
+by its address only (puzzle 71 above), **not a wallet**: a transaction that waits in the public mempool shows the public key, and
+from it a key this short is found in seconds and the transaction replaced. Give the transaction straight to a mining pool that
+takes private transactions (USAGE section 6).
+
+When the rental ends, delete the campaign folder on the rented machine (`rm -rf campaigns/p71`): after the find it holds `FOUND.txt`
+and `campaign.conf` (the range, the target, the public key), never the key, but there is no reason to leave them behind.

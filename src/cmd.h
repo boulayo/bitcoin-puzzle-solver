@@ -3,7 +3,7 @@
 /* cmd.h - the commands of the command line, one file each (cmd_hunt.c, cmd_merge.c, cmd_campaigns.c, cmd_puzzle.c, cmd_devices.c; the
  * others have headers of their own: cmd_encrypt.h, doctor.h, selftest.h, kangaroo.h), and what they share: the options that hunt, info,
  * list, where and merge take, read in main.c, and the helpers of hunt that merge uses too. main.c holds main, the dispatch and the help
- * texts. A command is called with argv[0] its own name (hunt, info, list, where, split, merge) or the name of the program (puzzle, puzzles). */
+ * texts. A command is called with argv[0] its own name. */
 #ifndef PZ_CMD_H
 #define PZ_CMD_H
 
@@ -25,7 +25,7 @@ typedef struct {
     char range[200], address[80], pubkey[160], campaign[96], dir[400], seed[200], mode[16], gpu[128];
     char step[80];                /* --step: only the keys START + i * STEP of the range */
     int threads, chunk_bits, dp_bits;
-    double mem_gb;
+    double mem_gib;
     bool no_cpu, no_gpu, quiet, verbose, retune, keep_awake, near, stop_input;
     char part[PART_TEXT];
     int node, nfiles;
@@ -49,6 +49,10 @@ typedef struct {
 void parse_opts(int argc, char **argv, opts_t *o);
 /* The bytes of a --mem value; 0 when it was not given. */
 static inline u64 mem_bytes(double gib) { return gib > 0 ? (u64)(gib * 1073741824.0) : 0; }
+
+/* The folder (cdir, n bytes) of the existing campaign that -c or -p names: a message and the exit when they name none, or one that does
+ * not exist (cmd_campaigns.c). */
+void find_campaign(const opts_t *o, const char *cmd, char *cdir, size_t n);
 
 /* ---- the commands ---- */
 

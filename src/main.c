@@ -13,271 +13,348 @@
 #include <errno.h>
 #include <stdarg.h>
 
+/* The help texts are written as they are printed, 79 columns at most (a line that fills the 80th wraps on some terminals); on a
+ * narrower terminal help_print wraps them, each description under its own column. */
+
 /* The legal notice that `pzsolve version` prints and that a version derived from this one has to keep (NOTICE, additional terms under
  * section 7 of the AGPL). */
-static void print_legal_notice(FILE *f)
-{
-    fputs("Copyright (C) 2026 Leonardo Boulay\n"
-          "License: GNU AGPL version 3 or later, with the additional terms of the NOTICE file (section 7 of the AGPL).\n"
-          "This is free software: you may use, study, change and share it under those terms. There is NO WARRANTY.\n"
-          "Source code and NOTICE: https://github.com/boulayo/bitcoin-puzzle-solver\n", f);
-}
+static const char legal_notice[] =
+"Copyright (C) 2026 Leonardo Boulay\n"
+"License: GNU AGPL version 3 or later, with the additional terms of the NOTICE\n"
+"file (section 7 of the AGPL).\n"
+"This is free software: you may use, study, change and share it under those\n"
+"terms. There is NO WARRANTY.\n"
+"Source code and NOTICE: https://github.com/boulayo/bitcoin-puzzle-solver\n";
 
 static void help_print(FILE *f, const char *text) { pz_fputs_wrap(f, text, PZ_LINE_MAX, -1); }
 
-static const char *main_text(void)
-{
-    static char text[8192];
-    snprintf(text, sizeof text,
-"pzsolve %s - solver for the Bitcoin Puzzle (keys in [2^(n-1), 2^n-1])\n"
+static const char main_text[] =
+"pzsolve " PZ_VERSION " - a solver for the Bitcoin Puzzle\n"
 "\n"
 "USAGE\n"
 "  pzsolve <command> [options]\n"
 "  pzsolve help <command>    the options of a command\n"
 "\n"
 "COMMANDS\n"
-"  hunt       start (or resume) a search campaign\n"
-"  info       the state of a campaign\n"
-"  list       all campaigns of a folder: progress, speed, time left\n"
-"  where      when a key will be visited (linear, BSGS)\n"
-"  split      divide --part shares among computers by their speeds\n"
-"  puzzle     the data of a puzzle and the effort to solve it\n"
-"  puzzles    the 160 built-in puzzles\n"
-"  devices    the CPU, SIMD instructions, RAM and GPUs\n"
-"  selftest   the built-in correctness checks\n"
-"  merge      add the distinguished points of other computers (kangaroo)\n"
-"  encrypt-keygen   make the public key to which a campaign encrypts the key it finds (rented computers)\n"
+"  hunt             start or resume a search campaign\n"
+"  info             the report of a campaign\n"
+"  list             the campaigns of a folder: progress, speed, time left\n"
+"  where            when a campaign reaches a key (linear, BSGS)\n"
+"  merge            add the points of other computers to a kangaroo campaign\n"
+"  split            divide the --part shares among computers by their speeds\n"
+"  puzzle           a puzzle: its data and the effort to solve it\n"
+"  puzzles          the 160 puzzles\n"
+"  encrypt-keygen   make the public key a campaign encrypts its key to\n"
 "  decrypt-key      decrypt the key that a campaign found and encrypted\n"
-"  doctor     check program, machine, GPUs, cache and campaigns\n"
-"  bench      the speed of the CPU and GPU engines\n"
-"  kstat      statistics of the kangaroo cost (cycle study)\n"
-"  version    the version\n"
+"  devices          the CPU, its engines, the RAM and the GPUs\n"
+"  selftest         the built-in correctness checks\n"
+"  bench            the speed of the CPU and GPU engines\n"
+"  doctor           check the program, the machine and the campaigns\n"
+"  kstat            the cost of the kangaroo, measured\n"
+"  version          the version and the license\n"
 "\n"
 "EXAMPLES\n"
-"  pzsolve puzzles --open            the puzzles that are still unsolved\n"
-"  pzsolve hunt -p 71                start or resume puzzle 71\n"
-"  pzsolve hunt -p 71 -r 400000000000000000:5fffffffffffffffff   a part only\n"
-"  pzsolve hunt -r 8000:ffff -a ADDRESS -c mine   a custom range and target\n"
-"  pzsolve info -c p71\n"
-"  pzsolve encrypt-keygen            then:  pzsolve hunt -p 71 --encrypt-pubkey PUBKEY   (the key is never shown in plain)\n"
+"  pzsolve puzzles --open                 the puzzles still unsolved\n"
+"  pzsolve hunt -p 71                     start or resume puzzle 71\n"
+"  pzsolve hunt -r 8000:ffff -a ADDRESS   a range and a target of your own\n"
+"  pzsolve list                           the state of every campaign\n"
 "\n"
-"Copyright (C) 2026 Leonardo Boulay. Free software under the GNU AGPL version 3 or later, with no warranty: 'pzsolve version'.\n", PZ_VERSION);
-    return text;
-}
+"Free software (GNU AGPL 3 or later), no warranty: 'pzsolve version'.\n";
 
 static const char hunt_text[] =
-"pzsolve hunt - start (or resume) a search campaign\n"
+"pzsolve hunt - start or resume a search campaign\n"
 "\n"
 "USAGE\n"
 "  pzsolve hunt (-p N | -r START:END) [-a ADDRESS | -k PUBKEY] [options]\n"
 "\n"
+"The same command resumes the campaign. docs/USAGE.md explains every option.\n"
+"\n"
 "TARGET\n"
-"  -p, --puzzle N          puzzle 1..256: range, address and (if known) public key are set automatically; the campaign is\n"
-"                          named 'pN' and is resumed automatically if it already exists. Puzzles 161..256 were emptied by the\n"
-"                          creator in 2017 (only their address is known). With -r it selects only the target\n"
-"  -r, --range S:E         custom range in hexadecimal (inclusive); a key outside it is not reported, not even when the last block\n"
-"                          of the linear search reaches it\n"
-"      --step STEP         only the keys S, S + STEP, S + 2*STEP, ... up to E (hexadecimal): a key whose unknown bits are one block\n"
-"                          in the middle, the others known (docs/USAGE.md, section 3); with any mode\n"
-"  -a, --address ADDR      bitcoin address to find: \"1...\" or \"bc1q...\" (compressed key); required unless -k is used\n"
-"  -k, --pubkey HEX        known public key (compressed 33 bytes or uncompressed 65 bytes): enables the kangaroo and BSGS\n"
+"  -p, --puzzle N          puzzle 1..256: its range, its address and, if known,\n"
+"                          its public key\n"
+"  -r, --range S:E         the keys from S to E, in hexadecimal; with -p, the\n"
+"                          target of the puzzle in this range. The linear search\n"
+"                          scans exactly these keys; the kangaroo and bsgs find\n"
+"                          the key of the public key also a little outside them\n"
+"      --step STEP         only the keys S, S + STEP, S + 2*STEP, ... of the\n"
+"                          range (hexadecimal)\n"
+"  -a, --address ADDR      the address to find: \"1...\" or \"bc1q...\"\n"
+"  -k, --pubkey HEX        the public key to find, 66 or 130 hex digits: it\n"
+"                          allows the kangaroo and BSGS\n"
 "\n"
 "CAMPAIGN\n"
-"  -c, --campaign NAME     campaign name (folder <dir>/<name>); resumed if it exists [pN with -p N; otherwise a name derived\n"
-"                          from the range and the target, so that the same command resumes it]\n"
-"  -d, --dir DIR           base folder of the campaigns [./campaigns]\n"
-"  -s, --seed SEED         seed: 64 hex digits (used as they are) or any text (hashed) [generated at random]\n"
-"      --seed-file FILE    the seed from the first line of FILE, taken as -s takes it, so that it stays out of the shell history and\n"
-"                          of the list of processes; '-': the standard input (typed without echo on a terminal; a file named '-'\n"
-"                          is ./-)\n"
+"  -c, --campaign NAME     the name of the campaign [pN for -p N alone, else\n"
+"                          made from the range and the target]\n"
+"  -d, --dir DIR           folder of the campaigns [./campaigns]\n"
+"  -s, --seed SEED         the seed: 64 hex digits, or any text [random]\n"
+"      --seed-file FILE    the seed is the first line of FILE; \"-\": of standard\n"
+"                          input, typed without echo\n"
 "\n"
 "METHOD\n"
-"  -m, --mode M            auto | linear | kangaroo | bsgs   [auto: linear without a public key or for a range of less\n"
-"                          than 2^20 keys; otherwise bsgs when a table that beats the kangaroo fits in RAM (or in --mem) and\n"
-"                          one of these holds: no usable GPU (or --no-gpu), a range of a few seconds of work, --bsgs-entries\n"
-"                          given, a --table file that exists; otherwise kangaroo]\n"
+"  -m, --mode M            auto, linear, kangaroo or bsgs [auto: linear without\n"
+"                          a public key, else kangaroo or bsgs]\n"
 "\n"
 "RESOURCES\n"
-"  -t, --threads N         CPU threads [all available cores; without -t the linear search leaves one core to drive each\n"
-"                          OpenCL GPU in use]\n"
+"  -t, --threads N         CPU threads [all]\n"
 "      --no-cpu            do not use the CPU\n"
 "      --no-gpu            do not use the GPUs\n"
-"      --limit X           use only X% of the machine (1..99), always at full speed and without pauses: X% of the CPU threads\n"
-"                          (one per physical core first) and X% of the GPU work-items; less heat and power, speed reduced\n"
-"                          accordingly [off]. It does not use or update the machine tuning; with -t the X% is computed on the\n"
-"                          given threads\n"
-"      --keep-awake        Windows and macOS: prevent the system from going to sleep while the campaign runs\n"
-"      --stop-with-input   stop as at a Ctrl-C (the state is saved) when standard input ends: a program that starts pzsolve\n"
-"                          gives it a pipe, and pzsolve stops when that program ends, also when it is killed\n"
-"      --near              linear search: write every near miss to near.txt of the campaign, one key a line. A near miss is a key\n"
-"                          whose hash160 has bytes 8 to 11 of the target's, one key in 2^32: whoever scanned a range knows its\n"
-"                          near misses and nobody else does, so they prove the scan to whoever checks them [off]\n"
+"      --gpu LIST          only these GPUs: indices of 'devices', with commas\n"
+"      --limit X           use X% of the CPU threads and of the GPUs, 1..99\n"
+"      --mem GIB           kangaroo, bsgs: the most RAM for the table, in GiB\n"
+"                          [kangaroo: 40% of the free RAM; bsgs: 70%]\n"
+"      --keep-awake        Windows, macOS: no sleep while the campaign runs\n"
+"      --stop-with-input   stop and save when standard input ends\n"
 "\n"
-"SEVERAL COMPUTERS (same -s, range and public key on all of them)\n"
-"      --part Q/T          linear search: the blocks of the visit order are divided into T shares and this computer scans share Q\n"
-"                          (counting from 0; several are allowed: 0,1/4 or 0-6/9) [without it: every block].\n"
-"                          A new campaign needs -s with it; the same -s and --chunk-bits on all the computers, which then show\n"
-"                          the same split id (log, report.txt, where)\n"
-"      --node N            kangaroo: number of this computer (0..65535, 0 if there is only one): the kangaroos start from\n"
-"                          different points (see 'merge')\n"
+"SEVERAL COMPUTERS (the same -s on all of them)\n"
+"      --part Q/T          linear: scan share Q of T, counted from 0; several\n"
+"                          shares: 0,1/4 or 0-6/9\n"
+"      --node N            kangaroo: the number of this computer, 0..65535 [0];\n"
+"                          'merge' joins their points\n"
 "\n"
-"ENCRYPTING THE KEY (for rented computers; see 'pzsolve help encrypt-keygen' and 'pzsolve help decrypt-key')\n"
-"      --encrypt-pubkey HEX\n"
-"                          when the key is found, encrypt it to this public key (66 hex digits, or 130 uncompressed; made\n"
-"                          by 'encrypt-keygen' on a computer you trust): the screen and FOUND.txt then carry only\n"
-"                          a line 'PZENC1:...', safe to copy anywhere, and neither the key nor its public key. Stored in\n"
-"                          the campaign: a resumed campaign uses it, another one is refused. Core dumps are turned off.\n"
-"                          At the find the folder of the campaign keeps FOUND.txt and its configuration without the seed,\n"
-"                          and every other file of it is deleted (what says how far the search got leads to the key).\n"
-"                          Invalid: the program does not start (it never falls back to showing the key)\n"
-"      --encrypt-password\n"
-"                          instead of --encrypt-pubkey: type a password now (hidden, asked twice) and the public key is\n"
-"                          made from it, as 'encrypt-keygen' does; the password is not stored. Only on a computer you trust\n"
-"                          while you type: what sees the keyboard or the memory now can capture it. Not asked again when\n"
-"                          the campaign already has its key\n"
-"      --on-found COMMAND\n"
-"                          run COMMAND once with the shell after FOUND.txt is written (at most 120 s; the search does not\n"
-"                          wait for it), with PZ_FOUND_SEALED (the PZENC1 line, empty without encryption),\n"
-"                          PZ_FOUND_ADDRESS, PZ_FOUND_PUZZLE, PZ_FOUND_CAMPAIGN and PZ_FOUND_FILE set, never the key. Not\n"
-"                          stored: give it again at every start\n"
-"\n"
-"SHARED WALK (the shared network, docs/NETWORK.md: pzpeer starts pzsolve with these two options)\n"
-"      --jump-seed HEX     kangaroo whose jumps come from this public seed (64 hex digits), with the walkers of the schema\n"
-"                          net-06 and exactly --dp-bits; it needs -k and --dp-bits, and -s, -m and --part are not given with it\n"
-"      --start-key FILE    the secret key of the starting points (64 hex digits): kept in memory only, never in the campaign\n"
-"                          files; a resumed campaign takes only the same key\n"
+"ENCRYPTING THE KEY (rented computers)\n"
+"      --encrypt-pubkey HEX  encrypt the key that is found to this public key,\n"
+"                            made by 'encrypt-keygen': the screen and FOUND.txt\n"
+"                            get only the encrypted line\n"
+"      --encrypt-password    the same, with the public key made from a password\n"
+"                            typed now\n"
+"      --on-found COMMAND    run COMMAND with the shell when the key is found\n"
 "\n"
 "DISPLAY\n"
-"      --ui U              auto | full (multi-line panel updated in place) | line (one line) | log (one line per minute, suited\n"
-"                          to files)   [auto: full on a terminal]\n"
-"  -q, --quiet             no progress display: only warnings, errors and the result\n"
-"\n"
-"ADVANCED (the defaults suit almost every campaign)\n"
-"      --table FILE        bsgs: reads the baby-step table from FILE if it exists, otherwise builds it and saves it (the table\n"
-"                          does not depend on the target: it is reused for any public key)\n"
-"      --bsgs-entries N    bsgs: baby steps of the table when it is created [optimal for the range, within the RAM limits]\n"
-"      --dp-bits B         kangaroo: bits of the distinguished points (0..60) [0: automatic]\n"
-"      --mem GIB           kangaroo and bsgs: maximum RAM for the table, in GiB (1 GiB = 1073741824 bytes; 0.001 at least)\n"
-"                          [kangaroo: 40% of the free RAM, at least 256 MiB and at most 64 GiB; bsgs: the table is chosen to\n"
-"                          fit in 70% of the free RAM]\n"
-"      --chunk-bits B      linear: size of the permuted blocks, 2^B keys (20..40) [as large as the range allows with 16 blocks\n"
-"                          per share, at most 36]; smaller blocks slow down the CPU and above all the GPUs, which receive\n"
-"                          one block per launch\n"
-"      --gpu LIST          use only the listed GPUs (comma-separated indices, see 'devices'); it also allows OpenCL devices\n"
-"                          that are CPUs\n"
-"      --retune            measure again the best combination of CPU threads and GPUs for this machine (the first run of each\n"
-"                          version measures it automatically, about 2 minutes, and remembers it); not used with -t, --gpu,\n"
-"                          --no-cpu, --no-gpu or -m bsgs, nor without a GPU; refused with --limit\n"
+"      --ui U              auto, full (a panel), line (one line) or log (one\n"
+"                          line a minute) [auto: full on a terminal]\n"
+"  -q, --quiet             only warnings, errors and the result\n"
 "  -v, --verbose           more messages\n"
-"  Diagnosis, through environment variables (USAGE.md section 7.10): PZ_ISA (the CPU engine), PZ_PRIO_GPU (the priority of the\n"
-"  threads that serve the GPUs), PZ_GPU_API (CUDA or OpenCL), PZ_NO_PROFILE (no machine profile)\n"
+"\n"
+"ADVANCED\n"
+"      --near              linear: write the near misses to near.txt\n"
+"      --chunk-bits B      linear: blocks of 2^B keys, 20..40 [by the range]\n"
+"      --dp-bits B         kangaroo: bits of the distinguished points, 0..60 [0:\n"
+"                          chosen by the program]\n"
+"      --table FILE        bsgs: read the table of baby steps from FILE; if\n"
+"                          there is none, build it and save it there\n"
+"      --bsgs-entries N    bsgs: baby steps of a new table [by the range and the\n"
+"                          RAM]\n"
+"      --retune            measure again the best mix of CPU threads and GPUs\n"
+"      --jump-seed HEX     a walk of the shared network (docs/NETWORK.md): the\n"
+"                          public seed of its jumps; pzpeer gives it\n"
+"      --start-key FILE    with --jump-seed: the file of the secret key of the\n"
+"                          starting points\n"
+"\n"
+"ENVIRONMENT\n"
+"  PZ_ISA, PZ_GPU_API, PZ_NO_PROFILE and others: docs/USAGE.md, section 7.10\n"
 "\n"
 "EXIT STATUS\n"
-"  0                       the key was found (also when the campaign had already found it: it is in FOUND.txt)\n"
-"  1                       the search finished without finding the key (the whole range, or the whole --part, was covered)\n"
-"  2                       error: invalid options, campaign in use, unreadable files, a state that could not be saved\n"
-"  130                     interrupted by Ctrl-C, SIGTERM or the closing of the terminal: the state is saved, the same command resumes\n";
+"  0      the key was found, now or by an earlier run: it is in FOUND.txt\n"
+"  1      the whole range, or the whole --part, was searched without the key\n"
+"  2      an error\n"
+"  130    interrupted (Ctrl-C, SIGTERM, a closed terminal): the state is saved\n";
 
 static const char bench_text[] =
-"pzsolve bench - measure the speed of the CPU and GPU engines\n"
+"pzsolve bench - the speed of the CPU and GPU engines\n"
 "\n"
 "USAGE\n"
-"  pzsolve bench [--together [--linear] [-t N] [--gpu LIST]] [--gpu-only] [--variants [--turns N]] [--retune]\n"
+"  pzsolve bench [--gpu-only] [--retune]\n"
+"  pzsolve bench --together [--linear] [-t N] [--gpu LIST]\n"
+"  pzsolve bench --variants [--turns N] [--retune]\n"
 "\n"
-"Without options: every CPU engine, the kangaroo, BSGS, and the GPUs.\n"
+"Without options: every CPU engine, the kangaroo, BSGS and the GPUs.\n"
 "\n"
 "OPTIONS\n"
-"      --together          measure CPU and GPUs working together as in a campaign (puzzle 140), with several numbers of CPU\n"
-"                          threads and with each slower GPU switched off in turn: reports the best configuration\n"
-"      --linear            with --together: the linear search instead of the kangaroo\n"
-"  -t, --threads N         with --together: try only N CPU threads\n"
-"      --gpu LIST          with --together: use only the listed GPUs (as in hunt)\n"
-"      --gpu-only          skip the CPU tests and run only the GPU ones (bandwidth, integer instructions, linear search, kangaroo)\n"
-"      --variants          GPUs only: every variant of the linear and kangaroo kernels of each GPU, measured in turns (in order,\n"
-"                          reversed, in order), one table per kernel with the median, the spread and the tuner's choice, then the\n"
-"                          length of a launch; nothing is saved unless --retune is given too\n"
-"      --turns N           with --variants: N turns instead of 3 (1 to 9)\n"
-"      --retune            ignore the saved choice of the GPU kernel variant and measure it again (with --variants: save what the\n"
-"                          tables decide)\n";
+"      --gpu-only          only the GPUs\n"
+"      --retune            choose the variant of the GPU kernels again; with\n"
+"                          --variants, save what its tables choose\n"
+"      --together          CPU and GPUs together as in a campaign, with several\n"
+"                          numbers of CPU threads and each slower GPU off in\n"
+"                          turn: the best mix\n"
+"      --linear            with --together: the linear search instead of the\n"
+"                          kangaroo\n"
+"  -t, --threads N         with --together: only N CPU threads\n"
+"      --gpu LIST          with --together: only these GPUs, as in hunt\n"
+"      --variants          every variant of the kernels of each GPU, in turns\n"
+"      --turns N           with --variants: N turns, 1..9 [3]\n";
 
-/* The short help of the other commands: usage line, then one line per option. */
-static const struct { const char *cmd, *text; } short_help[] = {
-    {"info", "pzsolve info - show the state of an existing campaign (its report.txt)\n\nUSAGE\n  pzsolve info (-c NAME | -p N) [-d DIR]\n\nOPTIONS\n"
-             "  -c, --campaign NAME     the campaign\n  -p, --puzzle N          the campaign of puzzle N (named pN)\n"
-             "  -d, --dir DIR           base folder of the campaigns [./campaigns]\n"},
-    {"list", "pzsolve list - list all campaigns in the folder with progress, speed and time left\n\nUSAGE\n  pzsolve list [-d DIR]\n\nOPTIONS\n"
-             "  -d, --dir DIR           base folder of the campaigns [./campaigns]\n"},
-    {"where", "pzsolve where - tell when a given key will be visited in the order of a linear or BSGS campaign\n\nUSAGE\n"
-              "  pzsolve where (-c NAME | -p N) --key HEX [-d DIR]\n\nOPTIONS\n"
-              "  -c, --campaign NAME     the campaign\n  -p, --puzzle N          the campaign of puzzle N (named pN)\n"
-              "      --key HEX           the private key, in hexadecimal\n  -d, --dir DIR           base folder of the campaigns [./campaigns]\n"},
-    {"merge", "pzsolve merge - merge the distinguished points of other computers into a kangaroo campaign\n\nUSAGE\n"
-              "  pzsolve merge (-c NAME | -p N) -f FILE_OR_FOLDER [-f ...] [-d DIR] [--mem GIB] [--encrypt-pubkey HEX | --encrypt-password] [--on-found COMMAND]\n\nOPTIONS\n"
-              "  -c, --campaign NAME     the campaign (it must not be running)\n  -p, --puzzle N          the campaign of puzzle N (named pN)\n"
-              "  -f, --file PATH         the dp.bin of another computer, or its campaign folder (up to 16)\n"
-              "  -d, --dir DIR           base folder of the campaigns [./campaigns]\n"
-              "      --mem GIB           maximum RAM for the table of distinguished points, in GiB [as in hunt: 40% of the free RAM, at least\n"
-              "                          256 MiB and at most 64 GiB]\n  -q, --quiet             fewer messages\n"
-              "      --encrypt-pubkey HEX, --encrypt-password, --on-found COMMAND\n"
-              "                          as in hunt (for a campaign that has no public key to encrypt to yet)\n"
-              "\nEXIT STATUS\n  0                       the files were merged (or the key was found)\n"
-              "  2                       a file could not be merged, or another error\n"},
-    {"split", "pzsolve split - divide the --part shares among several computers in proportion to their speeds\n\nUSAGE\n"
-              "  pzsolve split SPEED_1 SPEED_2 [...]\n\nARGUMENTS\n"
-              "  SPEED                   keys per second of each computer, with k, M, G or T allowed (800M, 1.5G); at most 64\n"},
-    {"doctor", "pzsolve doctor - check the program, machine, GPUs, cache and campaigns and report what is wrong\n\nUSAGE\n"
-               "  pzsolve doctor [-d DIR]\n\nOPTIONS\n  -d, --dir DIR           base folder of the campaigns [./campaigns]\n"},
-    {"puzzle", "pzsolve puzzle - show the data of a puzzle and the effort to solve it\n\nUSAGE\n  pzsolve puzzle N [--rate SPEED]\n\nOPTIONS\n"
-               "      --rate SPEED        the speed used for the times, keys per second with k, M, G or T allowed (800M, 1.5G) [measured on\n"
-               "                          the CPU of this machine]\n"},
-    {"puzzles", "pzsolve puzzles - list the 160 built-in puzzles\n\nUSAGE\n  pzsolve puzzles [--open | --solved] [--pubkey]\n\nOPTIONS\n"
-                "      --open              only the puzzles still unsolved\n      --solved            only the solved puzzles\n"
-                "      --pubkey            only the puzzles whose public key is known\n"},
-    {"devices", "pzsolve devices - list the detected CPU, SIMD instructions, RAM and GPUs\n\nUSAGE\n  pzsolve devices\n"},
-    {"selftest", "pzsolve selftest - run the built-in correctness checks (CPU engines, kangaroo, BSGS, GPUs)\n\nUSAGE\n  pzsolve selftest\n"},
-    {"kstat", "pzsolve kstat - statistics of the kangaroo cost over intervals of 2^BITS keys (cycle study)\n\nUSAGE\n"
-              "  pzsolve kstat [net] BITS TRIALS [THREADS [R [DP]]]\n\nARGUMENTS\n  net                     the walk of a network campaign (schema net-06, see\n"
-              "                          docs/NETWORK.md) instead of the walk of a campaign of this computer\n"
-              "  BITS                    size of the intervals, 2^BITS keys (4..64)\n"
-              "  TRIALS                  number of keys to find\n  THREADS                 CPU threads [1]\n"
-              "  R, DP                   number of jumps and bits of the distinguished points (then the kangaroos without\n"
-              "                          distinguished points are not restarted)\n"},
-    {"encrypt-keygen", "pzsolve encrypt-keygen - make the public key to which the key found by a campaign is encrypted\n\nUSAGE\n  pzsolve encrypt-keygen [--random]\n\n"
-                       "Run it on a computer you trust, not on the rented one. It asks for a password (hidden, twice), makes the secret key\n"
-                       "from it (scrypt, about a second and 256 MiB) and prints the public key (66 hex digits) and its key id. Give the public\n"
-                       "key to 'hunt --encrypt-pubkey'; keep the password: with it 'decrypt-key' recovers the key at home. Nothing is written\n"
-                       "to disk. Without a terminal the password is one line of the input.\n"
-                       "\n"
-                       "The password is the only thing that protects the key: 7 or more random words or 20 or more random characters, never a\n"
-                       "word or a name, because anyone who sees the public key can try passwords offline. A password lost is a key lost.\n"
-                       "\nOPTIONS\n"
-                       "      --random            no password: make a random private key and print it too (64 hex digits, with the public key).\n"
-                       "                          Store it like a secret; 'decrypt-key --raw-key' reads it. Lost, the encrypted key is lost\n"},
-    {"decrypt-key", "pzsolve decrypt-key - decrypt the key that a campaign found and encrypted\n\nUSAGE\n  pzsolve decrypt-key [--raw-key] [--address ADDRESS] [FILE | -]\n\n"
-                       "Reads FILE (default: FOUND.txt in the current folder if there is one, otherwise standard input; - is standard input)\n"
-                       "or a pasted text, finds the token 'PZENC1:...' in it (the first one: one per run) and shows the key id it was\n"
-                       "encrypted to; the other lines are ignored. Asks for the password (hidden), checks that it is the right one before it\n"
-                       "tries to decrypt, decrypts, and prints the key (hex and WIF) and the addresses of the key (P2PKH and P2WPKH). A line\n"
-                       "opens with the secret alone. If the text has an 'address:' line (FOUND.txt has one) or --address is given, it also\n"
-                       "checks that the key belongs to that address and prints OK or MISMATCH; otherwise it says that the address was not\n"
-                       "checked. Exit status 0 when the key was recovered (and, if there was an address, matches it); 1 when the secret does\n"
-                       "not open the line or the address does not match; 2 when the input is not usable. Without a terminal the password is\n"
-                       "one line of standard input (the text then comes from FILE).\n"
-                       "\nOPTIONS\n"
-                       "      --raw-key           read the private key (64 hex digits, hidden) instead of a password: for a key made with\n"
-                       "                          'encrypt-keygen --random'\n"
-                       "      --address ADDRESS   check the key against this address, when the text has no 'address:' line (or instead of it)\n"},
-    {"version", "pzsolve version - print the version, the copyright and the license\n\nUSAGE\n  pzsolve version\n"},
+static const char info_text[] =
+"pzsolve info - the report of a campaign\n"
+"\n"
+"USAGE\n"
+"  pzsolve info (-c NAME | -p N) [-d DIR]\n"
+"\n"
+"OPTIONS\n"
+"  -c, --campaign NAME     the campaign\n"
+"  -p, --puzzle N          the campaign of puzzle N, named pN\n"
+"  -d, --dir DIR           folder of the campaigns [./campaigns]\n";
+
+static const char list_text[] =
+"pzsolve list - the campaigns of a folder: state, progress, speed, time left\n"
+"\n"
+"USAGE\n"
+"  pzsolve list [-d DIR]\n"
+"\n"
+"OPTIONS\n"
+"  -d, --dir DIR           folder of the campaigns [./campaigns]\n";
+
+static const char where_text[] =
+"pzsolve where - when a linear or BSGS campaign reaches a key\n"
+"\n"
+"USAGE\n"
+"  pzsolve where (-c NAME | -p N) --key HEX [-d DIR]\n"
+"\n"
+"OPTIONS\n"
+"  -c, --campaign NAME     the campaign\n"
+"  -p, --puzzle N          the campaign of puzzle N, named pN\n"
+"      --key HEX           the private key, in hexadecimal\n"
+"  -d, --dir DIR           folder of the campaigns [./campaigns]\n";
+
+static const char merge_text[] =
+"pzsolve merge - add the points of other computers to a kangaroo campaign\n"
+"\n"
+"USAGE\n"
+"  pzsolve merge (-c NAME | -p N) -f PATH [-f PATH ...] [options]\n"
+"\n"
+"OPTIONS\n"
+"  -c, --campaign NAME     the campaign; it must not be running\n"
+"  -p, --puzzle N          the campaign of puzzle N, named pN\n"
+"  -f, --file PATH         the dp.bin of another computer, or its campaign\n"
+"                          folder; up to 16\n"
+"  -d, --dir DIR           folder of the campaigns [./campaigns]\n"
+"      --mem GIB           the most RAM for the table of points, in GiB [as in\n"
+"                          hunt]\n"
+"  -q, --quiet             fewer messages\n"
+"      --encrypt-pubkey HEX, --encrypt-password, --on-found COMMAND\n"
+"                          as in hunt\n"
+"\n"
+"EXIT STATUS\n"
+"  0      the files were merged, or the key was found\n"
+"  2      a file could not be merged, or another error\n";
+
+static const char split_text[] =
+"pzsolve split - divide the --part shares among computers by their speeds\n"
+"\n"
+"USAGE\n"
+"  pzsolve split SPEED SPEED [SPEED ...]\n"
+"\n"
+"ARGUMENTS\n"
+"  SPEED    the keys per second of a computer: a number, also with k, M, G or T\n"
+"           (800M, 1.5G); 2 to 64 computers\n";
+
+static const char doctor_text[] =
+"pzsolve doctor - check the program, the machine and the campaigns\n"
+"\n"
+"USAGE\n"
+"  pzsolve doctor [-d DIR]\n"
+"\n"
+"OPTIONS\n"
+"  -d, --dir DIR           folder of the campaigns [./campaigns]\n";
+
+static const char puzzle_text[] =
+"pzsolve puzzle - a puzzle: its data and the effort to solve it\n"
+"\n"
+"USAGE\n"
+"  pzsolve puzzle N [--rate SPEED]\n"
+"\n"
+"OPTIONS\n"
+"      --rate SPEED        the speed for the times, in keys per second: a\n"
+"                          number, also with k, M, G or T (800M, 1.5G) [measured\n"
+"                          on the CPU of this machine]\n";
+
+static const char puzzles_text[] =
+"pzsolve puzzles - the 160 puzzles\n"
+"\n"
+"USAGE\n"
+"  pzsolve puzzles [--open | --solved] [--pubkey]\n"
+"\n"
+"OPTIONS\n"
+"      --open              only the unsolved puzzles\n"
+"      --solved            only the solved puzzles\n"
+"      --pubkey            only the puzzles with a known public key\n";
+
+static const char devices_text[] =
+"pzsolve devices - the CPU, its engines, the RAM and the GPUs\n"
+"\n"
+"USAGE\n"
+"  pzsolve devices\n";
+
+static const char selftest_text[] =
+"pzsolve selftest - the built-in correctness checks: the CPU engines, the\n"
+"kangaroo, BSGS and the GPUs\n"
+"\n"
+"USAGE\n"
+"  pzsolve selftest\n";
+
+static const char kstat_text[] =
+"pzsolve kstat - the cost of the kangaroo, measured on random keys\n"
+"\n"
+"USAGE\n"
+"  pzsolve kstat [net] BITS TRIALS [THREADS [R [DP]]]\n"
+"\n"
+"ARGUMENTS\n"
+"  net        the walk of the shared network (docs/NETWORK.md)\n"
+"  BITS       ranges of 2^BITS keys, 4..64\n"
+"  TRIALS     the keys to find\n"
+"  THREADS    CPU threads [1]\n"
+"  R          the jumps of the table, a power of 2 up to 256 [256]; with R, a\n"
+"             walker that finds no distinguished point is not restarted\n"
+"  DP         the bits of the distinguished points, 0..40 [0: chosen]\n";
+
+static const char encrypt_keygen_text[] =
+"pzsolve encrypt-keygen - make the public key a campaign encrypts its key to\n"
+"\n"
+"USAGE\n"
+"  pzsolve encrypt-keygen [--random]\n"
+"\n"
+"Run it on a computer you trust. It asks for a password, twice, and prints\n"
+"the public key for 'hunt --encrypt-pubkey'; 'decrypt-key' asks for the same\n"
+"password. Nothing is written to disk. Without a terminal, the password is\n"
+"the first line of standard input.\n"
+"\n"
+"Whoever has the public key can try passwords against it: use 7 random words\n"
+"or 20 random characters. A lost password is a lost key.\n"
+"\n"
+"OPTIONS\n"
+"      --random            no password: make a random private key and print it\n"
+"                          too; 'decrypt-key --raw-key' takes it\n";
+
+static const char decrypt_key_text[] =
+"pzsolve decrypt-key - decrypt the key that a campaign found and encrypted\n"
+"\n"
+"USAGE\n"
+"  pzsolve decrypt-key [--raw-key] [--address ADDRESS] [FILE | -]\n"
+"\n"
+"Takes the first 'PZENC1:...' line of FILE, asks for the password and prints\n"
+"the key (hex and WIF) and its addresses. Without FILE it reads FOUND.txt of\n"
+"the current folder or, if there is none, standard input; '-' is standard\n"
+"input. With an 'address:' line in the text (FOUND.txt has one) or with\n"
+"--address, it checks that the key is the key of that address.\n"
+"\n"
+"OPTIONS\n"
+"      --raw-key           ask for the private key that 'encrypt-keygen\n"
+"                          --random' printed, not for a password\n"
+"      --address ADDRESS   the address the key must be the key of\n"
+"\n"
+"EXIT STATUS\n"
+"  0      the key was decrypted and, if an address was given, is its key\n"
+"  1      a wrong password or key, or the key of another address\n"
+"  2      no usable input\n";
+
+static const char version_text[] =
+"pzsolve version - the version, the copyright and the license\n"
+"\n"
+"USAGE\n"
+"  pzsolve version\n";
+
+static const struct { const char *cmd, *text; } help_texts[] = {
+    {"hunt", hunt_text}, {"info", info_text}, {"list", list_text}, {"where", where_text}, {"merge", merge_text}, {"split", split_text},
+    {"puzzle", puzzle_text}, {"puzzles", puzzles_text}, {"encrypt-keygen", encrypt_keygen_text}, {"decrypt-key", decrypt_key_text},
+    {"devices", devices_text}, {"selftest", selftest_text}, {"bench", bench_text}, {"doctor", doctor_text}, {"kstat", kstat_text},
+    {"version", version_text},
 };
 
 /* The help text of a command (NULL: the general one); NULL when there is no such command. */
 static const char *help_text(const char *topic)
 {
-    if (!topic) return main_text();
-    if (!strcmp(topic, "hunt")) return hunt_text;
-    if (!strcmp(topic, "bench")) return bench_text;
-    for (size_t i = 0; i < sizeof short_help / sizeof *short_help; i++)
-        if (!strcmp(topic, short_help[i].cmd)) return short_help[i].text;
+    if (!topic) return main_text;
+    for (size_t i = 0; i < sizeof help_texts / sizeof *help_texts; i++)
+        if (!strcmp(topic, help_texts[i].cmd)) return help_texts[i].text;
     return NULL;
 }
 
@@ -426,7 +503,7 @@ void parse_opts(int argc, char **argv, opts_t *o)
     o->threads = -1;
     o->chunk_bits = -1;
     o->dp_bits = -1;
-    o->mem_gb = -1;
+    o->mem_gib = -1;
     snprintf(o->dir, sizeof o->dir, "campaigns");
     snprintf(o->mode, sizeof o->mode, "auto");
     optind = 1;
@@ -484,7 +561,7 @@ void parse_opts(int argc, char **argv, opts_t *o)
             break;
         case O_CHUNK: o->chunk_bits = (int)pz_arg_int("--chunk-bits", optarg, 20, 40); break;   /* smaller blocks starve the GPUs and slow the CPU */
         case O_DP: o->dp_bits = (int)pz_arg_int("--dp-bits", optarg, 0, 60); break;
-        case O_MEM: o->mem_gb = opt_mem_gib("--mem", optarg); break;
+        case O_MEM: o->mem_gib = opt_mem_gib("--mem", optarg); break;
         case 'q': o->quiet = true; break;
         case 'v': o->verbose = true; break;
         case O_ENCPUB: opt_copy("--encrypt-pubkey", o->encrypt_pubkey, sizeof o->encrypt_pubkey, optarg); break;
@@ -547,19 +624,19 @@ int main(int argc, char **argv)
     if (!strcmp(cmd, "list")) return cmd_list(argc - 1, argv + 1);
     if (!strcmp(cmd, "where")) return cmd_where(argc - 1, argv + 1);
     if (!strcmp(cmd, "split")) return cmd_split(argc - 1, argv + 1);
-    if (!strcmp(cmd, "puzzle")) return cmd_puzzle(argc, argv);
-    if (!strcmp(cmd, "puzzles")) return cmd_puzzles(argc, argv);
+    if (!strcmp(cmd, "puzzle")) return cmd_puzzle(argc - 1, argv + 1);
+    if (!strcmp(cmd, "puzzles")) return cmd_puzzles(argc - 1, argv + 1);
     if (!strcmp(cmd, "devices")) return cmd_devices();
-    if (!strcmp(cmd, "selftest")) return selftest_run(argc - 1, argv + 1);
+    if (!strcmp(cmd, "selftest")) return selftest_run();
     if (!strcmp(cmd, "bench")) return bench_run(argc - 1, argv + 1);
     if (!strcmp(cmd, "doctor")) return doctor_run(argc - 1, argv + 1);
     if (!strcmp(cmd, "merge")) return cmd_merge(argc - 1, argv + 1);
-    if (!strcmp(cmd, "kstat")) return kangaroo_stats(argc, argv);
+    if (!strcmp(cmd, "kstat")) return kangaroo_stats(argc - 1, argv + 1);
     if (!strcmp(cmd, "encrypt-keygen")) return encrypt_keygen_main(argc - 1, argv + 1);
     if (!strcmp(cmd, "decrypt-key")) return decrypt_key_main(argc - 1, argv + 1);
     if (!strcmp(cmd, "version") || !strcmp(cmd, "--version") || !strcmp(cmd, "-V")) {
         printf("pzsolve %s (%s)\n", PZ_VERSION, PZ_BUILD_INFO);
-        print_legal_notice(stdout);
+        help_print(stdout, legal_notice);
         return 0;
     }
     if (!strcmp(cmd, "help") || !strcmp(cmd, "--help") || !strcmp(cmd, "-h")) {

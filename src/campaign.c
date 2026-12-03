@@ -3,6 +3,7 @@
 #include "campaign.h"
 #include <pzcore/address.h>
 #include <pzcore/hash.h>
+#include <pzcore/seal.h>
 #include <pzcore/seed.h>
 #include "platform.h"
 #include <time.h>
@@ -126,9 +127,9 @@ unsigned cfg_clamp_chunk_bits(const pz_u256 *range_size, unsigned cb)
 }
 
 /* The default block size (bits) of a linear search over range_size keys split in `shares` parts (1 without --part). A launch of a GPU
- * cannot cross a block, and its controller aims at launches of about a third of a second (up to 2^33 keys on the fastest cards): blocks of
- * 2^24 keys, which the default above gave to a range of 2^36, cost a GPU about a fifth of its speed in launches too short to amortize
- * their fixed cost. So the blocks are as large as the range allows while each share keeps at least 16 of them, and never above 2^36.
+ * cannot cross a block, and its controller aims at launches of about a third of a second (up to 2^33 keys on the fastest cards): with
+ * blocks of 2^24 keys a GPU loses about a fifth of its speed in launches too short to amortize their fixed cost. So the blocks are as
+ * large as the range allows while each share keeps at least 16 of them, and never above 2^36.
  * It depends on the range and the number of shares only, never on the machine: the computers of a --part split must agree on it. */
 unsigned cfg_linear_chunk_bits(const pz_u256 *range_size, unsigned shares)
 {
@@ -151,14 +152,14 @@ void seed_generate(u8 seed[32])
 
 void seed_from_text(const char *text, u8 seed[32])
 {
-    u8 tmp[32];
-    if (strlen(text) == 64 && pz_hex_decode(text, tmp, 32) == 32) { memcpy(seed, tmp, 32); return; }
     u8 buf[512];
     size_t n = strlen(text);
+    if (n == 64 && pz_hex_decode(text, seed, 32) == 32) return;
     if (n > sizeof buf - 8) n = sizeof buf - 8;
     memcpy(buf, "PZSEED1:", 8);
     memcpy(buf + 8, text, n);
     pz_sha256(buf, n + 8, seed);
+    pz_secure_zero(buf, sizeof buf);
 }
 
 void seed_to_id(const u8 seed[32], char id[17])
@@ -168,6 +169,7 @@ void seed_to_id(const u8 seed[32], char id[17])
     memcpy(buf + 4, seed, 32);
     pz_sha256(buf, 36, h);
     pz_hex_encode(h, 8, id);
+    pz_secure_zero(buf, sizeof buf);               /* the seed leads to the key of a campaign that encrypts it: no copy stays */
 }
 
 void cfg_split_id(const campaign_cfg *c, char id[9])
@@ -187,6 +189,7 @@ void cfg_split_id(const campaign_cfg *c, char id[9])
     b[189] = (u8)(total >> 8), b[190] = (u8)total;
     pz_sha256(b, sizeof b, h);
     pz_hex_encode(h, 4, id);
+    pz_secure_zero(b, sizeof b);                   /* it held the seed */
 }
 
 /* ---- the shares of --part ---- */
@@ -312,6 +315,7 @@ int cfg_save(const campaign_cfg *c, const char *path)
     }
     /* the lines below part= are there only when they are used: the file of a campaign without them is as before */
     const char *req = c->net ? PZ_REQUIRES_NET : c->has_step ? PZ_REQUIRES_STEP : NULL;
+    const char *herd = c->test_herd == 't' ? "test_herd=tame\n" : c->test_herd == 'w' ? "test_herd=wild\n" : "";
     int n = snprintf(buf, sizeof buf,
         "# pzsolve campaign (do not edit by hand)\n"
         "format=%u\n"
@@ -330,10 +334,10 @@ int cfg_save(const campaign_cfg *c, const char *path)
         "dp_bits=%u\n"
         "bsgs_entries=%llu\n"
         "part=%s\n"
-        "%s%s%s%s%s%s%s%s",
+        "%s%s%s%s%s%s%s%s%s",
         c->format_version, c->created_with, c->created_at, c->name, c->puzzle, start_hex, end_hex,
         c->address, hash160_hex, pubkey_hex, mode_name(c->mode), seed_hex, c->chunk_bits, c->dp_bits, (unsigned long long)c->bsgs_t, c->part,
-        c->has_encrypt ? "encrypt_pubkey=" : "", encrypt_pubkey_hex, c->has_encrypt ? "\n" : "", net_lines, step_lines,
+        c->has_encrypt ? "encrypt_pubkey=" : "", encrypt_pubkey_hex, c->has_encrypt ? "\n" : "", net_lines, step_lines, herd,
         req ? "requires=" : "", req ? req : "", req ? "\n" : "");
     return pz_write_file_atomic(path, buf, (size_t)n, 0644);
 }
@@ -447,6 +451,10 @@ int cfg_load(campaign_cfg *c, const char *path, char *err, size_t errlen)
             BAD("invalid step or step_start in %s", path);
         c->has_step = true;
         pz_u256_submod_n(&c->step_base, &first, &c->step);
+    }
+    if (cfg_val(text, "test_herd", v, sizeof v) && v[0]) {                           /* a test campaign of one herd (PZ_TEST_HERD) */
+        if (strcmp(v, "tame") && strcmp(v, "wild")) BAD("invalid test_herd '%.20s' in %s", v, path);
+        c->test_herd = v[0];
     }
 #undef GET
 #undef BAD

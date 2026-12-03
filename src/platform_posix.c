@@ -360,7 +360,8 @@ bool pz_stderr_is_terminal(void)
 int pz_fd_terminal_cols(int fd)
 {
     struct winsize ws;
-    return isatty(fd) && ioctl(fd, TIOCGWINSZ, &ws) == 0 ? ws.ws_col : 0;
+    if (!isatty(fd)) return 0;
+    return ioctl(fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col ? ws.ws_col : PZ_LINE_MAX;   /* a terminal that does not say (a serial line) */
 }
 bool pz_console_is_own(void) { return false; }
 

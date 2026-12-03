@@ -71,8 +71,9 @@ int kang_kind_coef(unsigned k)
 /* Two points on the same class: c_a x + d_a = c_b x + d_b, so x = (d_b - d_a) / (c_a - c_b), which must be whole. */
 static bool solve_pair(kang_state *ks, const dp_rec *a, const dp_rec *b)
 {
-    int den = kang_kind_coef((unsigned)kind_of(ks, a->tagk)) - kang_kind_coef((unsigned)kind_of(ks, b->tagk));
-    if (den == 0) return false;
+    const int ca = kang_kind_coef((unsigned)kind_of(ks, a->tagk)), cb = kang_kind_coef((unsigned)kind_of(ks, b->tagk));
+    int den = ca - cb;
+    if (den == 0 || (ks->r->cfg.test_herd == 'w' && ca && cb)) return false;   /* PZ_TEST_HERD=wild: two wild points must not find the key alone */
     i192 x;
     i192_sub(&x, &b->d, &a->d);
     if (den < 0) { den = -den; i192_neg(&x); }
@@ -184,9 +185,8 @@ static void table_thin(kang_state *ks)
     atomic_store_explicit(&ks->count_mirror, kept, memory_order_relaxed);
     atomic_store_explicit(&ks->thin_mirror, ks->thin_level, memory_order_relaxed);
     /* by design where memory sets dp_bits (KANG_DP_MEM_MARGIN, docs/ALGORITHMS.md 4.4): not a warning */
-    pz_log(PZ_LOG_INFO, "distinguished-point table full (RAM limit): halving the density of stored points (level %u). Expected when memory sets "
-           "dp-bits (about one run in five with a --mem of a power of two in GiB, more often with other limits): the search goes on with a "
-           "slightly later collision; a larger --mem helps only if the RAM is there", ks->thin_level);
+    pz_log(PZ_LOG_INFO, "distinguished-point table full (RAM limit): halving the density of stored points (level %u); the search goes on",
+           ks->thin_level);
 }
 
 /* A point the table leaves out: counted, and in a network campaign still written to the log, which pzpeer publishes from (a point the
@@ -270,7 +270,7 @@ bool kang_insert_dps(kang_state *ks, const dp_rec *recs, int n, bool *dup_out)
 static const kang_species KSPEC3[] = {
 #include "kang_spec3.inc"
 };
-/* The species of a network campaign, net-06 (docs/NETWORK.md 6 and the project document, 2.3): tame walkers on all twelve residues in
+/* The species of a network campaign, net-06 (docs/NETWORK.md 6): tame walkers on all twelve residues in
  * [-0.6, 0.6] W, wild ones on Q on all twelve residues in [-1.1, 0.1] W, no wild ones on 3Q. Wider zones cost about 11 % more steps than
  * schema 3, and in exchange a partner who meets one of these walkers learns too little about its start to steal its share cheaply. From
  * tools/research/kang_net6.txt by tools/research/kspec_table.py. */
@@ -288,9 +288,10 @@ static void spec_groups(kang_state *ks)
     ks->nspec = ks->net ? (int)(sizeof KSPEC_NET6 / sizeof *KSPEC_NET6) : (int)(sizeof KSPEC3 / sizeof *KSPEC3);
     ks->ngrp = 0;
     int ng = 0, nb = 0;
+    const char herd = ks->r->cfg.test_herd;        /* PZ_TEST_HERD: 't' leaves the wild species out, 'w' the tame ones */
     for (int g0 = 0; g0 < ks->nspec; g0++) {
         const kang_species *a = &ks->spec[g0];
-        bool seen = false;
+        bool seen = herd && (herd == 't') != (a->coef == 0);
         for (int g = 0; g < ng && !seen; g++) seen = ks->grp_coef[g] == a->coef && ks->spec[ks->grp_band[ks->grp_first[g]]].res == a->res;
         if (seen) continue;
         if (ng == KANG_GRP_MAX) pz_die("internal error: too many groups of species");
@@ -425,8 +426,7 @@ static int pick_dp_bits(kang_state *ks, u64 max_entries)
         if (dmax < dp) dmax = dp;   /* never below what memory requires */
         if ((int)r->cfg.dp_bits > dmax) {
             if (!r->silent_setup)
-                pz_log(PZ_LOG_WARN, "--dp-bits %u is too high for this range with %d kangaroos (distinguished points would be too rare): using %d",
-                       r->cfg.dp_bits, ks->K_total, dmax);
+                pz_log(PZ_LOG_WARN, "--dp-bits %u is too high for this range with %d walkers: using %d", r->cfg.dp_bits, ks->K_total, dmax);
             dp = dmax;
         } else dp = (int)r->cfg.dp_bits;
     }
@@ -532,13 +532,13 @@ int kang_configure(kang_state *ks, int k_gpu_total)
     alloc_table(ks, dp, max_entries);
 
     if (r->silent_setup) return 0;
-    /* one line for the terminal, the internals for -v; the digits grouped as in the panel, and no "GPU 0" when no GPU walks */
+    /* two lines for the terminal, the internals for -v; the digits grouped as in the panel, and no "GPU 0" when no GPU walks */
     char kt[32], kc[32], kg[32], cpu[64] = "", gpu[48] = "", table_text[32], limit_text[32], steps_text[32], dps_text[32], jid[9];
     if (nthr) snprintf(cpu, sizeof cpu, "CPU %d x %s", nthr, pz_fmt_u64((u64)ks->K_thread, kc, sizeof kc));
     if (k_gpu_total) snprintf(gpu, sizeof gpu, "%sGPU %s", nthr ? ", " : "", pz_fmt_u64((u64)k_gpu_total, kg, sizeof kg));
-    pz_log(PZ_LOG_INFO, "kangaroo: %s kangaroos (%s%s), dp-bits %d, table %s (max %s); expected ~%s steps, ~%s distinguished points",
-           pz_fmt_u64((u64)ks->K_total, kt, sizeof kt), cpu, gpu, dp, pz_fmt_bytes((double)ks->cap * sizeof(dp_ent), table_text, sizeof table_text),
-           pz_fmt_bytes((double)r->mem_limit, limit_text, sizeof limit_text), pz_fmt_si((double)ks->expected_steps, steps_text, sizeof steps_text),
+    pz_log(PZ_LOG_INFO, "kangaroo: %s walkers (%s%s), dp-bits %d, table %s (max %s)", pz_fmt_u64((u64)ks->K_total, kt, sizeof kt), cpu, gpu, dp,
+           pz_fmt_bytes((double)ks->cap * sizeof(dp_ent), table_text, sizeof table_text), pz_fmt_bytes((double)r->mem_limit, limit_text, sizeof limit_text));
+    pz_log(PZ_LOG_INFO, "kangaroo: expected ~%s steps, ~%s distinguished points", pz_fmt_si((double)ks->expected_steps, steps_text, sizeof steps_text),
            pz_fmt_si((double)(ks->expected_steps / ldexpl(1.0L, dp)), dps_text, sizeof dps_text));
     pz_log(PZ_LOG_DEBUG, "kangaroo: W = 2^%.1Lf, mean jump %.3Le, expected effort %.2Lf x sqrt(W)", log2l(pz_u256_to_ld(&ks->W)), mean, ks->expected_steps / ks->sqrtW);
     /* every computer of a shared campaign compares it, node 0 (the one that usually receives the merges) too; log.txt always has it */
@@ -848,9 +848,9 @@ void kang_herd_load(kang_state *ks)
     else if (other_node) {                                        /* a forgotten --node: this run repeats the starts of another computer */
         unsigned long long node = 0;
         for (int b = 0; b < 8; b++) node |= (unsigned long long)h[20 + b] << (8 * b);
-        pz_log(PZ_LOG_WARN, "kangaroo: %s holds the walkers of --node %llu, and this run is --node %u: they start anew, and the file is replaced "
-               "when it stops (if this computer is node %llu, stop and resume with --node %llu)", path, node, ks->r->node, node, node);
-    } else if (!ok) pz_log(PZ_LOG_INFO, "kangaroo: %s is of another walk (another jump table or layout of the walkers): its walkers start anew", path);
+        pz_log(PZ_LOG_WARN, "kangaroo: %s holds the walkers of --node %llu, and this run is --node %u: they start anew (if this computer is "
+               "node %llu, stop and resume with --node %llu)", path, node, ks->r->node, node, node);
+    } else if (!ok) pz_log(PZ_LOG_INFO, "kangaroo: %s is of another walk (another jump table or other species): its walkers start anew", path);
     /* by group: a counting sort */
     kang_hrec *by = ks->nhin ? pz_xmalloc(ks->nhin * sizeof *by) : NULL;
     size_t at = 0;

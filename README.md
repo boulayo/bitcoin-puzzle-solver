@@ -13,6 +13,39 @@ resume after any interruption and can be shared among several computers.
 
 Free software: if it is useful to you, you can [support the project](#support-the-project).
 
+## Quick start
+
+Download the archive for your platform from the [Releases page](https://github.com/boulayo/bitcoin-puzzle-solver/releases), unpack it
+and check it with `SHA256SUMS`. Nothing needs to be installed; for NVIDIA GPUs the normal graphics driver is enough (version 525 or
+later).
+
+```sh
+./pzsolve devices          # the hardware it found
+./pzsolve selftest         # correctness checks, GPUs included
+./pzsolve puzzle 71        # the puzzle, and the time it takes on this machine
+./pzsolve hunt -p 71       # start; Ctrl-C stops, the same command resumes
+./pzsolve list             # the progress of every campaign
+./pzsolve hunt -p 40       # a test run on a solved puzzle: it finds the key within seconds
+```
+
+On Windows it is `.\pzsolve.exe` in PowerShell. The campaigns are kept in a `campaigns` folder where you run the command. The
+first start with a GPU takes a few minutes longer: the driver compiles the kernels and the program measures the machine, once.
+
+A target that is not a puzzle takes `-a ADDRESS` or `-k PUBLIC_KEY` and a range, `-r START:END` (hexadecimal). Several computers
+on one linear scan take the same seed and a share each; `--limit` uses part of a machine:
+
+```sh
+./pzsolve hunt -p 71 -s "a phrase of your own" --part 0/2     # computer A
+./pzsolve hunt -p 71 -s "a phrase of your own" --part 1/2     # computer B
+./pzsolve hunt -p 71 --limit 50                               # half of this machine
+```
+
+`pzsolve hunt --help` lists every option; the guide is [`docs/USAGE.md`](docs/USAGE.md). On a rented computer follow
+[`docs/RENTED.md`](docs/RENTED.md): the key is encrypted the moment it is found.
+
+The archives hold two more programs: `pzpeer`, the daemon of the shared network, in which computers search one puzzle together
+and share the prize, and `pzsign`, the two-party signer it runs. They are described in [`docs/NETWORK.md`](docs/NETWORK.md).
+
 > **Honest numbers.** The program is correct and fast, but the puzzles that are still open are computationally enormous.
 > `pzsolve puzzle 71` shows how long a search would take *on your machine*: puzzle 71 needs about 6·10^20 keys on average, which
 > is thousands of years even at billions of keys per second. No search order raises the chance of success per key scanned; the
@@ -45,41 +78,12 @@ linear scan. The algorithms are explained in [`docs/ALGORITHMS.md`](docs/ALGORIT
   same campaign. `--keep-awake` prevents sleep on Windows and macOS.
 * **Self-tuning.** `--retune` measures the machine again, `PZ_NO_PROFILE=1` skips it; `bench --together`, `bench --variants` (every GPU kernel
   variant, measured in turns) and `doctor`: see [USAGE](docs/USAGE.md) 7.4 to 7.6.
-* **Rented computers.** `--encrypt-pubkey` (or `--encrypt-password`) encrypts the key to a public key the moment it is found: the screen, `FOUND.txt` and the log
-  carry only a line `PZENC1:...`, safe to send anywhere (`--on-found` runs your command with it), and `pzsolve decrypt-key` opens it at home with the password
-  that `pzsolve encrypt-keygen` was given. It protects what is left behind, not a machine whose administrator reads the memory while it runs:
-  [USAGE](docs/USAGE.md) section 11.
-* **Live panel and files.** A panel updated once per second shows speed per device, time left and success probability. The campaign
-  folder holds `report.txt`, `status.json`, `log.txt` and, when the key is found, `FOUND.txt` (permissions 0600).
-
-## Quick start
-
-Download the archive for your platform from the [Releases page](https://github.com/boulayo/bitcoin-puzzle-solver/releases), unpack it and check it with `SHA256SUMS`. Nothing needs
-to be installed; for NVIDIA GPUs the normal graphics driver is enough (version 525 or later).
-
-```sh
-./pzsolve devices          # detected hardware
-./pzsolve selftest         # correctness checks, GPUs included
-./pzsolve puzzle 71        # range and estimated time on this machine
-./pzsolve hunt -p 71       # start; Ctrl-C stops, the same command resumes
-./pzsolve list             # progress of all campaigns
-./pzsolve hunt -p 40       # test run on a solved puzzle: finds the key within seconds
-./pzsolve encrypt-keygen   # rented computer: the public key to give to hunt --encrypt-pubkey; decrypt-key opens the result
-```
-
-On Windows use `.\pzsolve.exe` in PowerShell. Campaigns are stored in a `campaigns` folder where you run the command. The first
-start with an NVIDIA GPU takes about a minute longer, while the driver compiles the kernels.
-
-For a target that is not in the database use `-a ADDRESS` and/or `-k PUBLIC_KEY` (compressed or uncompressed hex) and optionally
-`-r START:END` (hex). Several computers on the linear scan use the same seed and range and a different share each:
-
-```sh
-./pzsolve hunt -p 71 -s <64-hex-digit seed> --part 0/2     # computer A
-./pzsolve hunt -p 71 -s <64-hex-digit seed> --part 1/2     # computer B
-./pzsolve hunt -p 71 --limit 50                            # use half of this machine
-```
-
-`pzsolve hunt --help` lists every option; the full guide is [`docs/USAGE.md`](docs/USAGE.md).
+* **Rented computers.** `--encrypt-pubkey` (or `--encrypt-password`) encrypts the key to a public key the moment it is found: the
+  screen, `FOUND.txt` and the log carry only a line `PZENC1:...`, safe to send anywhere (`--on-found` runs your command with it),
+  and `pzsolve decrypt-key` opens it at home with the password that `pzsolve encrypt-keygen` was given. It protects what is left
+  behind, not a machine whose administrator reads the memory while it runs: [USAGE](docs/USAGE.md) section 11.
+* **Live panel and files.** A panel updated once per second shows the speed of each device, the time left and the chance of success.
+  The campaign folder holds `report.txt`, `status.json`, `log.txt` and, when the key is found, `FOUND.txt` (permissions 0600).
 
 ## Supported platforms
 
@@ -150,8 +154,7 @@ says, for each engine, where its figure comes from and with which version; `pzso
 | macOS (Intel and Apple silicon) | none | not measured: the CI builds and tests the binaries, the speed is unknown | - |
 
 The GPU figures are `bench` peaks on a laptop: in a campaign CPU and GPU share one power budget and after a few minutes the machine sits
-lower (RESEARCH 10.5: 940 to 960 M keys/s for CPU and GPU together after two minutes, 880 to 900 after ten). The CPU changes of 1.17.0 to
-1.19.2 (+1 to +4 % each, one thread, other machines) were not measured again on that laptop.
+lower (RESEARCH 10.5: 940 to 960 M keys/s for CPU and GPU together after two minutes, 880 to 900 after ten).
 
 ## Building from source
 
@@ -159,9 +162,10 @@ Requirements: `gcc` 9 or later (or `clang`) and `make`. No GPU SDK is needed to 
 
 ```sh
 make            # builds build/pzsolve
-make test       # unit tests + built-in selftest
-make e2e        # end-to-end tests on small puzzles (about 5 minutes)
-make windows    # build/win/pzsolve.exe, cross-compiled with MinGW-w64
+make test       # unit tests and the built-in self-test
+make e2e        # end-to-end tests on small puzzles (about 10 minutes)
+make windows    # build/win/pzsolve.exe and pzpeer.exe, cross-compiled with MinGW-w64
+make peer       # builds build/pzpeer (make signer: build/pzsign, with a C++ compiler; it fetches and builds OpenSSL)
 ```
 
 The binary is portable and chooses its engine at run time (AVX2, AVX-512, IFMA, NEON), and the GPU kernels are compiled by the driver for the
@@ -174,6 +178,7 @@ The macOS and arm64 builds are built and tested by the CI on every push; the ful
 ## Documentation
 
 * [`docs/USAGE.md`](docs/USAGE.md): commands, all options, the campaign folder, GPUs, several computers, troubleshooting, Windows.
+* [`docs/NETWORK.md`](docs/NETWORK.md): the shared network of pzpeer and pzsign.
 * [`docs/RENTED.md`](docs/RENTED.md): the checklist for a rented computer, from the checksum of the binary to the decryption of the key at home.
 * [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md): the algorithms, the running times and the theoretical limits.
 * [`docs/RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RESEARCH.md): the research log, what was tried and what was measured (variants that were discarded, intermediate measurements).

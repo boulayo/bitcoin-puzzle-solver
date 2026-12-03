@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# pzsolve - Makefile
-# Targets: all (default), test, test-shani, asan, tsan, windows, wintest, clean, print-version (the version the build reports)
+# pzsolve - Makefile (pzpeer and pzsign: src/peer/peer.mk, included at the end)
+# Targets: all (default), test, e2e, test-shani, asan, tsan, windows, wintest, clean, print-version (the version the build reports)
 #   make windows   cross-compiles build/win/pzsolve.exe and pzpeer.exe with MinGW-w64 (static, no DLLs needed)
 #   make wintest   builds the Windows unit tests of both and runs them (and the self-test) under Wine
 #   make winsigner cross-compiles build/win/pzsign.exe (with the MinGW-w64 C++ compiler too, and OpenSSL built for Windows)
@@ -32,7 +32,7 @@ GITREV   := $(shell git rev-parse --short HEAD 2>/dev/null || echo nogit)
 # vVERSION, and only that build says VERSION alone; a build of any other commit of a git checkout is a test build and says
 # VERSION-test.COMMIT (1.22.0-test.7bc52d6). The GPU tuning and the machine profile are saved under the version, so a test build
 # measures them for itself instead of using what the release (or another test build) chose. Outside a git checkout (a source
-# archive) the version is VERSION, as it always was. The release workflow sets it on the command line (make PZ_VERSION=X.Y.Z): when
+# archive) the version is VERSION. The release workflow sets it on the command line (make PZ_VERSION=X.Y.Z): when
 # a manual run publishes, the tag is created after the build.
 PZ_VERSION := $(VERSION)$(if $(filter nogit,$(GITREV)),,$(if $(shell git describe --tags --exact-match --match 'v$(VERSION)' HEAD 2>/dev/null),,-test.$(GITREV)))
 # the machine the binary is for: what the compiler says, unless a macOS build is for the other architecture (MACOS_ARCH, below)
@@ -156,7 +156,7 @@ endif
 # Built into build/libpzcore.a from the sources of lib/pzcore alone: no -Isrc, so nothing of pzsolve can leak in, and with the
 # strict-aliasing rules on (the rest of pzsolve is built with -fno-strict-aliasing). pzsolve and its unit tests link the archive
 # (so there is a single copy of the code); the search engines include the headers and templates of lib/pzcore/include and
-# are compiled for their own instruction sets, as before. The per-ISA objects follow the same X86 / ARM64 switches as the engines.
+# are compiled for their own instruction sets. The per-ISA objects follow the same X86 / ARM64 switches as the engines.
 LIBFLAGS  = $(filter-out -fno-strict-aliasing -Isrc,$(COMMON))
 LIBLDLIBS = $(filter-out -ldl,$(LDLIBS))
 PZC_SRC   := u256 fe ec hash address kdf seal aead perm cpu hash160_batch h160_portable seed
@@ -231,8 +231,8 @@ print-version:
 $(BUILD):
 	@mkdir -p $(BUILD)
 
-# PZ_VERSION and PZ_BUILD_INFO reach the compiler as -D options, which make does not see: a new VERSION, a new commit or a new tag changed no
-# dependency, and an incremental build went on reporting the old ones. The objects whose sources use the macros depend on a stamp file
+# PZ_VERSION and PZ_BUILD_INFO reach the compiler as -D options, which make does not see: a new VERSION, a new commit or a new tag
+# changes no dependency, and an incremental build would go on reporting the old ones. So the objects whose sources use the macros depend on a stamp file
 # named after the version, the commit and the target. When any of the three changes, the stamp is a new file (the old one is removed),
 # newer than those objects, and they are compiled again; while they stay the same nothing is compiled, and `make -n` is accurate.
 # A header that used the macros would need its includers listed here.

@@ -395,7 +395,7 @@ static void t_scan_hits(void)
 static void t_encrypt_key(void)
 {
     char dir[600];
-    if (!pz_make_temp_dir(dir, sizeof dir, "pzenc")) { pz_result_line("encrypted key (password, seal, open)", "not tested: no temporary folder"); return; }
+    if (!pz_make_temp_dir(dir, sizeof dir, "pzenc")) { pz_result_line("encrypted key: password, seal, open", "not tested: no temporary folder"); return; }
     const int f0 = g_fail;
     const size_t ws = pz_scrypt_work_size(1ULL << PZ_SEAL_SCRYPT_LOG2N, PZ_SEAL_SCRYPT_R, PZ_SEAL_SCRYPT_P);
     void *work = malloc(ws);
@@ -445,7 +445,7 @@ static void t_encrypt_key(void)
     free(file);
     free(r);
     pz_remove_tree(dir);
-    pz_result_line("encrypted key (password at full cost, seal, open)", "%s", g_fail == f0 ? "OK" : "FAILED");
+    pz_result_line("encrypted key: password, seal, open", "%s", g_fail == f0 ? "OK" : "FAILED");
 }
 
 /* --limit: the share of threads / work-items, and the order that puts the threads on distinct physical cores first. */
@@ -484,9 +484,8 @@ static void t_limit(void)
     CHECK(ok);
 }
 
-int selftest_run(int argc, char **argv)
+int selftest_run(void)
 {
-    (void)argc; (void)argv;
     pz_ec_init();
     const int was_quiet = pz_log_quiet();
     pz_log_set_quiet(1);          /* the small campaigns run by the checks must not print their own log lines (paths, "KEY FOUND") */
@@ -620,10 +619,10 @@ static void bsgs_bench(int nthreads)
     for (int i = 0; i < nt; i++) pthread_join(th[i], NULL);
     double ts = pz_mono() - t0;
     char sec[96], c1[32], c2[32];
-    snprintf(sec, sizeof sec, "CPU: baby-step giant-step (table of 2^22 entries, %d thread%s)", nt, nt == 1 ? "" : "s");
+    snprintf(sec, sizeof sec, "CPU: BSGS (table of 2^22 baby steps, %d thread%s)", nt, nt == 1 ? "" : "s");
     pz_section(sec);
-    pz_prop_line("table build", "%s entries/s", pz_fmt_cell((double)T / tb, c1, sizeof c1));
-    pz_prop_line("giant steps", "%s steps/s", pz_fmt_cell((double)per * nt / ts, c2, sizeof c2));
+    pz_prop_line("table build", "%s baby steps/s", pz_fmt_cell((double)T / tb, c1, sizeof c1));
+    pz_prop_line("search", "%s giant steps/s", pz_fmt_cell((double)per * nt / ts, c2, sizeof c2));
     bsgs_table_free(&t);
 }
 
@@ -677,27 +676,29 @@ int bench_run(int argc, char **argv)
     const int maxt = s.ncpu > 256 ? 256 : s.ncpu;                     /* the arrays below hold 256 threads */
     const double sc = g_env.bench_scale;                              /* PZ_BENCH_SCALE: the timed measurements shorter or longer */
     char title[96];
-    snprintf(title, sizeof title, "CPU: linear search, keys/s (hash160 of compressed keys, %.3g s per measurement)", 3.0 * sc);
+    snprintf(title, sizeof title, "CPU: linear search, keys/s by number of threads (%.3g s per measurement)", 3.0 * sc);
     pz_section(title);
+    /* the thread counts of the columns: 1, its doublings and all of them; six columns fit a line, so with more the smallest doublings go */
+    int counts[16], nc = 0;
+    for (int nt = 1; nt < maxt; nt *= 2) counts[nc++] = nt;
+    counts[nc++] = maxt;
+    while (nc > 6) memmove(&counts[1], &counts[2], (size_t)(--nc - 1) * sizeof *counts);
     printf("  %-10s", "engine");
-    for (int nt = 1; nt <= maxt; nt = nt == maxt ? nt + 1 : (nt * 2 > maxt ? maxt : nt * 2)) {
-        char h[24];
-        snprintf(h, sizeof h, "%d thread%s", nt, nt == 1 ? "" : "s");
-        printf("%12s", h);
-    }
+    for (int c = 0; c < nc; c++) printf("%9d%s", counts[c], c + 1 < nc ? "  " : "");   /* above the digits of the rates, not above their unit */
     printf("\n");
     for (int e = 0; e < n; e++) {
         if (!all[e]->supported()) continue;
         printf("  %-10s", all[e]->name);
         fflush(stdout);
-        for (int nt = 1; nt <= maxt; nt = nt == maxt ? nt + 1 : (nt * 2 > maxt ? maxt : nt * 2)) {
+        for (int c = 0; c < nc; c++) {
+            const int nt = counts[c];
             pthread_t th[256];
             bench_arg ba[256];
             for (int i = 0; i < nt; i++) { ba[i] = (bench_arg){all[e], 3.0 * sc, 0, i, &s}; pthread_create(&th[i], NULL, bench_thread, &ba[i]); }
             double total = 0;
             for (int i = 0; i < nt; i++) { pthread_join(th[i], NULL); total += (double)ba[i].keys / ba[i].secs; }
             char b[32];
-            printf("%12s", pz_fmt_cell(total, b, sizeof b));
+            printf("%11s", pz_fmt_cell(total, b, sizeof b));
             fflush(stdout);
         }
         printf("\n");

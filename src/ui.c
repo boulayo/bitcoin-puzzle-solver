@@ -286,32 +286,29 @@ static void panel_time_left(panel_t *p, const run_ctx *r, const progress_info *p
 
 int ui_render_full(const run_ctx *r, const progress_info *pi, const eta_summary *es, bool final, int cols, bool color, char *buf, size_t n)
 {
-    if (cols > PZ_LINE_MAX) cols = PZ_LINE_MAX;
     panel_t p = {buf, n, 0, 0, cols, color ? "\x1b[1m" : "", color ? "\x1b[0m" : "", color ? "\x1b[2m" : "", color ? "\x1b[0m" : ""};
-    char idb[17], ln[640], a[96], b[96];
-    seed_to_id(r->cfg.seed, idb);
+    char ln[640], a[96], b[96];
     buf[0] = 0;
     const bool kang = r->cfg.mode == MODE_KANGAROO;
 
     char pz[32] = "";
     if (r->cfg.puzzle) snprintf(pz, sizeof pz, " | puzzle #%d", r->cfg.puzzle);   /* a custom target: the campaign name says it all */
-    snprintf(ln, sizeof ln, "pzsolve %s | campaign %s%s | %s | seed id %s | %s", PZ_VERSION, r->cfg.name, pz,
-             mode_name(r->cfg.mode), idb, ui_state_name(r, final));
-    if ((int)strlen(ln) > cols - 1)                    /* a narrow terminal: the state matters more than the version */
-        snprintf(ln, sizeof ln, "campaign %s%s | %s | seed id %s | %s", r->cfg.name, pz, mode_name(r->cfg.mode), idb, ui_state_name(r, final));
+    snprintf(ln, sizeof ln, "pzsolve %s | campaign %s%s | %s | %s", PZ_VERSION, r->cfg.name, pz, mode_name(r->cfg.mode), ui_state_name(r, final));
+    if ((int)strlen(ln) > cols - 1)                    /* a long name: the state matters more than the version */
+        snprintf(ln, sizeof ln, "campaign %s%s | %s | %s", r->cfg.name, pz, mode_name(r->cfg.mode), ui_state_name(r, final));
     add_line(&p, p.B0, p.B1, ln);
 
     pz_u256 rsz = cfg_range_size(&r->cfg);
     snprintf(ln, sizeof ln, "Target        %s   range of %s keys", r->cfg.address, ui_fmt_range_bits(&rsz, a, sizeof a));
     add_line(&p, "", "", ln);
 
-    char bar_text[48], pc[32];
-    bar(bar_text, 30, pi->fraction);
+    char bar_text[24], pc[32];
+    bar(bar_text, 20, pi->fraction);
     pz_fmt_percent(pi->fraction, pc, sizeof pc);
     ui_fmt_count(pi->done, a, sizeof a);
     ui_fmt_count(pi->total, b, sizeof b);
-    if (kang) snprintf(ln, sizeof ln, "Success prob. [%s] %s   (%s of ~%s %s expected)", bar_text, pc, a, b, pi->unit);
-    else snprintf(ln, sizeof ln, "Progress      [%s] %s   (%s / %s %s)", bar_text, pc, a, b, pi->unit);
+    if (kang) snprintf(ln, sizeof ln, "Success prob. [%s] %s  (%s of ~%s %s)", bar_text, pc, a, b, pi->unit);
+    else snprintf(ln, sizeof ln, "Progress      [%s] %s  (%s / %s %s)", bar_text, pc, a, b, pi->unit);
     add_line(&p, "", "", ln);
 
     const bool idle = final && !(pi->rate > 0);                  /* a session over before a speed was measured: no rows of zeros */

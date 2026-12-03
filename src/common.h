@@ -60,6 +60,7 @@ double pz_mono(void);                /* monotonic seconds */
  * to its log file. */
 typedef enum { PZ_LOG_INFO, PZ_LOG_WARN, PZ_LOG_ERR, PZ_LOG_DEBUG } pz_loglevel;
 void pz_log(pz_loglevel lvl, const char *fmt, ...) __attribute__((format(PZ_PRINTF, 2, 3)));
+#define PZ_LOG_PREFIX 18   /* columns of "[HH:MM:SS] LEVEL  " before the text of a log line on the terminal */
 /* The same line in the log file only: for what the terminal already shows in another form (the header of the panel). */
 void pz_log_file(pz_loglevel lvl, const char *fmt, ...) __attribute__((format(PZ_PRINTF, 2, 3)));
 void pz_log_set_file(const char *path);
@@ -71,12 +72,15 @@ int pz_log_quiet(void);
  * log messages erase it first and the reporter redraws it below them. */
 void pz_ui_block(const char *text, int nlines);
 void pz_log_terminal_line_break(void);   /* keeps the block on screen and moves the cursor below it */
-/* Prints text with no line longer than `width` columns. A line that is too long is broken at a space (a word longer than the line
- * is left whole) and the continuation lines are indented by `hang` columns; with hang < 0 they are indented to the column where the
- * description of an option or command starts (the text after the first run of two or more spaces), or to the line's own indentation
- * plus two. */
+#define PZ_LINE_MAX 80    /* columns of the widest terminal the texts are laid out for: a line has at most PZ_LINE_MAX - 1 characters */
+/* The one function that wraps what goes to a terminal. Prints text with no line longer than `width` columns; with PZ_LINE_MAX, no longer
+ * than PZ_LINE_MAX - 1, or less on a narrower terminal. A line that is too long is broken at a space and its continuation lines are
+ * indented by `hang` columns; a word that fits no line (a key, a path) is left whole, on a line of its own. hang applies to the first
+ * line of the text that is not empty; the lines after it, and all of them with hang < 0, continue at the column where the description of an option or
+ * command starts (the text after the first run of two or more spaces), or at the line's own indentation plus two. */
 void pz_fputs_wrap(FILE *fp, const char *text, int width, int hang);
-#define PZ_LINE_MAX 128   /* longest line written to the terminal */
+/* printf through pz_fputs_wrap at PZ_LINE_MAX columns: the texts of the commands (at most 2000 bytes a call). */
+void pz_printf_wrap(FILE *fp, int hang, const char *fmt, ...) __attribute__((format(PZ_PRINTF, 3, 4)));
 
 /* Memory helpers that abort on failure. */
 void *pz_xmalloc(size_t n);

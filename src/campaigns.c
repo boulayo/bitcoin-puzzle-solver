@@ -5,6 +5,7 @@
 #include "platform.h"
 #include <dirent.h>
 #include <errno.h>
+#include <math.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -28,7 +29,7 @@ int campaign_lock(const char *dir)
         i64 n = pz_pread(fd, buf, sizeof buf - 1, 0);
         if (n < 0) buf[0] = 0;
         for (char *c = buf; *c; c++) if (*c == '\n' || *c == '\r') *c = 0;
-        pz_die("the campaign in %s is already running%s%s%s: stop it first (Ctrl-C) or use another name (-c)", dir, buf[0] ? " (PID " : "", buf[0] ? buf : "", buf[0] ? ")" : "");
+        pz_die("the campaign in %s is already running%s%s%s: stop it first (Ctrl-C), or use another name (-c)", dir, buf[0] ? " (PID " : "", buf[0] ? buf : "", buf[0] ? ")" : "");
     }
     if (rc != 0) {
         /* e.g. a filesystem without lock support: do not refuse to work, but say that the protection is missing */
@@ -74,7 +75,7 @@ typedef struct {
     char *name;
     int puzzle;
     const char *mode;
-    char state[32], frac[40], rate[40], eta[64], upd[56];
+    char state[32], frac[40], rate[40], eta[64], upd[16];
     char err[220];
     bool bad;
 } row_t;
@@ -88,6 +89,15 @@ const char *campaign_shown_state(const char *written, bool found, bool running)
     if (found) return "FOUND";
     if (running) return "RUNNING";
     return !strcmp(written, "RUNNING") || !strcmp(written, "FOUND") ? "STOPPED" : written;
+}
+
+/* "now", "35s ago", "12m ago", "5h ago", "12d ago": the age of a report, in the largest whole unit */
+static void fmt_age_short(double secs, char *buf, size_t n)
+{
+    static const struct { double len; char unit; } u[] = {{86400, 'd'}, {3600, 'h'}, {60, 'm'}, {1, 's'}};
+    for (size_t i = 0; i < sizeof u / sizeof *u; i++)
+        if (secs >= 2 && secs >= u[i].len) { snprintf(buf, n, "%.0f%c ago", floor(secs / u[i].len), u[i].unit); return; }
+    snprintf(buf, n, "now");                            /* the times compared have a resolution of one second */
 }
 
 static void fill_row(row_t *w, const char *base, time_t now)
@@ -115,7 +125,7 @@ static void fill_row(row_t *w, const char *base, time_t now)
         snprintf(w->rate, sizeof w->rate, "%s/s", pz_fmt_si(atof(v), b, sizeof b));
     }
     if (!done && json_get(js, "eta_seconds_50", v, sizeof v) && strcmp(v, "null") != 0) pz_fmt_duration(atof(v), w->eta, sizeof w->eta);
-    if (json_get(js, "updated_unix", v, sizeof v)) pz_fmt_age((double)now - atof(v), w->upd, sizeof w->upd);
+    if (json_get(js, "updated_unix", v, sizeof v)) fmt_age_short((double)now - atof(v), w->upd, sizeof w->upd);
     free(js);
 }
 
@@ -175,7 +185,7 @@ int campaigns_list(const char *base)
 {
     DIR *d = opendir(base);
     if (!d) {
-        printf("No campaigns: the folder %s does not exist.\n", base);
+        pz_printf_wrap(stdout, 2, "No campaigns: the folder %s does not exist.\n", base);
         return 0;
     }
     row_t *rows = NULL;
@@ -196,13 +206,13 @@ int campaigns_list(const char *base)
     }
     closedir(d);
     if (nc == 0) {
-        printf("No campaigns in %s.\n", base);
+        pz_printf_wrap(stdout, 2, "No campaigns in %s.\n", base);
         free(rows);
         return 0;
     }
     qsort(rows, (size_t)nc, sizeof *rows, cmp_rows);
     time_t now = time(NULL);
-    int wn = 8, ws = 5, wf = 8, wr = 5, we = 10;   /* column widths: header text, grown to the longest cell */
+    int wn = 4, ws = 5, wf = 8, wr = 5, we = 10, wu = 7;   /* column widths: header text, grown to the longest cell */
     for (int i = 0; i < nc; i++) {
         fill_row(&rows[i], base, now);
         if (rows[i].bad) continue;
@@ -212,24 +222,30 @@ int campaigns_list(const char *base)
         if ((l = (int)strlen(rows[i].frac)) > wf) wf = l;
         if ((l = (int)strlen(rows[i].rate)) > wr) wr = l;
         if ((l = (int)strlen(rows[i].eta)) > we) we = l;
+        if ((l = (int)strlen(rows[i].upd)) > wu) wu = l;
     }
-    printf("%-*s %6s  %-8s %-*s %*s %*s %*s %s\n", wn, "CAMPAIGN", "PUZZLE", "MODE", ws, "STATE", wf, "PROGRESS", wr, "SPEED", we, "LEFT (50%)", "UPDATED");
+    /* the table fits PZ_LINE_MAX - 1 columns: a name too long for what the other columns leave gets a line of its own, above its row */
+    const int room = PZ_LINE_MAX - 1 - (19 + ws + wf + wr + we + wu);
+    if (wn > room) wn = room;
+    printf("%-*s %3s  %-8s %-*s %*s %*s %*s %s\n", wn, "NAME", "N", "MODE", ws, "STATE", wf, "PROGRESS", wr, "SPEED", we, "LEFT (50%)", "UPDATED");
     bool stopped = false;
     for (int i = 0; i < nc; i++) {
         const row_t *w = &rows[i];
         if (!w->bad && !strcmp(w->state, "STOPPED")) stopped = true;
-        if (w->bad) printf("%-*s  (unreadable configuration: %s)\n", wn, w->name, w->err);
+        const bool own_line = (int)strlen(w->name) > wn;
+        if (own_line) printf("%s\n", w->name);
+        if (w->bad) pz_printf_wrap(stdout, wn + 2, "%-*s  (unreadable configuration: %s)\n", wn, own_line ? "" : w->name, w->err);
         else {
             char pz[16] = "-";                                         /* a custom target has no puzzle */
             if (w->puzzle) snprintf(pz, sizeof pz, "%d", w->puzzle);
-            printf("%-*s %6s  %-8s %-*s %*s %*s %*s %s\n", wn, w->name, pz, w->mode, ws, w->state, wf, w->frac, wr, w->rate, we, w->eta, w->upd);
+            printf("%-*s %3s  %-8s %-*s %*s %*s %*s %s\n", wn, own_line ? "" : w->name, pz, w->mode, ws, w->state, wf, w->frac, wr, w->rate, we, w->eta, w->upd);
         }
         free(w->name);
     }
     free(rows);
     if (stopped) {
         const bool other = strcmp(base, "campaigns") != 0;         /* the default folder of hunt */
-        printf("\nResume with: pzsolve hunt -c NAME%s%s\n", other ? " -d " : "", other ? base : "");
+        printf("\nTo resume one:\n  pzsolve hunt -c NAME%s%s\n", other ? " -d " : "", other ? base : "");
     }
     return nc;
 }

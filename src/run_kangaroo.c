@@ -39,13 +39,13 @@ static void kang_progress(run_ctx *r, progress_info *pi)
      * is not the one of the address */
     pi->beyond = ks->expected_steps > 0 && done > 5.0L * ks->expected_steps;
     if (pi->beyond && !atomic_exchange(&r->effort_warned, 1))
-        pz_log(PZ_LOG_WARN, "kangaroo: 5x the expected effort without a collision: check the public key (-k) and the range");
+        pz_log(PZ_LOG_WARN, "kangaroo: 5 times the expected effort without a collision: check the public key (-k) and the range");
     /* the size of the table, from the copies that need no lock: a rebuild of the table holds mu for seconds (see kang_state) */
     const u64 cnt = atomic_load_explicit(&ks->count_mirror, memory_order_relaxed), cap = atomic_load_explicit(&ks->cap_mirror, memory_order_relaxed);
     const unsigned thin = atomic_load_explicit(&ks->thin_mirror, memory_order_relaxed);
     char nd[32], nk[32], nr[32], nx[32];
-    int n = snprintf(pi->detail, sizeof pi->detail, "distinguished points %s (table %.1f%%%s) | kangaroos %s | dp-bits %u", pz_fmt_u64(cnt, nd, sizeof nd),
-                     100.0 * (double)cnt / (double)cap, thin ? ", RAM exhausted: density reduced" : "", pz_fmt_u64((u64)ks->K_total, nk, sizeof nk), ks->P.dp_bits);
+    int n = snprintf(pi->detail, sizeof pi->detail, "distinguished points %s (table %.1f%%%s)\nwalkers %s | dp-bits %u", pz_fmt_u64(cnt, nd, sizeof nd),
+                     100.0 * (double)cnt / (double)cap, thin ? ", density reduced" : "", pz_fmt_u64((u64)ks->K_total, nk, sizeof nk), ks->P.dp_bits);
     if (pz_log_verbose() && n > 0 && (size_t)n < sizeof pi->detail)          /* internal counters: for -v */
         snprintf(pi->detail + n, sizeof pi->detail - (size_t)n, " | restarts %s | discarded %s",
                  pz_fmt_u64(atomic_load(&ks->restarts) + atomic_load(&ks->dups), nr, sizeof nr), pz_fmt_u64(atomic_load(&ks->dropped), nx, sizeof nx));
@@ -354,9 +354,9 @@ int kangaroo_selftest(void)
             else snprintf(vals + strlen(vals), sizeof vals - strlen(vals), "%s%.2f", vals[0] ? " " : "", steps / sqrt(ldexp(1.0, (int)cases[c].wbits)));
         }
         char lb[64];
-        snprintf(lb, sizeof lb, "kangaroo, W=2^%u", cases[c].wbits);
+        snprintf(lb, sizeof lb, "kangaroo, W=2^%u: steps / sqrt(W)", cases[c].wbits);
         if (lost) pz_result_line(lb, "%d of %d keys NOT found", lost, cases[c].n);
-        else pz_result_line(lb, "%d key%s found, steps / sqrt(W): %s", cases[c].n, cases[c].n == 1 ? "" : "s", vals);
+        else pz_result_line(lb, "OK: %s", vals);
     }
     /* Fruitless cycles on real curve points: 8 jumps instead of 256 make a walker fall into a cycle about every 250
      * steps, distinguished points are about as rare and the watchdog is off, so the search ends only if the walkers
@@ -373,7 +373,7 @@ int kangaroo_selftest(void)
         else snprintf(cyc + strlen(cyc), sizeof cyc - strlen(cyc), "%s%.2f", cyc[0] ? " " : "", steps / sqrt(ldexp(1.0, 30)));
     }
     if (cyc_lost) pz_result_line("kangaroo, 8 jumps (cycles), W=2^30", "%d of 2 keys NOT found", cyc_lost);
-    else pz_result_line("kangaroo, 8 jumps (cycles), W=2^30", "2 keys found, steps / sqrt(W): %s", cyc);
+    else pz_result_line("kangaroo, 8 jumps (cycles), W=2^30", "OK: %s", cyc);
     fails += progress_selftest();
     pz_log_set_quiet(was_quiet);
     return fails;
@@ -427,18 +427,18 @@ static int cmp_double(const void *a, const void *b)
  * walk of a network campaign (schema net-06, docs/NETWORK.md 6). */
 int kangaroo_stats(int argc, char **argv)
 {
-    const bool net = argc > 2 && !strcmp(argv[2], "net");
+    const bool net = argc > 1 && !strcmp(argv[1], "net");
     if (net) {
         argv++;
         argc--;
     }
-    if (argc < 4) pz_die("usage: pzsolve kstat [net] BITS TRIALS [THREADS [R [DP]]]  (see 'pzsolve help kstat')");
-    const unsigned bits = (unsigned)pz_arg_int("kstat BITS", argv[2], 4, 64);
-    const int runs = (int)pz_arg_int("kstat TRIALS", argv[3], 1, 1000000);
-    const int thr = argc > 4 ? (int)pz_arg_int("kstat THREADS", argv[4], 1, RUN_MAX_THREADS) : 1;
-    kang_try_opts o = {argc > 5 ? (unsigned)pz_arg_int("kstat R", argv[5], 0, KANG_R) : 0, argc > 6 ? (unsigned)pz_arg_int("kstat DP", argv[6], 0, 40) : 0, argc > 5,
+    if (argc < 3) pz_usage_error("kstat", "BITS and TRIALS are missing");
+    const unsigned bits = (unsigned)pz_arg_int("kstat BITS", argv[1], 4, 64);
+    const int runs = (int)pz_arg_int("kstat TRIALS", argv[2], 1, 1000000);
+    const int thr = argc > 3 ? (int)pz_arg_int("kstat THREADS", argv[3], 1, RUN_MAX_THREADS) : 1;
+    kang_try_opts o = {argc > 4 ? (unsigned)pz_arg_int("kstat R", argv[4], 0, KANG_R) : 0, argc > 5 ? (unsigned)pz_arg_int("kstat DP", argv[5], 0, 40) : 0, argc > 4,
                        net};
-    if (o.R && (o.R < 2 || (o.R & (o.R - 1)))) pz_die("kstat R: invalid value '%s' (expected a power of 2 between 2 and %d)", argv[5], KANG_R);
+    if (o.R && (o.R < 2 || (o.R & (o.R - 1)))) pz_die("kstat R: invalid value '%s' (expected a power of 2 between 2 and %d)", argv[4], KANG_R);
     pz_log_set_quiet(1);
     u64 s = 0xABCDEF987ULL;
     double sum = 0, sumsq = 0, *v = pz_xmalloc(sizeof(double) * (size_t)runs);
@@ -460,8 +460,8 @@ int kangaroo_stats(int argc, char **argv)
     }
     if (n == 0) { free(v); printf("W = 2^%u: none of the %d trials succeeded\n", bits, runs); return 1; }
     qsort(v, (size_t)n, sizeof(double), cmp_double);
-    printf("kangaroo cost over %d trial%s on W = 2^%u (%d thread%s%s), in steps / sqrt(W)\n", n, n == 1 ? "" : "s", bits, thr, thr == 1 ? "" : "s",
-           net ? ", walk of the network" : "");
+    pz_printf_wrap(stdout, 2, "kangaroo cost over %d trial%s on W = 2^%u (%d thread%s%s), in steps / sqrt(W)\n", n, n == 1 ? "" : "s", bits, thr,
+                   thr == 1 ? "" : "s", net ? ", walk of the network" : "");
     pz_prop_line("mean", "%.3f", sum / n);
     if (n > 1) pz_prop_line("std. error", "%.4f", sqrt((sumsq / n - (sum / n) * (sum / n)) / (n - 1)));
     pz_prop_line("median", "%.3f", v[n / 2]);
@@ -546,7 +546,7 @@ int kangaroo_bench_together(int threads, const char *gpu_filter, tg_choice *choi
 
 /* ---------------- merge of distinguished-point logs ('pzsolve merge') ---------------- */
 
-/* A line of 'merge': printed wrapped at the terminal width, with the continuation lines indented, and kept in the log of the campaign. */
+/* A line of 'merge': printed wrapped, and kept in the log of the campaign. */
 static void say_wrapped(const char *fmt, ...) __attribute__((format(PZ_PRINTF, 1, 2)));
 static void say_wrapped(const char *fmt, ...)
 {
@@ -588,16 +588,16 @@ int kangaroo_merge(run_ctx *r, const char *const *files, int nfiles)
             if (rc == KANG_HDR_READ_ERR)
                 say_wrapped("  %s: %s\n", path, access(path, F_OK) != 0 ? "does not exist" : "cannot read the file");
             else if (rc == KANG_HDR_OTHER_JUMPS)
-                say_wrapped("  %s: written with another jump table (id %s, this campaign: %s): another seed, the points cannot meet\n", path, st.jump_id, ours);
+                say_wrapped("  %s: written with another jump table (id %s, this campaign: %s): another seed, its points cannot meet these\n", path, st.jump_id, ours);
             else if (rc == KANG_HDR_NEWER)
-                say_wrapped("  %s: log written by a newer version of pzsolve: its points cannot be combined with those of this version (the file is not touched)\n", path);
+                say_wrapped("  %s: written by a newer version of pzsolve: this version cannot use its points\n", path);
             else
-                say_wrapped("  %s: not the log of this campaign: the range or the public key differ, or it comes from an earlier version (open it with 'hunt' first)\n", path);
+                say_wrapped("  %s: not a log of this campaign (another range or public key)\n", path);
             bad++;
             continue;
         }
         say_wrapped("  %s: %s points read, %s new, %s already known\n", path, pz_fmt_u64(st.read, c1, sizeof c1), pz_fmt_u64(st.added, c2, sizeof c2), pz_fmt_u64(st.dups, c3, sizeof c3));
-        if (st.skipped) say_wrapped("  (%s points discarded because of the RAM limit: raise --mem)\n", pz_fmt_u64(st.skipped, c1, sizeof c1));
+        if (st.skipped) say_wrapped("  (%s points left out, the table is full: raise --mem)\n", pz_fmt_u64(st.skipped, c1, sizeof c1));
     }
     if (kang_flush_log(ks) != 0) { pz_log(PZ_LOG_ERR, "writing %s failed (disk full?)", ks->log_path); bad++; }
     if (run_key_saved(r)) {   /* solved: the walkers have nothing to go on with */

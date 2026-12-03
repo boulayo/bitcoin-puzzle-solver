@@ -75,6 +75,7 @@ class Run:
             pass
 
 def clean(s): return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", s)
+def flat(s): return " ".join(s.split())      # a text with its lines joined: the program wraps what it writes to a terminal
 
 PW = "tr0ub4dor&3 zebra staple 9"
 
@@ -161,7 +162,7 @@ else:
     m = re.search(r"Public key made from the password \(key id ([0-9a-f]{8})\):\s+([0-9a-f]{66})", out)
     m and m.group(2) == KEYGEN_Q and ok("hunt --encrypt-password: the public key equals the one of encrypt-keygen for the same password") \
         or bad("hunt: public key %r against keygen %r" % (m.group(2) if m else None, KEYGEN_Q))
-    "trust" in out and "capture the password" in out and ok("hunt --encrypt-password: the notice about the trusted machine is shown") or bad("hunt: no notice")
+    "trust" in out and "capture the password" in flat(out) and ok("hunt --encrypt-password: the notice about the trusted machine is shown") or bad("hunt: no notice")
     PW not in out and ok("hunt --encrypt-password: the password does not appear in the output") or bad("hunt: the password is in the output")
     st == 130 and ok("hunt: interrupted, exit status 130") or bad("hunt: status %s" % st)
     bad_files = []
@@ -180,14 +181,14 @@ r.read(2.5)
 r.kill()
 r.finish(30)
 out = clean(r.buf)
-not asked and "no password is asked" in out and ok("resume: a campaign that has its key does not ask for the password") or bad("resume: prompt %s output %r" % (asked, out[-300:]))
+not asked and "no password is asked" in flat(out) and ok("resume: a campaign that has its key does not ask for the password") or bad("resume: prompt %s output %r" % (asked, out[-300:]))
 r = Run([BIN, "hunt", "-p", "71", "-m", "linear", "--no-gpu", "-t", "1", "-c", "pw", "-d", CAMP, "--ui", "log", "--encrypt-pubkey", "03" + "11" * 32])
 bad_key = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
 r.finish(30)
 r = Run([BIN, "hunt", "-p", "71", "-m", "linear", "--no-gpu", "-t", "1", "-c", "pw", "-d", CAMP, "--ui", "log", "--encrypt-pubkey", bad_key])
 st = r.finish(30)
 out = clean(r.buf)
-st == 2 and "cannot be switched" in out and ok("resume with another public key: refused") or bad("resume with another key: status %s %r" % (st, out[-300:]))
+st == 2 and "cannot be switched" in flat(out) and ok("resume with another public key: refused") or bad("resume with another key: status %s %r" % (st, out[-300:]))
 
 print("PTY TESTS PASSED" if not fails else "PTY TESTS FAILED: %d" % fails)
 sys.exit(1 if fails else 0)

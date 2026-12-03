@@ -91,7 +91,7 @@ static void apply_value(run_ctx *r, const char *val, bool fresh)
     const char *pn = prio ? ", high priority for the GPU threads" : "";
     if (!strncmp(val, "default", 7)) {
         /* a saved verdict that changes nothing is not worth a line on the terminal (the measurement that has just ended is) */
-        (fresh || prio ? pz_log : pz_log_file)(PZ_LOG_INFO, "profile of this machine%s%s%s: the default values (all threads, all GPUs) are already the best%s",
+        (fresh || prio ? pz_log : pz_log_file)(PZ_LOG_INFO, "profile of this machine%s%s%s: all threads and all GPUs are the best%s",
                                                fresh ? " (just measured)" : "", when[0] ? " from " : "", when, pn);
         return;
     }
@@ -110,7 +110,7 @@ static void apply_value(run_ctx *r, const char *val, bool fresh)
     r->threads_explicit = true;
     if (t == 0) r->use_cpu = false;
     if (g[0]) pz_strlcpy(r->gpu_filter, g, sizeof r->gpu_filter);
-    pz_log(PZ_LOG_INFO, "profile of this machine%s%s%s: %d CPU thread%s%s%s%s (-t and --gpu override them; --retune measures again)",
+    pz_log(PZ_LOG_INFO, "profile of this machine%s%s%s: %d CPU thread%s%s%s%s (-t and --gpu override it; --retune measures again)",
            fresh ? " (just measured)" : "", when[0] ? " from " : "", when, t, t == 1 ? "" : "s", g[0] ? ", --gpu " : ", all GPUs", g, pn);
 }
 
@@ -124,23 +124,23 @@ void profile_apply(run_ctx *r, bool force)
     profile_key(r, key, sizeof key);
     if (!force && profile_load(key, val, sizeof val)) { apply_value(r, val, false); return; }
     if (!profile_storable()) {
-        pz_log(PZ_LOG_INFO, "no cache folder that can be written to (HOME or XDG_CACHE_HOME): the measurement of the best CPU thread count and GPUs "
-               "is skipped, as its result could not be remembered; using all threads and all GPUs");
+        pz_log(PZ_LOG_INFO, "no cache folder that can be written to (HOME or XDG_CACHE_HOME): the best mix of CPU threads and GPUs is not "
+               "measured, since it could not be remembered; using all threads and all GPUs");
         return;
     }
     const bool kang = r->cfg.mode == MODE_KANGAROO;
-    pz_log(PZ_LOG_INFO, "%s: measuring which CPU thread count and which GPUs work best (about 2 minutes, once; PZ_NO_PROFILE=1 skips the measurement, --retune repeats it)",
-           force ? "tuning requested" : "first run of this version on this machine");
+    pz_log(PZ_LOG_INFO, "%s: measuring which CPU thread count and which GPUs work best (about 2 minutes, once)",
+           force ? "--retune" : "first run of this version on this machine");
     tg_choice ch;
     memset(&ch, 0, sizeof ch);
     ch.prio = g_env.prio_gpu;                   /* AUTO unless PZ_PRIO_GPU fixed it: then there is nothing to measure */
     tg_silent = pz_log_quiet();                 /* a quiet hunt gets no tables */
     int rc = kang ? kangaroo_bench_together(0, NULL, &ch) : linear_bench_together(r->engine, 0, NULL, &ch);
-    if (rc) { tg_silent = 0; pz_log(PZ_LOG_WARN, "CPU+GPU tuning failed: using the default values (will try again on the next run)"); return; }
+    if (rc) { tg_silent = 0; pz_log(PZ_LOG_WARN, "the measurement failed: using all threads and all GPUs (the next run tries again)"); return; }
     if (run_interrupted()) { tg_silent = 0; return; }       /* Ctrl-C: what was measured so far is not the verdict, and the caller stops */
     if (!(ch.def_rate > 0)) {                   /* stopped before anything was measured (every GPU worker ended, say): nothing to remember */
         tg_silent = 0;
-        pz_log(PZ_LOG_WARN, "CPU+GPU tuning measured nothing: using the default values (will try again on the next run)");
+        pz_log(PZ_LOG_WARN, "the measurement gave nothing: using all threads and all GPUs (the next run tries again)");
         return;
     }
     tg_print_advice(&ch, kang ? "steps/s" : "keys/s");
@@ -173,5 +173,5 @@ void profile_doctor(void)
         }
     }
     free(t);
-    if (!cnt) doctor_line('i', "no CPU+GPU profile saved for version %s: the first 'hunt' on a machine with a GPU measures it by itself (about 2 minutes; PZ_NO_PROFILE=1 skips it)", PZ_VERSION);
+    if (!cnt) doctor_line('i', "no CPU+GPU profile saved for version %s: the first 'hunt' measures it (about 2 minutes)", PZ_VERSION);
 }

@@ -144,7 +144,8 @@ void run_stop_with_input(void);
  * a campaign poll it, so that they end at once and clean up. */
 bool run_interrupted(void);
 /* Verifies a candidate against the campaign target and, if valid, records it and stops everything. Returns true if the key is correct. The
- * engines give the index of a key in the range (cfg_key_of): the key itself, but with --step START + i * STEP. */
+ * engines give the index of a key in the range (cfg_key_of): the key itself, but with --step START + i * STEP. The range is not looked
+ * at: BSGS and the kangaroo solve for the key of the public key, which is the key asked for also when it lies a little outside. */
 bool run_submit_key(run_ctx *r, const pz_u256 *index, const char *source);
 /* Whether the key was found and FOUND.txt has it: one that could not be encrypted or written is to be found again. The reporter asks it while
  * the workers run. */
@@ -185,10 +186,11 @@ void run_reporter_loop(run_ctx *r);
  * *gap gets the length. */
 enum { RUN_GAP_COUNTED = 1, RUN_GAP_SKIPPED = 2 };
 int run_clock_gap(double dm, double dw, double *gap);
+#define REPORT_COL 15                  /* column of the values of report.txt, which 'info' wraps its long lines under */
 void run_write_report_files(run_ctx *r, const progress_info *pi, bool final);
 void run_final_progress(run_ctx *r, progress_info *pi);   /* fills pi with the current totals */
 void run_ui_final(run_ctx *r, const progress_info *pi);   /* last frame of the live display, left on screen */
-bool run_ui_is_panel(const run_ctx *r);                   /* the multi-line panel is on the terminal (its header names campaign, target, mode, seed) */
+bool run_ui_is_panel(const run_ctx *r);                   /* the multi-line panel is on the terminal (it names the campaign, its target and its mode) */
 
 /* modes */
 int run_linear(run_ctx *r);       /* defined in run_linear.c */

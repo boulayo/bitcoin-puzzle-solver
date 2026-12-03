@@ -94,8 +94,8 @@ static void linear_progress(run_ctx *r, progress_info *pi)
     if (pz_log_verbose() && n > 0 && (size_t)n < sizeof pi->detail)
         n += snprintf(pi->detail + n, sizeof pi->detail - (size_t)n, ", open intervals: %zu", sched_open_intervals(r->sched));
     if (parted && n > 0 && (size_t)n < sizeof pi->detail)
-        snprintf(pi->detail + n, sizeof pi->detail - (size_t)n, "\npart %.120s, %.3Lg%% of the range: probabilities refer to the whole range; n/a = beyond this computer's part",
-                 sc->part_text, total * 100.0L / pz_u256_to_ld(&sc->range_size));
+        snprintf(pi->detail + n, sizeof pi->detail - (size_t)n, "\npart %.120s: %.3Lg%% of the range (the chances are those of the whole range)", sc->part_text,
+                 total * 100.0L / pz_u256_to_ld(&sc->range_size));
 }
 
 static int linear_checkpoint(run_ctx *r)
@@ -138,8 +138,8 @@ int run_linear(run_ctx *r)
     r->checkpoint = linear_checkpoint;
 
     if (sched_finished(r->sched)) {
-        if (r->cfg.part[0]) pz_log(PZ_LOG_INFO, "part %s is already completed: all its shares were scanned without finding the key (the shares of the other computers remain)", r->cfg.part);
-        else pz_log(PZ_LOG_INFO, "the campaign is already completed: the whole range was covered without finding the key");
+        if (r->cfg.part[0]) pz_log(PZ_LOG_INFO, "part %s is already completed: its shares were scanned without the key", r->cfg.part);
+        else pz_log(PZ_LOG_INFO, "the campaign is already completed: the whole range was searched without the key");
         return 0;
     }
 
@@ -176,7 +176,7 @@ int run_linear(run_ctx *r)
     for (int i = 0; i < nth; i++) pthread_join(th[i], NULL);
     gpu_linear_join(gpus, ngpu);
     if (atomic_load(&r->cpu_canary.condemned))
-        pz_log(PZ_LOG_ERR, "the CPU engine %s misses keys on this machine: run 'pzsolve selftest', and choose another one with PZ_ISA", r->engine->name);
+        pz_log(PZ_LOG_ERR, "the CPU engine %s misses keys on this machine: run 'pzsolve selftest', and choose another engine with PZ_ISA", r->engine->name);
     canary_free(&r->cpu_canary);
     return 0;
 }

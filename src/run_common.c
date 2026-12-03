@@ -229,11 +229,10 @@ bool run_submit_key(run_ctx *r, const pz_u256 *index, const char *source)
             pz_secure_zero(&r->found_key, sizeof r->found_key);   /* the plain key stays only in the copies that the callers of the search hold */
             char id[9];
             enc_key_id(&r->cfg.encrypt_pubkey, id);
-            pz_log(r->found_seal_failed ? PZ_LOG_ERR : PZ_LOG_INFO, "KEY FOUND by %s (the key is not written to the log; %s)", source,
-                   r->found_seal_failed ? "it could NOT be encrypted and was not saved anywhere" : "only its encrypted form is");
-            if (!r->found_seal_failed) pz_log(PZ_LOG_INFO, "encrypted to the key id %s: %s", id, r->found_sealed);
+            if (r->found_seal_failed) pz_log(PZ_LOG_ERR, "KEY FOUND by %s, but it could NOT be encrypted: it is saved nowhere", source);
+            else pz_log(PZ_LOG_INFO, "KEY FOUND by %s, encrypted to the key id %s: %s", source, id, r->found_sealed);
         } else
-            pz_log(PZ_LOG_INFO, "KEY FOUND by %s (the key is not written to the log)", source);   /* the box at the end gives the file */
+            pz_log(PZ_LOG_INFO, "KEY FOUND by %s (the log does not have the key)", source);   /* the box at the end gives the file */
     }
     pthread_mutex_unlock(&r->found_mu);
     if (r->cfg.has_encrypt) pz_secure_zero(&key_of, sizeof key_of);   /* the plain key: only in the encrypted line */
@@ -255,7 +254,7 @@ bool run_scan_candidate(run_ctx *r, const pz_u256 *index, const char *source)
     pz_u256 key_of;
     const pz_u256 *key = &key_of;
     if (!run_key_in_range(r, index)) {
-        pz_log(PZ_LOG_DEBUG, "candidate from %s beyond the end of the range ignored (the last block is scanned in whole lanes)", source);
+        pz_log(PZ_LOG_DEBUG, "candidate from %s past the end of the range: ignored", source);
         return false;
     }
     cfg_key_of(&r->cfg, index, &key_of);
@@ -354,8 +353,9 @@ static bool write_found_encrypted(run_ctx *r)
     n += snprintf(buf + n, sizeof buf - (size_t)n,
             "version:         %s\n"
             "encrypted to:    key id %s\n\n"
-            "The private key is encrypted: only the owner of the secret that matches the public key given with --encrypt-pubkey (or made from the\n"
-            "password of --encrypt-password) can read it. The line below is safe to copy anywhere, and it opens with the secret alone. At home:\n"
+            "The line below is the private key, encrypted to the public key of the\n"
+            "campaign: only the password, or the private key, of that public key opens\n"
+            "it. The line is safe to copy anywhere. At home:\n"
             "    pzsolve decrypt-key FOUND.txt\n\n"
             "%s\n",
             PZ_VERSION, id, r->found_sealed);
@@ -394,8 +394,7 @@ void run_final_progress(run_ctx *r, progress_info *pi)
     if (r->progress) r->progress(r, pi);
 }
 
-/* `in` with every line after the first indented by `hang` columns, under the value of its field (text that does not fit in `out` is cut).
- * The lines are not broken: whoever shows report.txt wraps them to its width. */
+/* `in` with every line after the first indented by `hang` columns, under the value of its field (text that does not fit in `out` is cut). */
 static void indent_lines(const char *in, int hang, char *out, size_t n)
 {
     size_t o = 0;
@@ -406,6 +405,8 @@ static void indent_lines(const char *in, int hang, char *out, size_t n)
     out[o] = 0;
 }
 
+/* report.txt. Its lines stay under 80 columns but for a long range, a long list of shares or a path: whoever shows the file wraps those
+ * ('info' does, under the values, which start at column REPORT_COL). */
 void run_write_report_files(run_ctx *r, const progress_info *pi, bool final)
 {
     const size_t bcap = 8192 + (size_t)r->nws * 128;      /* the list of the workers grows with their number */
@@ -429,7 +430,7 @@ void run_write_report_files(run_ctx *r, const progress_info *pi, bool final)
     int ncpu;
     ui_rates(r, &cpur, &gpur, &ncpu);
     const bool kang = r->cfg.mode == MODE_KANGAROO;
-    char rate[32], done[48], total[48], cr[32], gr[32], t50[48], t90[48], tfull[48], pw[ETA_NWIN][24];
+    char rate[32], done[48], total[48], cr[32], gr[32], t50[48], t90[48], tlast[48], pw[ETA_NWIN][24];
     pz_fmt_si(pi->rate, rate, sizeof rate);
     char pct[32];
     pz_fmt_percent(pi->fraction, pct, sizeof pct);
@@ -443,78 +444,74 @@ void run_write_report_files(run_ctx *r, const progress_info *pi, bool final)
     ui_fmt_count(pi->total, total, sizeof total);
     ui_fmt_eta(es.t50, t50, sizeof t50);
     ui_fmt_eta(es.t90, t90, sizeof t90);
-    ui_fmt_eta(kang ? es.t99 : es.t_full, tfull, sizeof tfull);
+    ui_fmt_eta(kang ? es.t99 : es.t_full, tlast, sizeof tlast);
     for (int i = 0; i < ETA_NWIN; i++) ui_fmt_prob(es.p_win[i], pw[i], sizeof pw[i]);
     char amount[160];                                     /* the kangaroo has no total: its steps are compared with the mean cost */
     if (kang) snprintf(amount, sizeof amount, "%s %s, ~%s expected on average", done, pi->unit, total);
     else snprintf(amount, sizeof amount, "%s of %s %s", done, total, pi->unit);
-    char partline[PART_TEXT + 200] = "";
+    char options[PART_TEXT + 200] = "";                   /* the lines of --part, --limit and the encryption, when the campaign has them */
+    size_t ol = 0;
     if (r->cfg.part[0]) {
         char sid[9];
         cfg_split_id(&r->cfg, sid);
-        snprintf(partline, sizeof partline, "Part:           %s, split id %s  (this computer scans only its shares of the blocks; every computer of the "
-                 "split shows the same id)\n", r->cfg.part, sid);
+        ol += (size_t)snprintf(options + ol, sizeof options - ol, "Part:          %s, split id %s\n", r->cfg.part, sid);
     }
-    if (r->limit_pct) {
-        const size_t pl = strlen(partline);
-        snprintf(partline + pl, sizeof partline - pl, "Limit:          %d%% of the machine (fewer CPU threads and GPU work-items, always at full speed)\n", r->limit_pct);
-    }
+    if (r->limit_pct) ol += (size_t)snprintf(options + ol, sizeof options - ol, "Limit:         %d%% of the machine\n", r->limit_pct);
     if (r->cfg.has_encrypt) {
         char id[9];
-        const size_t pl = strlen(partline);
         enc_key_id(&r->cfg.encrypt_pubkey, id);
-        snprintf(partline + pl, sizeof partline - pl, "Key:            encrypted to the public key with id %s when found\n", id);
+        snprintf(options + ol, sizeof options - ol, "Key:           encrypted to the public key with id %s when found\n", id);
     }
     pz_u256 rsz = cfg_range_size(&r->cfg);
     char rbits[32];
     ui_fmt_range_bits(&rsz, rbits, sizeof rbits);
     char pzt[32] = "";
-    if (r->cfg.puzzle) snprintf(pzt, sizeof pzt, "puzzle #%d  ", r->cfg.puzzle);
+    if (r->cfg.puzzle) snprintf(pzt, sizeof pzt, "puzzle #%d, ", r->cfg.puzzle);
 
-    char detail[900], tleft[400] = "", rej[96] = "", speed[160] = "";
-    indent_lines(pi->detail, 16, detail, sizeof detail);
+    char detail[900], tleft[512] = "", rej[96] = "", speed[160] = "";
+    indent_lines(pi->detail, REPORT_COL, detail, sizeof detail);
     const u64 bad = atomic_load(&r->hits_bad);
-    if (bad) snprintf(rej, sizeof rej, "Rejected:       %llu candidate%s that failed the verification\n", (unsigned long long)bad, bad == 1 ? "" : "s");
+    if (bad) snprintf(rej, sizeof rej, "Rejected:      %llu candidate%s that failed the verification\n", (unsigned long long)bad, bad == 1 ? "" : "s");
     const bool over = !strcmp(state, "FOUND") || !strcmp(state, "COMPLETED");   /* nothing left to estimate */
     const double tl = kang ? es.t99 : es.t_full;
-    if (!over) snprintf(speed, sizeof speed, "Speed:          %s %s/s   (CPU %s, GPU %s)\n", rate, pi->unit, cr, gr);   /* a finished campaign has none */
+    if (!over) snprintf(speed, sizeof speed, "Speed:         %s %s/s (CPU %s, GPU %s)\n", rate, pi->unit, cr, gr);   /* a finished campaign has none */
     if (over) tleft[0] = 0;
-    else if (pi->beyond)
-        snprintf(tleft, sizeof tleft, "Time left:      unknown (beyond the model: 5x the expected effort without a collision)\n");
-    else if (!(pi->rate > 0))
-        snprintf(tleft, sizeof tleft, "Time left:      unknown (no speed was measured)\n");
-    else if (!isfinite(es.t50) && !isfinite(es.t90) && !isfinite(tl))
-        snprintf(tleft, sizeof tleft, "Time left:      beyond any horizon (at the %s)\n", final ? "last speed" : "recent average speed");
+    else if (pi->beyond) snprintf(tleft, sizeof tleft, "Time left:     unknown (5 times the expected effort without a collision)\n");
+    else if (!(pi->rate > 0)) snprintf(tleft, sizeof tleft, "Time left:     unknown (no speed was measured)\n");
+    else if (!isfinite(es.t50) && !isfinite(es.t90) && !isfinite(tl)) snprintf(tleft, sizeof tleft, "Time left:     beyond any horizon\n");
     else {
-        int o = snprintf(tleft, sizeof tleft, "Time left:      50%%: %s   90%%: %s   %s: %s   (at the %s)\nChance within: ", t50, t90, kang ? "99%" : "100%", tfull,
-                         final ? "last speed" : "recent average speed");
-        for (int i = 0; i < ETA_NWIN && o > 0 && (size_t)o < sizeof tleft; i++) {
-            o += snprintf(tleft + o, sizeof tleft - (size_t)o, " %s: %s  ", ETA_WINDOW_NAMES[i], pw[i]);
+        /* the three times on one line when they fit, the last on a line of its own otherwise; the chances three and two to a line */
+        size_t o = (size_t)snprintf(tleft, sizeof tleft, "Time left:     50%%: %s | 90%%: %s", t50, t90);
+        const bool fits = o + strlen(tlast) + 9 < PZ_LINE_MAX;
+        o += (size_t)snprintf(tleft + o, sizeof tleft - o, "%s%s: %s\nChance within:", fits ? " | " : "\n               ", kang ? "99%" : "100%", tlast);
+        for (int i = 0; i < ETA_NWIN; i++) {
+            o += (size_t)snprintf(tleft + o, sizeof tleft - o, "%s%s: %s", i == 0 ? " " : i == 3 ? "\n               " : " | ", ETA_WINDOW_NAMES[i], pw[i]);
             if (!strcmp(pw[i], "100%")) break;                      /* the longer windows say the same */
         }
-        if (o > 2 && (size_t)o < sizeof tleft) memcpy(tleft + o - 2, "\n", 2);
+        snprintf(tleft + o, sizeof tleft - o, "\n");
     }
     int n = snprintf(buf, bcap,
         "=== pzsolve %s - campaign report ===\n"
-        "Updated:        %s\n"
-        "State:          %s\n"
-        "Campaign:       %s   (seed id %s)\n"
-        "Seed:           %s\n"
-        "Target:         %saddress %s\n"
-        "                hash160 %s%s\n"
-        "Mode:           %s\n"
-        "Range:          %s  (%s keys)\n"
+        "Updated:       %s\n"
+        "State:         %s\n"
+        "Campaign:      %s (seed id %s)\n"
+        "Seed:          %s\n"
+        "Target:        %saddress %s\n"
+        "               hash160 %s\n"
         "%s"
-        "Sessions:       %d, total compute time %s\n"
+        "Mode:          %s\n"
+        "Range:         %s (%s keys)\n"
+        "%s"
+        "Sessions:      %d, total compute time %s\n"
         "\n"
-        "%s%s   (%s)\n"
+        "%s%s (%s)\n"
         "%s"
         "%s"
-        "Detail:         %s\n"
+        "Detail:        %s\n"
         "%s",
         PZ_VERSION, stamp, state, r->cfg.name, idb, seedhex, pzt, r->cfg.address, hx,
-        r->cfg.has_pubkey ? "  (public key known)" : "", mode_name(r->cfg.mode), rng, rbits, partline,
-        r->sessions, elapsed, kang ? "Success prob.:  " : "Progress:       ",
+        r->cfg.has_pubkey ? "               public key known\n" : "", mode_name(r->cfg.mode), rng, rbits, options,
+        r->sessions, elapsed, kang ? "Success prob.: " : "Progress:      ",
         pct, amount, speed, tleft,
         detail, rej);
     if (!over && r->nws > 0) n += snprintf(buf + n, bcap - (size_t)n, "\nWorkers:\n");
@@ -555,10 +552,18 @@ void run_write_report_files(run_ctx *r, const progress_info *pi, bool final)
     free(j);
 }
 
+/* The columns the panel and the one-line display may use: those of the terminal, PZ_LINE_MAX at most. */
 static int term_cols(void)
 {
-    int c = pz_fd_terminal_cols(2);
-    return c > 20 ? c : 100;
+    const int c = pz_fd_terminal_cols(2);
+    return c > 20 && c < PZ_LINE_MAX ? c : PZ_LINE_MAX;
+}
+
+/* The columns a log line on a terminal has for its text, `used` of them taken: a text that fits them is not wrapped. 0: a file or a pipe,
+ * which take a record of any length. */
+static int log_cols(int used)
+{
+    return pz_fd_terminal_cols(2) > 0 ? term_cols() - PZ_LOG_PREFIX - used : 0;
 }
 
 /* The effective display mode: escape sequences are only ever written to a terminal. */
@@ -589,7 +594,7 @@ static void ui_draw(run_ctx *r, const progress_info *pi, bool final)
         pz_ui_block(buf, 1);
     } else if (!final) {
         char buf[512];
-        ui_render_line(r, pi, &es, 0, buf, sizeof buf);
+        ui_render_line(r, pi, &es, log_cols(0), buf, sizeof buf);
         pz_log(PZ_LOG_INFO, "%s", buf);
     }
 }
@@ -609,7 +614,7 @@ void run_ui_final(run_ctx *r, const progress_info *pi)
         pz_log_terminal_line_break();
     }
     /* one "final state" line in log.txt for every session; on the terminal only in log mode, where nothing else shows it */
-    ui_render_final_line(r, pi, &es, 0, buf, sizeof buf);
+    ui_render_final_line(r, pi, &es, m == UI_LOG ? log_cols(13) : 0, buf, sizeof buf);
     (m == UI_LOG ? pz_log : pz_log_file)(PZ_LOG_INFO, "final state: %s", buf);
 }
 

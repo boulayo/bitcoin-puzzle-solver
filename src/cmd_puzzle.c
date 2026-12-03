@@ -59,17 +59,17 @@ static void print_puzzle_effort(const puzzle_info *p, double rate_lin, double ra
             pz_prop_line("BSGS in RAM", "table of %s entries (%s), %.3Le operations on average (2^%.1f), deterministic", pz_fmt_u64(T, tg, sizeof tg), mb, cost, (double)log2l(cost));
             if (rate_kang > 0) pz_prop_line("", "time, at the kangaroo speed: %s on average", pz_fmt_duration((double)cost / rate_kang, cs, sizeof cs));
         } else {
-            pz_prop_line("BSGS in RAM", "not worthwhile: the best table does not fit in 70%% of the free RAM of this machine");
+            pz_prop_line("BSGS in RAM", "no: the table does not fit in 70%% of the free RAM");
         }
     }
 }
 
 int cmd_puzzle(int argc, char **argv)
 {
-    if (argc < 3) pz_usage_error("puzzle", "the number of the puzzle is missing");
-    int n = (int)pz_arg_int("puzzle", argv[2], 1, 256);
+    if (argc < 2) pz_usage_error("puzzle", "the number of the puzzle is missing");
+    int n = (int)pz_arg_int("puzzle", argv[1], 1, 256);
     double rate_lin = -1, rate_kang = -1;
-    for (int i = 3; i < argc; i++)
+    for (int i = 2; i < argc; i++)
         if (!strcmp(argv[i], "--rate")) {
             if (i + 1 >= argc) pz_usage_error("puzzle", "the option '--rate' needs a value");
             rate_lin = rate_kang = opt_rate("--rate", argv[++i]);
@@ -77,11 +77,9 @@ int cmd_puzzle(int argc, char **argv)
         else pz_usage_error("puzzle", "unrecognized option '%s'", argv[i]);
     pz_u256 a, b;
     if (!puzzle_range(n, &a, &b)) pz_die("puzzle out of range (1..256)");
-    char ha[80], hb[80], ds[100];
+    char ha[80], hb[80];
     pz_u256_to_hex(&a, ha);
     pz_u256_to_hex(&b, hb);
-    pz_u256 sz = cfg_range_size(&(campaign_cfg){.range_start = a, .range_end = b});
-    pz_u256_to_dec(&sz, ds);
     const puzzle_info *p = puzzle_find(n);
     char title[32];
     snprintf(title, sizeof title, "Puzzle #%d", n);
@@ -90,22 +88,24 @@ int cmd_puzzle(int argc, char **argv)
         pz_prop_line("address", "%s", p->address);
         pz_prop_line("public key", "%s", p->pubkey[0] ? p->pubkey : "not known (it never appeared on the blockchain)");
         if (p->privkey[0]) pz_prop_line("status", "solved, the key is 0x%s", p->privkey);
-        else pz_prop_line("status", "open in the built-in database: check that the funds are still on the address");
+        else pz_prop_line("status", "open when this version was made: check that the funds are still there");
     } else if (puzzle_retired_address(n)) {
         pz_prop_line("address", "%s", puzzle_retired_address(n));
         pz_prop_line("public key", "not known");
-        pz_prop_line("status", "emptied: the creator withdrew the funds in 2017 (block 475240), together with all puzzles 161..256");
+        pz_prop_line("status", "emptied: the creator took the funds of puzzles 161..256 back in 2017");
     }
-    char dsg[96];
     pz_prop_line("range", "0x%s - 0x%s", ha, hb);
-    pz_prop_line("keys", "%s (2^%d)", pz_group_digits(ds, dsg, sizeof dsg), n - 1);
+    if (n <= 64) {                                 /* in digits while they say something */
+        char ds[32];
+        pz_prop_line("keys", "2^%d (%s)", n - 1, pz_fmt_u64((u64)1 << (n - 1), ds, sizeof ds));
+    } else pz_prop_line("keys", "2^%d", n - 1);
     if (p) {
         const bool solved = p->privkey[0] != 0;
         if (!solved) pz_prop_line("best method", "%s", recommended_method(p));
         bool measured = rate_lin < 0;
         if (measured) {
             const bool tty = pz_stderr_is_terminal();
-            fprintf(stderr, tty ? "measuring the speed of this machine (about 4 seconds)...\r" : "measuring the speed of this machine (about 4 seconds)...\n");
+            fprintf(stderr, "measuring the speed of this machine (about 4 seconds)...%c", tty ? '\r' : '\n');
             rate_lin = bench_cpu_rate(1.0);
             rate_kang = p->pubkey[0] ? kangaroo_bench(2.0, false) : 0;
             if (tty) fprintf(stderr, "\x1b[K");
@@ -126,7 +126,7 @@ int cmd_puzzle(int argc, char **argv)
 int cmd_puzzles(int argc, char **argv)
 {
     bool only_open = false, only_solved = false, only_pub = false;
-    for (int i = 2; i < argc; i++) {
+    for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--open")) only_open = true;
         else if (!strcmp(argv[i], "--solved")) only_solved = true;
         else if (!strcmp(argv[i], "--pubkey")) only_pub = true;
@@ -146,9 +146,9 @@ int cmd_puzzles(int argc, char **argv)
         shown++;
     }
     char tail[300];
-    snprintf(tail, sizeof tail, "%d of %d puzzles (%d solved, %d open). Mean effort: kangaroo steps with a known public key, linear-search keys "
-             "without. Puzzles 161..256 (emptied in 2017): 'pzsolve puzzle N'.\n", shown, PZ_NUM_PUZZLES, nsolved, nopen);
+    snprintf(tail, sizeof tail, "%d of %d puzzles (%d solved, %d open). Mean effort: steps of the kangaroo with a public key, keys of the "
+             "linear search without. Puzzles 161..256, emptied in 2017: 'pzsolve puzzle N'.\n", shown, PZ_NUM_PUZZLES, nsolved, nopen);
     putchar('\n');
-    pz_fputs_wrap(stdout, tail, PZ_LINE_MAX, 0);
+    pz_fputs_wrap(stdout, tail, PZ_LINE_MAX, 2);
     return 0;
 }

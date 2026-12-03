@@ -25,6 +25,21 @@
 
 static bool file_exists(const char *p) { struct stat st; return stat(p, &st) == 0; }
 
+/* near.txt before it is appended to: a last line that a crash cut short is cut off, so that the next key does not continue it (its block
+ * was not saved as scanned, and writes it again). */
+static void near_cut_torn_line(const char *path)
+{
+    char tail[128];
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    const long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1, from = size > (long)sizeof tail ? size - (long)sizeof tail : 0;
+    size_t n = size > 0 && fseek(f, from, SEEK_SET) == 0 ? fread(tail, 1, sizeof tail, f) : 0;
+    fclose(f);
+    while (n > 0 && tail[n - 1] != '\n') n--;
+    if (size > 0 && from + (long)n < size && (n > 0 || from == 0) && pz_truncate_path(path, (u64)(from + (long)n)) != 0)
+        pz_log(PZ_LOG_WARN, "cannot cut the unfinished last line off %s: %s", path, strerror(errno));
+}
+
 /* --seed-file: the first line of the file, or of the standard input with "-" (without echo on a terminal), becomes the text of -s, so that the
  * seed stays out of the shell history and of the list of processes. Only that line is read from the standard input. */
 static void seed_from_file(opts_t *o)
@@ -98,7 +113,7 @@ static u64 pick_bsgs_entries(const opts_t *o, const pz_u256 *rsz, bool *viable)
     }
     sysinfo_t si;
     sysinfo_detect(&si);
-    u64 budget = o->mem_gb > 0 ? mem_bytes(o->mem_gb) : (u64)(0.70 * (double)si.mem_avail);
+    u64 budget = o->mem_gib > 0 ? mem_bytes(o->mem_gib) : (u64)(0.70 * (double)si.mem_avail);
     T = bsgs_choose_T(rsz, budget, viable);
     if (T < 1) pz_die("not enough memory for a BSGS table");
     return T;
@@ -309,14 +324,15 @@ static void build_new_cfg(const opts_t *o, campaign_cfg *c)
     if (c->mode == MODE_KANGAROO) {                  /* before anything is created on disk */
         const char *why = kang_range_error(&rsz);
         if (why) pz_die("%s", why);
+        c->test_herd = g_env.test_herd;
     }
 
     if (o->part[0] && strcmp(o->part, "0/1") != 0) {
-        if (c->mode != MODE_LINEAR) pz_die("--part is only used in linear search (with a known public key use -m linear; the kangaroo has --node and 'merge')");
+        if (c->mode != MODE_LINEAR) pz_die("--part is only used with the linear search (-m linear): the kangaroo has --node and 'merge'");
         /* the computers of a split share out one order of the blocks: a seed drawn here would be this computer's alone */
         if (!o->seed[0])
-            pz_die("--part needs -s, the same on every computer of the split (64 hexadecimal digits, or any text): with a seed of its own each "
-                   "computer would visit the blocks in another order, and their shares would overlap and leave blocks that none of them scans");
+            pz_die("--part needs -s, the same on every computer of the split: with seeds of their own their shares would overlap and leave "
+                   "blocks that none of them scans");
         pz_strlcpy(c->part, o->part, sizeof c->part);
     }
     if (c->mode == MODE_LINEAR) {                 /* before anything is created on disk: the order of visit must exist and every share must hold a block */
@@ -369,10 +385,12 @@ static void check_resume_consistency(const opts_t *o, const campaign_cfg *c, boo
         if (!c->has_pubkey || memcmp(tmp.pubkey33, c->pubkey33, 33) != 0) pz_die("the given public key does not match the one of the existing campaign");
     }
     check_encrypt_resume(o, c);
+    if (g_env.test_herd && g_env.test_herd != c->test_herd) pz_die("PZ_TEST_HERD: campaign '%s' was not made with this herd, and keeps its own", c->name);
     if (o->seed[0] && !forgot) {
         u8 s[32];
         seed_from_text(o->seed, s);
         if (memcmp(s, c->seed, 32) != 0) pz_die("the given seed does not match the one of the existing campaign (the seed cannot be changed)");
+        pz_secure_zero(s, sizeof s);
     }
     if (o->part[0]) {
         const char *want = strcmp(o->part, "0/1") ? o->part : "";
@@ -402,10 +420,10 @@ static void check_resume_consistency(const opts_t *o, const campaign_cfg *c, boo
  * its folder is created (fresh), so that a refused command leaves nothing behind; a campaign that exists is checked when it starts. */
 static void check_options_for_campaign(const opts_t *o, const campaign_cfg *c, const run_ctx *r, bool fresh)
 {
-    if (o->node && c->mode != MODE_KANGAROO) pz_die("--node is only used with the kangaroo (in linear search split the range with -r)");
+    if (o->node && c->mode != MODE_KANGAROO) pz_die("--node is only used with the kangaroo (the linear search has --part)");
     if (o->near && c->mode != MODE_LINEAR)
-        pz_die("--near is only used in linear search (-m linear): the kangaroo and BSGS do not try every key, they have no near misses");
-    if (fresh && c->mode == MODE_BSGS) run_bsgs_check(c, &r->sys, !o->no_cpu, mem_bytes(o->mem_gb), o->table, NULL);
+        pz_die("--near is only used with the linear search (-m linear): the kangaroo and BSGS do not try every key");
+    if (fresh && c->mode == MODE_BSGS) run_bsgs_check(c, &r->sys, !o->no_cpu, mem_bytes(o->mem_gib), o->table, NULL);
 }
 
 /* ---- encrypting the key that is found (docs/USAGE.md, "Encrypting the key") ---- */
@@ -434,7 +452,8 @@ static void encrypt_from_options(const opts_t *o, campaign_cfg *c)
         char id[9], hx[67];
         enc_key_id(&q, id);
         pz_hex_encode(q33, 33, hx);
-        printf("Public key made from the password (key id %s):\n  %s\nCompare them with the output of 'pzsolve encrypt-keygen' on a computer you trust.\n", id, hx);
+        pz_printf_wrap(stdout, 2, "Public key made from the password (key id %s):\n  %s\nCompare them with the output of 'pzsolve encrypt-keygen' "
+                       "on a computer you trust.\n", id, hx);
     } else return;
     if (!enc_check(&q, err, sizeof err)) pz_die("%s (nothing was started)", err);
     c->encrypt_pubkey = q;
@@ -480,7 +499,7 @@ void announce_encrypt(const run_ctx *r)
     harden_process();
     char id[9];
     enc_key_id(&r->cfg.encrypt_pubkey, id);
-    pz_log(PZ_LOG_INFO, "the key will be encrypted to the public key with id %s when found: the screen and FOUND.txt will carry only the encrypted line", id);
+    pz_log(PZ_LOG_INFO, "the key will be encrypted to the public key with id %s", id);
 }
 
 /* Printed under the box of a found key: what the program is for, and how to support it. The addresses are those of README.md, which
@@ -492,7 +511,8 @@ static void print_found_thanks(void)
            "  If it helped you win, please consider a donation to its author:\n"
            "    Bitcoin:            bc1qfw2y5xzvsy6w70rwqfq6n65tahk906678c7tvz\n"
            "    Lightning address:  trivialalarm90@cake.cash\n"
-           "  Check them against the README of https://github.com/boulayo/bitcoin-puzzle-solver\n\n");
+           "  Check them against the README of the project:\n"
+           "    https://github.com/boulayo/bitcoin-puzzle-solver\n\n");
 }
 
 /* Printed under the box when the public key of the address was not known (a linear search): how not to lose the prize while spending it.
@@ -500,53 +520,47 @@ static void print_found_thanks(void)
 static void print_spend_warning(const run_ctx *r)
 {
     if (r->cfg.has_pubkey) return;
-    printf("\n  BEFORE YOU SPEND IT: do not use a wallet. A transaction that waits in the public mempool shows the public key of\n"
-           "  this address, and programs watch for it: from the public key they find a key this short in seconds and replace your\n"
-           "  transaction with theirs. Give the transaction straight to a mining pool that takes private transactions.\n"
-           "  `pzpeer sweep` makes and signs it without sending it.\n");
+    pz_printf_wrap(stdout, 2, "\n  BEFORE YOU SPEND IT: do not use a wallet. A transaction that waits in the public mempool shows the public key of "
+                   "this address, and programs watch for it: from the public key they find a key this short in seconds and replace your "
+                   "transaction with theirs. Give the transaction straight to a mining pool that takes private transactions. "
+                   "'pzpeer sweep' makes and signs it without sending it.\n");
 }
 
-/* what becomes of a key that could not be saved: the state never has its place as scanned (sched_freeze), and the kangaroo's dp.bin has the
- * two points that meet (kang_table_insert) */
-static const char *found_again(const run_ctx *r)
-{
-    return r->cfg.mode == MODE_KANGAROO ? "(the same command finds it again in dp.bin, if the disk took the points that meet)"
-                                        : "(its place stays unsearched in the campaign: the same command finds it again)";
-}
-
-/* The banner printed when the key is found (by 'hunt' or by 'merge'). */
+/* The banner printed when the key is found (by 'hunt' or by 'merge'): the key, or with encryption only its encrypted line, and where it
+ * was saved. */
 void print_found_banner(const run_ctx *r)
 {
-    const char *addr = r->cfg.address;
     printf("\a\n======================= KEY FOUND =======================\n");
     if (r->cfg.puzzle) printf("  puzzle:         #%d\n", r->cfg.puzzle);
-    if (r->cfg.has_encrypt) {                       /* only the ciphertext: the key is not on the screen, and neither is its public key */
-        printf("  address:        %s\n", addr);
-        if (r->found_seal_failed) {
-            printf("  The key was found but could NOT be encrypted (the system gave no random numbers): it was written nowhere. Search again.\n");
-        } else {
+    printf("  address:        %s\n", r->cfg.address);
+    if (r->found_seal_failed) {
+        pz_printf_wrap(stdout, 2, "  The key could NOT be encrypted (the system gave no random numbers) and is saved nowhere. Search again: "
+                       "the same command.\n");
+    } else {
+        if (r->cfg.has_encrypt) {                   /* only the encrypted line: the key is not on the screen, and neither is its public key */
             char id[9];
             enc_key_id(&r->cfg.encrypt_pubkey, id);
-            printf("  The key is encrypted to the public key with id %s: only the owner of the matching secret can read it.\n", id);
-            if (r->found_write_failed) printf("  NOT SAVED:      %s could not be written (see the log): copy the encrypted key from this screen\n"
-                                              "                  %s\n", r->path_found, found_again(r));
-            else printf("  saved in:       %s\n", r->path_found);
-            printf("  at home:        pzsolve decrypt-key FOUND.txt\n  encrypted key (safe to copy anywhere):\n%s\n", r->found_sealed);
+            printf("  encrypted to:   key id %s\n", id);
+        } else {
+            char hx[80], wif[80];
+            u8 kb[32];
+            pz_u256_to_hex(&r->found_key, hx);
+            pz_u256_to_be(&r->found_key, kb);
+            pz_privkey_to_wif(kb, true, wif, sizeof wif);
+            printf("  key (hex):      0x%s\n  WIF compressed: %s\n", hx, wif);
+            pz_secure_zero(hx, sizeof hx), pz_secure_zero(wif, sizeof wif), pz_secure_zero(kb, sizeof kb);
         }
-        printf("=========================================================\n");
-        if (!r->found_seal_failed) print_spend_warning(r), print_found_thanks();
-        return;
+        /* a key that could not be saved is found again: the state never has its place as scanned (sched_freeze), and the kangaroo's dp.bin
+         * has the two points that meet (kang_table_insert) */
+        if (r->found_write_failed)
+            pz_printf_wrap(stdout, 18, "  NOT SAVED:      FOUND.txt could not be written (see the log): copy the %skey from this screen now. The same "
+                           "command finds it again%s.\n", r->cfg.has_encrypt ? "encrypted " : "",
+                           r->cfg.mode == MODE_KANGAROO ? ", if the disk took the points that meet" : "");
+        else pz_printf_wrap(stdout, 18, "  saved in:       %s\n", r->path_found);
+        if (r->cfg.has_encrypt) printf("  at home:        pzsolve decrypt-key FOUND.txt\n  encrypted key, safe to copy anywhere:\n%s\n", r->found_sealed);
     }
-    char hx[80], wif[80];
-    u8 kb[32];
-    pz_u256_to_hex(&r->found_key, hx);
-    pz_u256_to_be(&r->found_key, kb);
-    pz_privkey_to_wif(kb, true, wif, sizeof wif);
-    printf("  address:        %s\n  key (hex):      0x%s\n  WIF compressed: %s\n", addr, hx, wif);
-    if (r->found_write_failed) printf("  NOT SAVED:      %s could not be written (see the log): copy the key from this screen now\n"
-                                      "                  %s\n", r->path_found, found_again(r));
-    else printf("  saved in:       %s\n", r->path_found);
     printf("=========================================================\n");
+    if (r->found_seal_failed) return;
     print_spend_warning(r);
     print_found_thanks();
 }
@@ -567,7 +581,9 @@ bool print_already_found(run_ctx *r)
 {
     if (!file_exists(r->path_found)) return false;
     char *t = pz_read_file(r->path_found, NULL);
-    printf("This campaign has already found the key (%s):\n\n%s\n", r->path_found, t ? t : "");
+    pz_printf_wrap(stdout, 2, "Campaign '%s' has already found its key. %s:\n\n", r->cfg.name, r->path_found);
+    pz_fputs_wrap(stdout, t ? t : "", PZ_LINE_MAX, 0);
+    putchar('\n');
     if (r->cfg.has_encrypt && t && strstr(t, "PZENC1:")) {
         if (!r->lock) r->lock = campaign_lock(r->cfg.dir);
         forget_search(r);
@@ -576,19 +592,17 @@ bool print_already_found(run_ctx *r)
     return true;
 }
 
-/* The line that tells how to resume an interrupted campaign. */
+/* How to resume an interrupted campaign: the command on a line of its own, whole, to be copied. */
 static void print_resume_hint(const run_ctx *r, const char *dir)
 {
-    char byp[32], node[32] = "";
-    snprintf(byp, sizeof byp, "p%d", r->cfg.puzzle);
+    char target[120], node[32] = "";
+    snprintf(target, sizeof target, "p%d", r->cfg.puzzle);
+    if (r->cfg.puzzle && !strcmp(r->cfg.name, target)) snprintf(target, sizeof target, "-p %d", r->cfg.puzzle);   /* the campaign of a puzzle */
+    else snprintf(target, sizeof target, "-c %s", r->cfg.name);
     if (r->node) snprintf(node, sizeof node, " --node %u", r->node);   /* without it this computer would be node 0, and repeat its starts */
     const bool other_dir = strcmp(dir, "campaigns") != 0;
-    if (r->cfg.net)                                 /* its seed is not on disk: only the start key brings it back */
-        printf("\nCampaign interrupted. pzpeer resumes it (its starts come from a start key that is not on disk).\n");
-    else if (r->cfg.puzzle && !strcmp(r->cfg.name, byp))
-        printf("\nCampaign interrupted. Resume with:  pzsolve hunt -p %d%s%s%s\n", r->cfg.puzzle, other_dir ? " -d " : "", other_dir ? dir : "", node);
-    else
-        printf("\nCampaign interrupted. Resume with:  pzsolve hunt -c %s%s%s%s\n", r->cfg.name, other_dir ? " -d " : "", other_dir ? dir : "", node);
+    if (r->cfg.net) printf("\nCampaign interrupted. pzpeer resumes it.\n");   /* its seed is not on disk: only the start key brings it back */
+    else printf("\nCampaign interrupted. To resume:\n  pzsolve hunt %s%s%s%s\n", target, other_dir ? " -d " : "", other_dir ? dir : "", node);
 }
 
 /* Whether the campaign has already covered its whole range (or its whole --part): the state of its last session, if the saved state is
@@ -709,7 +723,7 @@ static void print_completed(const run_ctx *r, const char *dir)
     char msg[1400];
     const bool other_dir = strcmp(dir, "campaigns") != 0;
     if (r->cfg.part[0]) snprintf(msg, sizeof msg, "Part %s of campaign '%s' was already scanned in full without the key.\n", r->cfg.part, r->cfg.name);
-    else snprintf(msg, sizeof msg, "Campaign '%s' is already completed: the whole range was covered without the key (see 'pzsolve info -c %s%s%s').\n",
+    else snprintf(msg, sizeof msg, "Campaign '%s' is already completed: the whole range was searched without the key (see 'pzsolve info -c %s%s%s').\n",
                   r->cfg.name, r->cfg.name, other_dir ? " -d " : "", other_dir ? dir : "");
     pz_fputs_wrap(stdout, msg, PZ_LINE_MAX, 2);
 }
@@ -732,7 +746,7 @@ static bool apply_options(const opts_t *o, run_ctx *r, int *thr_full)
     r->use_gpu = !o->no_gpu;
     if (o->gpu[0]) pz_strlcpy(r->gpu_filter, o->gpu, sizeof r->gpu_filter);
     r->ui = o->quiet ? UI_LOG : o->ui;
-    r->mem_limit = mem_bytes(o->mem_gb);
+    r->mem_limit = mem_bytes(o->mem_gib);
     pz_strlcpy(r->table_path, o->table, sizeof r->table_path);
     if (o->dp_bits >= 0) r->cfg.dp_bits = (unsigned)o->dp_bits;
 
@@ -768,26 +782,20 @@ static void log_session_header(const run_ctx *r, bool resuming, int thr_full)
     char memb[32];
     pz_fmt_bytes((double)r->sys.mem_total, memb, sizeof memb);
     pz_log(PZ_LOG_INFO, "pzsolve %s - campaign '%s' %s", PZ_VERSION, r->cfg.name, resuming ? "(resumed)" : "(new)");
-    /* the header of the panel shows target, mode and seed: on a terminal with the panel these lines go to the log file only */
+    /* the panel shows the target: on a terminal with the panel its line goes to the log file only */
     void (*const say)(pz_loglevel, const char *, ...) = run_ui_is_panel(r) ? pz_log_file : pz_log;
-    if (r->cfg.puzzle) say(PZ_LOG_INFO, "target: puzzle #%d  address %s", r->cfg.puzzle, addr);
-    else say(PZ_LOG_INFO, "target: address %s", addr);
+    if (r->cfg.puzzle) say(PZ_LOG_INFO, "target: puzzle #%d, %s", r->cfg.puzzle, addr);
+    else say(PZ_LOG_INFO, "target: %s", addr);
     pz_log(PZ_LOG_INFO, "range: %s (%s keys)", rng, rsz);
-    if (r->cfg.mode == MODE_LINEAR)
-        say(PZ_LOG_INFO, "mode: linear | seed id %s | order: blocks of 2^%u keys permuted with the seed", idb, r->cfg.chunk_bits);
-    else if (r->cfg.mode == MODE_BSGS)
-        say(PZ_LOG_INFO, "mode: bsgs (known public key) | seed id %s | random order of the giant steps determined by the seed", idb);
-    else if (r->cfg.net)
-        say(PZ_LOG_INFO, "mode: kangaroo, shared walk (net-06) | start key id %s | public jumps, secret starts", idb);
-    else
-        say(PZ_LOG_INFO, "mode: kangaroo (known public key) | seed id %s | the seed determines jumps and starting positions", idb);
+    if (r->cfg.mode == MODE_LINEAR) pz_log(PZ_LOG_INFO, "mode: linear, seed id %s, blocks of 2^%u keys", idb, r->cfg.chunk_bits);
+    else if (r->cfg.net) pz_log(PZ_LOG_INFO, "mode: kangaroo of the shared network (net-06), start key id %s", idb);
+    else pz_log(PZ_LOG_INFO, "mode: %s, seed id %s", mode_name(r->cfg.mode), idb);
     if (r->cfg.part[0]) {                        /* the seed is the user's own (-s, required with --part): it is never shown, its split id is */
         char sid[9];
         cfg_split_id(&r->cfg, sid);
-        pz_log(PZ_LOG_INFO, "part %s, split id %s: this computer scans only its shares of the blocks; every computer of the split must show this "
-               "split id (the same target, range, --step, --chunk-bits, number of shares and -s), with shares of its own", r->cfg.part, sid);
+        pz_log(PZ_LOG_INFO, "part %s, split id %s (every computer of the split must show this id)", r->cfg.part, sid);
     }
-    pz_log(PZ_LOG_INFO, "hardware: %s, %d usable logical thread%s (%d physical core%s), RAM %s", r->sys.model, r->sys.ncpu, PLURAL(r->sys.ncpu), r->sys.ncore, PLURAL(r->sys.ncore), memb);
+    pz_log(PZ_LOG_INFO, "hardware: %s, %d thread%s on %d core%s, RAM %s", r->sys.model, r->sys.ncpu, PLURAL(r->sys.ncpu), r->sys.ncore, PLURAL(r->sys.ncore), memb);
     if (r->use_cpu && r->engine) pz_log(PZ_LOG_INFO, "CPU: %d thread%s, engine %s (%d lane%s)%s", r->nthreads, PLURAL(r->nthreads), r->engine->name, r->engine->lanes,
                                         PLURAL(r->engine->lanes), g_isa ? ", imposed by PZ_ISA" : "");
     else if (r->use_cpu && r->cfg.mode == MODE_KANGAROO) pz_log(PZ_LOG_INFO, "CPU: %d thread%s, kangaroo steps with %s", r->nthreads, PLURAL(r->nthreads), kang_round_name());
@@ -799,7 +807,8 @@ static void log_session_header(const run_ctx *r, bool resuming, int thr_full)
         pz_log(PZ_LOG_INFO, "limit %d%%: %s%s", r->limit_pct, cpu, gpu);
     }
     if (r->use_gpu && r->gpu_boost) pz_log(PZ_LOG_INFO, "GPU: the threads that serve the GPUs run at high priority%s", g_env.prio_gpu == PZ_ENV_PRIO_YES ? " (PZ_PRIO_GPU=yes)" : " (from the machine profile)");
-    if (r->node) pz_log(PZ_LOG_INFO, "node %u: kangaroo starting points differ from those of the other computers on the same campaign", r->node);
+    if (r->node) pz_log(PZ_LOG_INFO, "kangaroo: node %u of the campaign", r->node);
+    if (r->cfg.test_herd) pz_log(PZ_LOG_WARN, "PZ_TEST_HERD: only the %s walkers walk: a test, which finds no key alone", r->cfg.test_herd == 't' ? "tame" : "wild");
     pz_log(PZ_LOG_INFO, "campaign folder: %s", r->cfg.dir);
 }
 
@@ -880,11 +889,11 @@ static int end_session(run_ctx *r, const opts_t *o, int rc)
     if (finished) {
         if (r->cfg.part[0]) {
             char msg[PART_TEXT + 120];
-            snprintf(msg, sizeof msg, "\nPart %s was scanned in full without finding the key: the shares of the other computers remain.\n", r->cfg.part);
-            pz_fputs_wrap(stdout, msg, PZ_LINE_MAX, 0);
+            snprintf(msg, sizeof msg, "\nPart %s was scanned in full without the key: the shares of the other computers remain.\n", r->cfg.part);
+            pz_fputs_wrap(stdout, msg, PZ_LINE_MAX, 2);
         } else {
-            pz_fputs_wrap(stdout, "\nCampaign completed: the whole range was covered without the key. Check the address and the range; "
-                                  "'pzsolve selftest' checks the computation.\n", PZ_LINE_MAX, 0);
+            pz_fputs_wrap(stdout, "\nCampaign completed: the whole range was searched without the key. Check the address and the range; "
+                                  "'pzsolve selftest' checks the computation.\n", PZ_LINE_MAX, 2);
         }
     } else {
         print_resume_hint(r, o->dir);
@@ -899,7 +908,7 @@ int cmd_hunt(int argc, char **argv)
     opts_t o;
     parse_opts(argc, argv, &o);
     seed_from_file(&o);
-    if (!strcmp(o.seed, "auto")) pz_die("-s auto: 'auto' is no longer a seed (it meant no -s): leave -s out, and a new campaign draws its seed at random");
+    if (!strcmp(o.seed, "auto")) pz_die("-s auto: not a seed: without -s a new campaign draws its seed at random");
     shared_options(&o);
     pz_log_set_quiet(o.quiet);
     pz_log_set_verbose(o.verbose);
@@ -953,6 +962,7 @@ int cmd_hunt(int argc, char **argv)
         if (r->prev_units_total && !file_exists(path))
             pz_log(PZ_LOG_WARN, "--near: the keys scanned before this session left no near misses (%s is new): only what is scanned from now "
                    "on writes them", path);
+        near_cut_torn_line(path);
         if (!(r->near = pz_fopen_private(path, true))) pz_die("cannot write %s: %s", path, strerror(errno));
     }
     if (o.keep_awake && !pz_prevent_sleep(true)) pz_log(PZ_LOG_WARN, "--keep-awake: not supported on this system (on Linux use 'systemd-inhibit pzsolve hunt ...')");

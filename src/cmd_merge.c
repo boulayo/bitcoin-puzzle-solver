@@ -12,16 +12,15 @@ int cmd_merge(int argc, char **argv)
     opts_t o;
     parse_opts(argc, argv, &o);
     pz_log_set_quiet(o.quiet);
-    if (!o.campaign[0]) pz_usage_error("merge", "the campaign is missing: -c NAME or -p N");
-    if (!o.nfiles) pz_usage_error("merge", "the files to merge are missing: -f FILE_OR_FOLDER (the dp.bin of another computer, or its campaign folder)");
     char cdir[600], conf[700], err[256];
-    snprintf(cdir, sizeof cdir, "%s/%s", o.dir, o.campaign);
+    find_campaign(&o, "merge", cdir, sizeof cdir);
+    if (!o.nfiles) pz_usage_error("merge", "the files to merge are missing: -f PATH (the dp.bin of another computer, or its campaign folder)");
     snprintf(conf, sizeof conf, "%s/campaign.conf", cdir);
     run_ctx *r = pz_xcalloc(1, sizeof *r);
     run_init(r);
     campaign_private(cdir);
     if (cfg_load(&r->cfg, conf, err, sizeof err) != 0) pz_die("%s", err);
-    if (r->cfg.mode != MODE_KANGAROO) pz_die("campaign '%s' does not use the kangaroo: 'merge' merges the distinguished points of the kangaroo", o.campaign);
+    if (r->cfg.mode != MODE_KANGAROO) pz_die("campaign '%s' does not use the kangaroo: only a kangaroo has points to merge", o.campaign);
     pz_strlcpy(r->cfg.dir, cdir, sizeof r->cfg.dir);
     run_paths(r);
     if (print_already_found(r)) {
@@ -34,7 +33,7 @@ int cmd_merge(int argc, char **argv)
     encrypt_on_resume(&o, r);
     pz_log_set_file(r->path_log);                   /* the files merged and a key found go to the log of the campaign, as with 'hunt' */
     announce_encrypt(r);
-    r->mem_limit = mem_bytes(o.mem_gb);
+    r->mem_limit = mem_bytes(o.mem_gib);
     const char *fl[16];
     for (int i = 0; i < o.nfiles; i++) fl[i] = o.files[i];
     int rc = kangaroo_merge(r, fl, o.nfiles);
@@ -47,8 +46,8 @@ int cmd_merge(int argc, char **argv)
         free(r);
         return st;
     }
-    if (rc == 0) pz_fputs_wrap(stdout, "\nNo collision between the points yet: continue with 'hunt' on this campaign.\n", PZ_LINE_MAX, 2);
-    else pz_fputs_wrap(stdout, "\nSome of the files could not be merged (see above).\n", PZ_LINE_MAX, 2);
+    printf(rc == 0 ? "\nNo collision between the points yet: go on with 'hunt' on this campaign.\n"
+                   : "\nSome of the files could not be merged (see above).\n");
     free(r);
     return rc ? PZ_EXIT_ERROR : 0;                  /* a file that could not be merged is an error, as for every command but hunt */
 }

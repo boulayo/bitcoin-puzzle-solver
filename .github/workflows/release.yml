@@ -1,8 +1,8 @@
 # Release: builds pzsolve, pzpeer and pzsign for five platforms in release mode, packages them, writes SHA256SUMS and creates the
 # GitHub release.
 #
-# How to release: bump VERSION, add the "## [X.Y.Z]" section to CHANGELOG.md, then either
-#   - push the tag vX.Y.Z (it must match VERSION), or
+# How to release: bump VERSION, add the "## [X.Y.Z]" section to CHANGELOG.md, push the commit and wait for its CI to pass, then either
+#   - push the tag vX.Y.Z (it must match VERSION; tools/release.sh makes it and prints the two pushes), or
 #   - run this workflow by hand (Actions tab, "Run workflow") with "publish" ticked: it creates the tag on the selected commit.
 # Without "publish" a manual run only builds the packages and keeps them as workflow artifacts. A manual publish creates a DRAFT
 # release by default (untick "draft" to publish at once).
@@ -45,8 +45,7 @@
 #
 # macOS: both binaries are built on the Apple Silicon runner (macos-15): arm64 natively, x86_64 cross-compiled with Apple clang's -arch
 # (make MACOS_ARCH=x86_64) and self-tested under Rosetta (arch -x86_64). A runner without Rosetta fails the x86_64 build job: an
-# untested binary is not published. The Intel runners (macos-15-intel) are being retired and their jobs waited a quarter of an hour
-# in the queue and were cancelled. Runner labels change over time (see ci.yml).
+# untested binary is not published. The Intel runners (macos-15-intel) are being retired. Runner labels change over time (see ci.yml).
 name: Release
 
 on:

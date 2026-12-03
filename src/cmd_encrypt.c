@@ -44,9 +44,9 @@ int encrypt_keygen_main(int argc, char **argv)
         pz_u256_to_be(&d, kb);
         pz_hex_encode(kb, 32, sk);                                                         /* always 64 digits */
         printf("private key:  %s\npublic key:   %s\nkey id:       %s\n\n", sk, hx, id);
-        printf("Store the private key like a secret, in a place other than this screen and the rented computer: whoever has it can open every key that\n"
-               "was encrypted to this public key, and if it is lost those keys are lost. 'pzsolve decrypt-key --raw-key' reads it.\n"
-               "Give the public key to 'pzsolve hunt --encrypt-pubkey'.\n");
+        pz_printf_wrap(stdout, 2, "Keep the private key secret, away from this screen and from the rented computer: it opens every key encrypted to "
+                       "this public key, and without it they are lost. 'pzsolve decrypt-key --raw-key' takes it.\n"
+                       "Give the public key to 'pzsolve hunt --encrypt-pubkey'.\n");
         pz_secure_zero(sk, sizeof sk);
         pz_secure_zero(kb, sizeof kb);
         pz_secure_zero(&d, sizeof d);
@@ -56,9 +56,10 @@ int encrypt_keygen_main(int argc, char **argv)
     pz_hex_encode(q33, 33, hx);
     enc_key_id(&q, id);
     printf("public key:   %s\nkey id:       %s\n\n", hx, id);
-    printf("Give the public key to 'pzsolve hunt --encrypt-pubkey' (or type the same password for 'hunt --encrypt-password' on a computer you trust).\n"
-           "At home 'pzsolve decrypt-key' asks for the same password. Nothing was written to disk.\n\n");
-    enc_print_password_advice(stdout);
+    pz_printf_wrap(stdout, 2, "Give the public key to 'pzsolve hunt --encrypt-pubkey'. 'pzsolve decrypt-key' asks for the same password. Nothing "
+                   "was written to disk.\n\n"
+                   "The password is all that protects the encrypted key: whoever has the public key can try passwords against it. Use 7 random "
+                   "words or 20 random characters. A lost password is a lost key.\n");
     return 0;
 }
 
@@ -145,8 +146,8 @@ static char *decrypt_read_text(const char *file, bool from_stdin)
 {
     if (from_stdin) {
         if (pz_stdin_is_terminal())
-            fputs("Paste the line 'PZENC1:...' (with the line 'address:' of FOUND.txt if you want the key checked against it), then end the input with Ctrl-D\n"
-                  "(Ctrl-Z and Enter on Windows):\n", stderr);
+            pz_printf_wrap(stderr, 2, "Paste the line 'PZENC1:...' (and the line 'address:' of FOUND.txt, to have the key checked against it), then "
+                           "end the input with Ctrl-D (on Windows: Ctrl-Z, then Enter):\n");
         return read_all_stdin();
     }
     size_t len = 0;
@@ -162,7 +163,7 @@ static bool decrypt_find_token(const char *text, const char *where, token_t *t)
 {
     const char *p = strstr(text, PZ_SEAL_TEXT_PREFIX);
     if (!p) {
-        fprintf(stderr, "no encrypted key (a token that starts with PZENC1:) was found in %s\n", where);
+        pz_printf_wrap(stderr, 2, "no encrypted key (a line that starts with PZENC1:) in %s\n", where);
         return false;
     }
     t->line = 1;
@@ -170,17 +171,18 @@ static bool decrypt_find_token(const char *text, const char *where, token_t *t)
     size_t n = PZ_SEAL_TEXT_PREFIX_LEN;
     while (is_b58(p[n])) n++;
     if (strstr(p + n, PZ_SEAL_TEXT_PREFIX))
-        fprintf(stderr, "more than one encrypted key: only the first one (line %d) is opened; run the command once for each of them\n", t->line);
+        pz_printf_wrap(stderr, 2, "more than one encrypted key: only the first one (line %d) is opened; run the command once for each\n", t->line);
     snprintf(t->text, sizeof t->text, "%.*s", (int)(n < sizeof t->text - 1 ? n : sizeof t->text - 1), p);
     if (n >= sizeof t->text - 1 || pz_seal_decode(t->payload, t->text) != PZ_SEAL_OK) {
-        fprintf(stderr, "line %d: the encrypted key is damaged or incomplete: the check characters at its end do not match (a cut or mistyped copy; copy it again)\n", t->line);
+        pz_printf_wrap(stderr, 2, "line %d: the encrypted key is damaged or incomplete (its check characters do not match): copy it again\n", t->line);
         return false;
     }
     u8 kid[4];
     char idh[9];
     const pz_seal_status st = pz_seal_peek(t->payload, kid);
     if (st == PZ_SEAL_E_VERSION) {
-        fprintf(stderr, "line %d: version %d of the format, which this program does not know (it reads version %d): use a newer pzsolve\n", t->line, t->payload[0], PZ_SEAL_VERSION);
+        pz_printf_wrap(stderr, 2, "line %d: version %d of the format (this program reads version %d): use a newer pzsolve\n", t->line, t->payload[0],
+                       PZ_SEAL_VERSION);
         return false;
     }
     if (st != PZ_SEAL_OK) {
@@ -217,10 +219,11 @@ static bool decrypt_ask_secret(bool raw, bool from_stdin, pz_u256 *d)
     const int n = pz_read_secret(raw ? "Private key (64 hexadecimal digits): " : "Password: ", sec, sizeof sec, from_stdin);
     const char *fail = NULL;
     if (n == -2) fail = "the line is too long";
-    else if (n < 0) fail = from_stdin && !pz_stdin_is_terminal() ? "the secret cannot be read: the input was used for the text and there is no terminal; give the file as an argument and the secret as the first line of standard input"
+    else if (n < 0) fail = from_stdin && !pz_stdin_is_terminal() ? "the secret cannot be read: standard input gave the text and there is no terminal. Give the file as an "
+                                                                  "argument and the secret as the first line of standard input"
                                                                 : "no secret was read";
     else if (raw) {
-        if (!pz_u256_from_hex(d, sec) || pz_u256_is_zero(d) || pz_u256_cmp(d, &pz_secp256k1_n) >= 0) fail = "that is not a private key (1 to 64 hexadecimal digits, from 1 to the order of the curve minus 1)";
+        if (!pz_u256_from_hex(d, sec) || pz_u256_is_zero(d) || pz_u256_cmp(d, &pz_secp256k1_n) >= 0) fail = "that is not a private key (up to 64 hexadecimal digits, a number from 1 to the order of the curve minus 1)";
     } else if (n == 0) fail = "an empty password cannot be right";
     else {
         fputs("Deriving the key from the password (about a second)...\n", stderr);
@@ -229,7 +232,7 @@ static bool decrypt_ask_secret(bool raw, bool from_stdin, pz_u256 *d)
     pz_secure_zero(sec, sizeof sec);
     pz_mem_unlock(sec, sizeof sec);
     if (fail) {
-        fprintf(stderr, "%s\n", fail);
+        pz_printf_wrap(stderr, 2, "%s\n", fail);
         pz_secure_zero(d, sizeof *d);
         return false;
     }
@@ -252,12 +255,12 @@ static bool decrypt_report_key(int line, const u8 key[32], const pz_u256 *k, con
     if (tg->puzzle) printf("  puzzle:            #%d\n", tg->puzzle);
     bool ok = true;
     if (!tg->have_addr) {
-        printf("address not checked: no address: line in the text and no --address\n");
+        printf("  check:             address not checked: no 'address:' line and no --address\n");
     } else if (memcmp(hk, tg->h160, 20) == 0) {
-        printf("  check:             OK, the key belongs to the address %s\n", tg->address);
+        printf("  check:             OK, it is the key of the address\n                     %s\n", tg->address);
     } else {
-        printf("  check:             MISMATCH, the key does not belong to the address %s\n", tg->address);
-        fprintf(stderr, "line %d: MISMATCH: the key that came out does not belong to the address %s\n", line, tg->address);
+        printf("  check:             MISMATCH, the key is not the key of the address\n                     %s\n", tg->address);
+        pz_printf_wrap(stderr, 2, "line %d: MISMATCH: the key is not the key of the address %s\n", line, tg->address);
         ok = false;
     }
     pz_secure_zero(key_hex, sizeof key_hex);
@@ -279,9 +282,9 @@ static int decrypt_open_token(const token_t *t, const pz_u256 *d, bool raw, cons
         char theirs[9];
         pz_hex_encode(t->payload + 1, 4, theirs);
         if (st == PZ_SEAL_E_KEYID)                                    /* a wrong password is the usual mistake */
-            fprintf(stderr, "line %d: encrypted to the public key with id %s, but this %s gives id %s: wrong %s\n", t->line, theirs,
-                    raw ? "private key" : "password", mine, raw ? "key" : "password");
-        else if (st == PZ_SEAL_E_TAG) fprintf(stderr, "line %d: the key id is right but the authentication failed: the encrypted key was altered\n", t->line);
+            pz_printf_wrap(stderr, 2, "line %d: encrypted to the public key with id %s, but this %s gives id %s: wrong %s\n", t->line, theirs,
+                           raw ? "private key" : "password", mine, raw ? "key" : "password");
+        else if (st == PZ_SEAL_E_TAG) pz_printf_wrap(stderr, 2, "line %d: the key id is right but the encrypted key was altered: it does not open\n", t->line);
         else fprintf(stderr, "line %d: the encrypted key cannot be opened (status %d)\n", t->line, (int)st);
         return EC_EXIT_NOT_OPENED;
     }

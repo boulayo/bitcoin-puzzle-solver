@@ -28,7 +28,7 @@ static void check_text(const char *txt, int lines, int cols, bool color)
     CHECK(nl == lines);
 }
 
-/* pz_fputs_wrap: no line longer than the width, the words kept in order, continuation lines indented, long words left whole */
+/* pz_fputs_wrap: no line longer than the width, the words kept in order, continuation lines indented, a word longer than a line whole and alone */
 static char *wrap_to_string(const char *text, int width, int hang, char *out, size_t n)
 {
     FILE *f = tmpfile();
@@ -70,9 +70,18 @@ static void test_wrap(void)
     wrap_to_string(cases[1].text, 60, -1, out, sizeof out);
     const char *nl = strchr(out, '\n');
     CHECK(nl && nl[22] == ' ' && nl[23] != ' ');
-    /* a word longer than the line is not cut */
+    /* a word longer than the line is not cut: it gets a line of its own, and the text goes on below it at the hanging indent */
     wrap_to_string("x /very/long/path/that/cannot/be/broken/anywhere/at/all/because/it/has/no/spaces/inside/it/ok y", 40, 2, out, sizeof out);
-    CHECK(strstr(out, "/very/long/path/that/cannot/be/broken/anywhere/at/all/because/it/has/no/spaces/inside/it/ok"));
+    CHECK(!strcmp(out, "x\n/very/long/path/that/cannot/be/broken/anywhere/at/all/because/it/has/no/spaces/inside/it/ok\n  y"));
+    /* one that fits a line, but not after the hanging indent: alone too, indented like the first line */
+    wrap_to_string("  saved in:       /a/path/of/thirty/characters/x.txt and more", 40, 18, out, sizeof out);
+    CHECK(!strcmp(out, "  saved in:\n  /a/path/of/thirty/characters/x.txt\n                  and more"));
+    /* the hang is that of the first line with text; the lines after it hang by their own indentation plus two, or under their description */
+    wrap_to_string("\nERROR: a message long enough to be wrapped here\n  label:    a description that is wrapped under itself", 30, 7, out, sizeof out);
+    CHECK(!strcmp(out, "\nERROR: a message long enough\n       to be wrapped here\n  label:    a description that\n            is wrapped under\n            itself"));
+    /* a line of exactly the width is left alone; blanks at the end of a line are dropped */
+    wrap_to_string("123456789 123456789 ", 19, 4, out, sizeof out);
+    CHECK(!strcmp(out, "123456789 123456789"));
 }
 
 int main(void)

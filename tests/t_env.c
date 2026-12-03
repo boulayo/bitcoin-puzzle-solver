@@ -15,7 +15,7 @@ static int fails;
 static const char *const ALL[] = {
     "PZ_GPU_API", "PZ_NO_CUDA", "PZ_NO_OPENCL", "PZ_CUDA_LIB", "PZ_OPENCL_ALL", "PZ_GPU_HALF", "PZ_GPU_NK", "PZ_GPU_TUNE", "PZ_NO_PROFILE", "PZ_NO_LARGE_PAGES",
     "PZ_ISA", "PZ_PRIO_GPU", "PZ_BENCH_SCALE", "XDG_CACHE_HOME", "HOME", "LOCALAPPDATA", "TMPDIR", "TERM", "NO_COLOR", "PZ_KANG_MIX", "PZ_KANG_ROUND",
-    "PZ_BSGS_SCALAR", "PZ_ASSUME_IFMA", "PZ_TEST_DP_CAP", "PZ_TEST_SEAL_LOG2N", "PZ_TEST_CHECKPOINT_INTERVAL"};
+    "PZ_BSGS_SCALAR", "PZ_ASSUME_IFMA", "PZ_TEST_DP_CAP", "PZ_TEST_SEAL_LOG2N", "PZ_TEST_CHECKPOINT_INTERVAL", "PZ_TEST_HERD"};
 
 static void setv(const char *name, const char *value)
 {
@@ -182,6 +182,13 @@ static void t_numbers(void)
     static const char *const bad_sl[] = {"0", "18", "-4", "x", "4k", "99999999999999999999"};
     for (size_t k = 0; k < sizeof bad_sl / sizeof *bad_sl; k++)
         CHECK(try_value("PZ_TEST_SEAL_LOG2N", bad_sl[k], last, sizeof last) == 1 && g_env.test_seal_log2n == 0);
+    /* PZ_TEST_HERD: the herd of a test campaign, by its first letter */
+    CHECK(try_value("PZ_TEST_HERD", "tame", last, sizeof last) == 0 && g_env.test_herd == 't');
+    CHECK(try_value("PZ_TEST_HERD", "wild", last, sizeof last) == 0 && g_env.test_herd == 'w');
+    CHECK(try_value("PZ_TEST_HERD", "", last, sizeof last) == 0 && g_env.test_herd == 0);
+    static const char *const bad_h[] = {"t", "Tame", "tame ", "both", "1"};
+    for (size_t k = 0; k < sizeof bad_h / sizeof *bad_h; k++)
+        CHECK(try_value("PZ_TEST_HERD", bad_h[k], last, sizeof last) == 1 && g_env.test_herd == 0 && strstr(last, "expected tame or wild"));
     /* PZ_TEST_CHECKPOINT_INTERVAL: seconds, 1 to a day */
     CHECK(try_value("PZ_TEST_CHECKPOINT_INTERVAL", "1", last, sizeof last) == 0 && g_env.test_checkpoint_interval == 1);
     CHECK(try_value("PZ_TEST_CHECKPOINT_INTERVAL", "86400", last, sizeof last) == 0 && g_env.test_checkpoint_interval == 86400);

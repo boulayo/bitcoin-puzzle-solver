@@ -1,5 +1,5 @@
-# Continuous integration: every push and pull request builds pzsolve for the five release targets and runs its built-in
-# self-test (the independent-reference checks of the field arithmetic, the hashes, every CPU engine, the kangaroo and BSGS solvers).
+# Continuous integration: every push and pull request builds pzsolve, pzpeer and pzsign for the five release targets and runs their
+# tests (for pzsolve the built-in self-test too: the field arithmetic, the hashes, every CPU engine, the kangaroo and BSGS).
 #
 #   linux-x86_64   ubuntu-22.04      gcc and clang; the glibc floor is checked too, and the gcc job also checks the puzzle database
 #                                    against its generator and runs the self-test through the simulated CUDA driver (tests/mock_cuda)
@@ -13,17 +13,17 @@
 #                                    and that of pzsign under TSAN
 #   regtest        ubuntu-22.04      Bitcoin Core in regtest, and on it the session, the whole network, sweep and the linear search
 #
-# Runner labels change over time (macos-13 was retired; the Intel images, macos-15-intel, are being retired and their jobs waited
-# in the queue for a quarter of an hour and were cancelled, which is why the Intel binary is built on the Apple Silicon runner):
-# when a job stays queued or fails with "label not found", check the current labels at https://github.com/actions/runner-images and
-# update them here and in release.yml. The ubuntu-22.04-arm label is free only for public repositories.
+# Runner labels change over time (the Intel macOS images are being retired, so the Intel binary is built on the Apple Silicon
+# runner): when a job stays queued or fails with "label not found", check the current labels at
+# https://github.com/actions/runner-images and update them here and in release.yml. The ubuntu-22.04-arm label is free only for
+# public repositories.
 # The actions are named by the hash of their commit, with the tag in a comment (here and in release.yml): a tag can be moved to other
 # code, a hash cannot. A new version is a new hash, from git ls-remote --tags https://github.com/actions/NAME.
 #
 # pzpeer, the daemon of the shared network (docs/NETWORK.md), is built and tested after pzsolve in the same jobs: its unit tests on
-# Linux (with pzsign on the gcc job, where the tests of the two-party signing run too), the Windows program and its
-# tests built with pzsolve.exe and run on the real Windows machine, and the build and the tests on macOS. pzsign.exe is cross-compiled in the Windows build job (signer/README.md: cb-mpc, and OpenSSL built from its
-# release the first time, some minutes).
+# Linux (with pzsign on the gcc job, where the tests of the two-party signing run too), the Windows program and its tests built
+# with pzsolve.exe and run on the real Windows machine, and the build and the tests on macOS. pzsign.exe is cross-compiled in the
+# Windows build job (signer/README.md: cb-mpc, and OpenSSL built from its release, some minutes).
 #
 # Compiler errors: the build step runs `make -k` (keeps compiling the other files after an error, so one run shows every error),
 # the diagnostics become annotations through .github/problem-matchers/cc.json, and a failed build prints an error summary and
@@ -32,8 +32,9 @@
 # The CUDA code needs no toolkit here: the PTX modules are committed, the build only embeds them. That they are the ones the kernels
 # generate is not checked here either (tools/gen_ptx.py --check needs NVRTC from pip, see docs/RELEASING.md).
 #
-# The docs job runs tools/check_docs.sh (every relative link of the documents resolves). The workflow does not start for a push that changes only documents (paths-ignore,
-# below), so that check runs with the next push that builds, and before every release in tools/verify.sh.
+# The docs job runs tools/check_docs.sh (every relative link of the documents resolves). The workflow does not start for a push that
+# changes only documents (paths-ignore, below), so that check runs with the next push that builds, and before every release in
+# tools/verify.sh.
 name: CI
 
 on:
@@ -367,7 +368,7 @@ jobs:
         run: |
           sudo sysctl -w vm.mmap_rnd_bits=28
           make -j"$(nproc)" BUILD=build/tsan OPT="-O1 -fsanitize=thread" peer-test
-      # the selftest of pzsign is the only place where two parties share a process: two threads (a session is one party a process)
+      # the selftest of pzsign is the only place where two parties share a process: two threads (a signing is one party a process)
       - name: pzsign under TSAN (its selftest, three times)
         run: |
           make -j"$(nproc)" BUILD=build/tsan-signer SIGNER_SAN=-fsanitize=thread SIGNER_LIBS="-lpthread -ldl" OSSL=build/openssl signer

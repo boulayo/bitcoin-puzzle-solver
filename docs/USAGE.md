@@ -1,108 +1,127 @@
 # Usage guide
 
-For a computer that someone else controls (a rented machine) there is a checklist in order, [RENTED.md](RENTED.md); the details are in section 11.
+To start: `pzsolve puzzle 71` shows a puzzle and how long it takes on this machine, `pzsolve hunt -p 71` starts the search, Ctrl-C
+stops it and the same command resumes it. `pzsolve list` shows every campaign. On a computer that someone else controls (a rented
+machine), follow [RENTED.md](RENTED.md), a checklist in order; its details are in section 11.
 
 ## 1. Commands
 
 | Command | What it does |
 |---------|--------------|
-| `pzsolve puzzles [--open\|--solved] [--pubkey]` | lists the puzzles 1-160 of the built-in database (status, known public key, address, mean effort); puzzles 161-256, emptied in 2017, are reached with `puzzle N` and `hunt -p N` |
-| `pzsolve puzzle N [--rate R]` | data of puzzle N (address, public key, status, range) and **time estimates** (it measures the speed of the CPU of this machine, or you give `--rate` in keys/s, for example `800M` or `1.5G`) |
-| `pzsolve hunt …`    | starts or resumes a campaign |
+| `pzsolve hunt …` | starts or resumes a campaign (sections 2 to 5) |
 | `pzsolve list [-d DIR]` | all the campaigns of the folder: state, progress, speed, time left |
-| `pzsolve info (-c NAME \| -p N)` | prints the report of a campaign (its `State` line is the one `list` shows: `FOUND` if `FOUND.txt` exists, `RUNNING` only while a process holds the campaign lock, so a campaign that was killed is `STOPPED`) |
-| `pzsolve where (-c NAME \| -p N) --key HEX` | tells at which point of the visiting order of a linear or BSGS campaign a key comes, and whether it was already scanned |
-| `pzsolve split V1 V2 …` | divides the `--part` shares among several computers in proportion to their speeds (for example `split 800M 120M`; see section 8.2) |
-| `pzsolve merge (-c NAME \| -p N) -f FILE_OR_FOLDER … [-d DIR] [--mem GiB] [--encrypt-pubkey HEX \| --encrypt-password] [--on-found COMMAND]` | merges the distinguished points of other computers into a kangaroo campaign (see section 8.1) |
-| `pzsolve encrypt-keygen [--random]` | makes the public key (from a password you type, or random) to which a campaign encrypts the key it finds: for rented computers (section 11) |
+| `pzsolve info (-c NAME \| -p N)` | the report of a campaign. Its `State` is the one `list` shows: `FOUND` when `FOUND.txt` exists, `RUNNING` only while a process holds the lock of the campaign (a campaign that was killed is `STOPPED`) |
+| `pzsolve where (-c NAME \| -p N) --key HEX` | where a key comes in the visiting order of a linear or BSGS campaign, and whether it was already scanned |
+| `pzsolve puzzles [--open\|--solved] [--pubkey]` | the puzzles 1-160: status, public key, address, mean effort |
+| `pzsolve puzzle N [--rate R]` | puzzle N (1-256): its data and the time it takes, at the speed of the CPU of this machine or at `--rate` (keys per second: `800M`, `1.5G`) |
+| `pzsolve split V1 V2 …` | divides the `--part` shares among computers in proportion to their speeds (`split 800M 120M`; section 8.2) |
+| `pzsolve merge (-c NAME \| -p N) -f PATH …` | adds the distinguished points of other computers to a kangaroo campaign (section 8.1) |
+| `pzsolve encrypt-keygen [--random]` | makes the public key a campaign encrypts the key it finds to (section 11) |
 | `pzsolve decrypt-key [--raw-key] [--address A] [FILE \| -]` | decrypts the key that a campaign found and encrypted (section 11) |
-| `pzsolve doctor [-d DIR]` | checks program, system, CPU, GPU, the saved tuning and profile, campaigns, disk and `PZ_*` variables, and says what is wrong; paste its output when asking for help |
-| `pzsolve devices`   | detected CPU, instruction sets, RAM and GPUs (CUDA and OpenCL) |
-| `pzsolve selftest`  | built-in correctness checks (primitives, database, SIMD engines, kangaroo, BSGS, GPU) |
-| `pzsolve bench [--together [--linear] [-t N] [--gpu L]] [--gpu-only] [--variants [--turns N]] [--retune]` | speed of every CPU engine (1…N threads), of the kangaroo, of BSGS and of the GPUs (with bandwidth and whole-integer throughput); `--together`: section 7.9; `--variants`: every GPU kernel variant in one table, section 7.5 |
-| `pzsolve kstat BITS TRIALS [THREADS [R [DP]]]` | statistics of the kangaroo cost on ranges of 2^BITS keys (R jumps instead of 256 and fixed dp-bits, no restarts: for studying cycles) |
-| `pzsolve version`   | version and build commit |
+| `pzsolve devices` | the CPU, its engines, the RAM and the GPUs (CUDA and OpenCL) |
+| `pzsolve selftest` | the built-in correctness checks (primitives, database, CPU engines, kangaroo, BSGS, GPUs) |
+| `pzsolve bench …` | the speed of every CPU engine, of the kangaroo, of BSGS and of the GPUs; `--together`: section 7.9; `--variants`: section 7.5 |
+| `pzsolve doctor [-d DIR]` | checks the program, the system, the CPU, the GPUs, the saved tuning, the campaigns, the disk and the `PZ_*` variables, and says what is wrong; paste its output when you ask for help |
+| `pzsolve kstat [net] BITS TRIALS [THREADS [R [DP]]]` | the cost of the kangaroo measured on random keys in ranges of 2^BITS keys |
+| `pzsolve version` | the version, the build and the license |
 
-`pzsolve help CMD` (or `pzsolve CMD --help`) shows the options of a command. The program prints its messages in English; long lines are
-wrapped at the width of the terminal (128 columns at most).
+`pzsolve help CMD` (or `pzsolve CMD --help`) shows the options of a command. The program writes in English, in lines of at most 80
+columns: on a narrower terminal they are wrapped to its width, and a word that cannot be broken (a key, a path) gets a line of its own.
 
 ## 2. Quick start: all the puzzles are already inside
 
-`hunt -p N` creates the campaign `pN` in the folder `./campaigns`; running the same command again **resumes** it (same seed,
-no work repeated). For the puzzles with a known public key (140, 145, 150, 155, 160 and all the ones already solved) the public
-key is used automatically and the program chooses between BSGS and kangaroo (section 4).
+`hunt -p N` creates the campaign `pN` in the folder `./campaigns`; the same command **resumes** it (same seed, no work repeated).
+For a puzzle with a known public key (140, 145, 150, 155, 160 and the solved ones) the key is used and the program chooses between
+BSGS and the kangaroo (section 4).
 
 The database holds the address, the public key (if it ever appeared on the blockchain) and, for the solved puzzles, the private
-key (which serves as a test bench: `hunt -p 40` finds a known key in a few seconds, and `puzzle N` of a solved puzzle says
-`A test run (the key is known): …`). Provenance and checks: [`data/README.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/data/README.md).
-**The "solved/open" status is the one at the date the database was created**: before starting a long campaign, check on the
-address (blockchain explorer) that the funds are still there. The program warns you if you choose a puzzle that is already solved.
+key, which makes them a test bench: `hunt -p 40` finds a known key in a few seconds. Where the data comes from and how it is checked:
+[`data/README.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/data/README.md).
+**The status "solved" or "open" is the one of the day the version was made**: before a long campaign, check on a blockchain explorer
+that the funds are still on the address. The program warns when the puzzle is already solved.
 
 ### Puzzles 161-256
 
-The original 2015 transaction had **256** outputs, one per puzzle (puzzle `n` received `n` thousandths of a BTC). In July 2017
-(block 475240) the creator spent outputs 161-256 in a single transaction and used the funds to raise the prizes of puzzles
-1-160. The addresses 161-256 therefore exist but are **empty**. `puzzles` does not list them; `puzzle 161` shows the address and
-`hunt -p 161` searches it all the same (with a warning): useful only as an exercise, since `2^160` keys cannot be exhausted. Puzzle 256
-stops at `n − 1` (the group order), because keys beyond it do not exist. Provenance and checks of the addresses: `data/README.md`.
+The 2015 transaction had **256** outputs, one per puzzle. In July 2017 (block 475240) the creator spent outputs 161-256 and used
+the funds to raise the prizes of puzzles 1-160: the addresses 161-256 exist but are **empty**. `puzzles` does not list them;
+`puzzle 161` shows the address and `hunt -p 161` searches it all the same, with a warning: an exercise, since `2^160` keys cannot
+be exhausted. Puzzle 256 stops at `n − 1` (the group order): keys beyond it do not exist.
 
 ## 3. `hunt`: options
 
-`pzsolve hunt --help` lists every option with its default, those that most campaigns never need last, under ADVANCED. What needs more than a
-line of the help:
+`pzsolve hunt --help` lists every option in a line or two. Where each one is explained:
 
-* `-p N` with `-r S:E` takes the target of puzzle N and the range of `-r`. A key outside the `-r` range is not reported by the
-  linear search, not even when its last block happens to reach it (the engines scan whole lanes).
-* `--step STEP` (hexadecimal) searches only the keys `S, S + STEP, S + 2·STEP, ...` up to `E` of the range: the case of a key whose
-  unknown bits are one block in the middle and the others known. A key `0xa5c????12345` with four unknown hex digits is
-  `-r a5c000012345:a5cffff12345 --step 100000`, 65 536 keys; with the bits of a puzzle (`-p N`) the range is the puzzle's. Every method
-  takes it at its full speed: the kangaroo and BSGS look for the key of `(pubkey − (S − STEP)·G) / STEP`, which is the index of the
-  key among the steps, and the linear engines and kernels move from one key to the next by `STEP·G` where they move by `G` otherwise.
-  The campaign counts, splits (`--part`) and reports the keys of the steps, and `where` takes a key of the steps. Unknown bits in
-  several separate groups are not one step: split them into several campaigns, one for each value of the smaller group, when it is small.
+| Options | Section |
+|---------|---------|
+| `-p`, `-r`, `--step`, `-a`, `-k`, `-s`, `--seed-file`, `--mem`, `--chunk-bits`, `--near`, `-t`, `--gpu`, `--dp-bits` | below |
+| `-c`, `-d`, the exit status | 5 |
+| `-m`, `--table`, `--bsgs-entries` | 4 |
+| `--ui`, `-q`, `-v` | 6 |
+| `--no-cpu`, `--no-gpu`, `--retune` | 7.3, 7.6 |
+| `--limit` | 7.8 |
+| `--node` and `merge`; `--part` and `split` | 8.1; 8.2 |
+| `--keep-awake`, `--stop-with-input` | 9.2 |
+| `--encrypt-pubkey`, `--encrypt-password`, `--on-found` | 11 |
+| the environment variables | 7.10 |
+
+* `-p N` takes the range and the target of puzzle N; `-a ADDRESS` and `-k PUBKEY` give another target (`-k` alone is enough: the
+  address is the one of the key); `-r S:E` another range, in hexadecimal, both ends included. `-p N -r S:E` searches the target of
+  puzzle N in the range of `-r`. The linear search scans exactly the range: a key outside it is not reported, not even when the last
+  block reaches it (the engines scan whole lanes). BSGS and the kangaroo solve for the key of the public key, which is the key asked
+  for wherever it lies: they also report it when it lies a little outside the range.
+* `--step STEP` (hexadecimal) searches only the keys `S, S + STEP, S + 2·STEP, ...` up to `E` of the range: a key whose unknown bits
+  are one block in the middle and the others known. A key `0xa5c????12345` with four unknown hex digits is
+  `-r a5c000012345:a5cffff12345 --step 100000`, 65 536 keys; with `-p N` the range is the puzzle's. Every method takes it at its full
+  speed: the kangaroo and BSGS look for the key of `(pubkey − (S − STEP)·G) / STEP`, which is the index of the key among the steps,
+  and the linear engines move from one key to the next by `STEP·G`. The campaign counts, splits (`--part`) and reports the keys of
+  the steps, and `where` takes a key of the steps. Unknown bits in several separate groups are not one step: make one campaign for
+  each value of the smaller group, when it is small.
 * `-s` takes 64 hex digits as they are and hashes any other text; without it the seed is random (not with `--part`: section 8.2).
-  `--seed-file FILE` takes the first line of a file as `-s` takes its value, and `--seed-file -` the first line of the standard input (typed
-  without echo on a terminal; a file named `-` is `./-`): the seed then stays out of the history of the shell and of the list of processes.
-  `-s` itself is never read as the name of a file, whatever its first character.
-* `--mem` is in GiB (`--mem 0.25` is 256 MiB). Without it the kangaroo takes 40 % of the free RAM for the table of distinguished points
-  (at least 256 MiB, at most 64 GiB) and BSGS chooses a table that fits in 70 % of it.
-* The default `--chunk-bits` makes the blocks as large as the range allows while each share keeps 16 of them, at most 2^36 keys (a range of
-  2^36 keys gets blocks of 2^32). A smaller value slows down the CPU and above all the GPUs, since a launch cannot cross a block: with blocks
-  of 2^24 keys a GPU loses about a fifth of its speed.
-* `--near` (linear search) writes every **near miss** to `near.txt` of the campaign, one key a line: a key whose hash160 has bytes 8 to 11
-  of the target's. One key in 2^32 is one, the engines find them on their way at no cost, and only whoever tried every key of a range
-  knows them all: they are the proof, for whoever checks them, that the range was scanned. A block scanned again after a stop writes
+  `--seed-file FILE` takes the first line of a file as `-s` takes its value, and `--seed-file -` the first line of standard input
+  (typed without echo on a terminal; a file named `-` is `./-`): the seed then stays out of the history of the shell and of the list
+  of processes.
+* `-t N` sets the CPU threads. Without it the program uses all of them, less one for each OpenCL GPU it drives, or what the
+  machine profile measured (section 7.6).
+* `--gpu LIST` uses only the GPUs listed, by their indices in `devices`, with commas; it also allows an OpenCL device that is a CPU.
+* `--mem` is in GiB (`--mem 0.25` is 256 MiB). Without it the kangaroo takes 40 % of the free RAM for the table of distinguished
+  points (at least 256 MiB, at most 64 GiB) and BSGS chooses a table that fits in 70 % of it.
+* `--dp-bits B` (kangaroo, 0 to 60) sets how rare the distinguished points are, one point in 2^B; 0, the default, lets the program
+  choose from the range, the walkers and the memory.
+* `--chunk-bits B` (linear search, 20 to 40) sets the size of the blocks of the visiting order, 2^B keys. The default makes them as
+  large as the range allows while each share keeps 16 of them, at most 2^36 keys. Smaller blocks slow down the CPU and above all
+  the GPUs, since a launch cannot cross a block: with blocks of 2^24 keys a GPU loses about a fifth of its speed.
+* `--near` (linear search) writes every **near miss** to `near.txt` of the campaign, one key a line: a key whose hash160 has bytes 8
+  to 11 of the target's. One key in 2^32 is one, the engines find them on their way at no cost, and only whoever tried every key of
+  a range knows them all: they prove, to whoever checks them, that the range was scanned. A block scanned again after a stop writes
   its near misses again. The kangaroo and BSGS do not try every key: with them `--near` is refused. Given for the first time to a
   campaign that has already scanned keys, it warns that those have no near misses in `near.txt`.
+* `--jump-seed HEX` and `--start-key FILE` make the kangaroo of the shared network ([NETWORK.md](NETWORK.md)): pzpeer starts
+  pzsolve with them, with `-r`, `-k` and `--dp-bits` from the network file. The jumps come from the public seed, so that every
+  computer walks the same graph, and the distinguished points are exactly those of `--dp-bits`. The start key is the secret of the
+  starting points and stays in memory: `campaign.conf` keeps only its id, and the campaign resumes only with the same key. `-s`,
+  `-m` and `--part` are not given with them.
 
-* `--encrypt-pubkey`, `--encrypt-password` and `--on-found` encrypt the key that is found and run a command when it is: section 11.
-* `--jump-seed HEX` and `--start-key FILE` make a shared walk, the kangaroo of the shared network ([NETWORK.md](NETWORK.md), in
-  development): pzpeer starts pzsolve with them, with `-r`, `-k` and `--dp-bits` from the network file. The jumps come from the public seed,
-  so that every computer walks the same graph; the walkers follow the schema net-06; the distinguished points are exactly those of
-  `--dp-bits`. The start key is the secret of the starting points and stays in memory: `campaign.conf` keeps only its id, the reports say
-  it is not written, and the campaign resumes only with the same key. `-s`, `-m` and `--part` are not given with them.
-
-A value that cannot be used stops the command with a message such as `--limit: invalid value '100' (expected an integer between 1 and 99)`,
-and an unknown option with `unrecognized option '--foo' (see 'pzsolve help hunt')`.
+A value that cannot be used stops the command with a message such as `--limit: invalid value '100' (expected an integer between 1 and
+99)`, and an unknown option with `unrecognized option '--foo'`, the usage line and `(see 'pzsolve help hunt')`.
 
 Examples:
 
 ```sh
-# CPU + all the GPUs, linear search (known address, no public key)
+# CPU and all the GPUs, linear search (known address, no public key)
 pzsolve hunt -p 71
 
-# two computers on the same search: same seed, each one its half of the blocks (see "Several computers on a linear search")
-pzsolve hunt -p 71 -s 5f3a…(64 digits) --part 0/2
-pzsolve hunt -p 71 -s 5f3a…(same)      --part 1/2
+# two computers on the same search: the same seed, each one its half of the blocks (section 8.2)
+pzsolve hunt -p 71 -s "a phrase of your own" --part 0/2
+pzsolve hunt -p 71 -s "a phrase of your own" --part 1/2
 
-# GPUs number 1 and 2 only, seed chosen by you so that the same campaign can be recreated elsewhere
-pzsolve hunt -p 71 -c p71b --no-cpu --gpu 1,2 -s "my phrase"
+# GPUs 1 and 2 only, in a campaign named p71b
+pzsolve hunt -p 71 -c p71b --no-cpu --gpu 1,2
 
-# known public key, BSGS with the table in RAM saved on an SSD and reusable
-pzsolve hunt -p 60 --mode bsgs --table /ssd/table-2e29.bin
+# known public key, BSGS with the table saved on an SSD, to be used again
+pzsolve hunt -p 60 --mode bsgs --table /ssd/table-p60.bin
 
-# custom target
-pzsolve hunt -r 40000000000:7fffffffff -a <ADDRESS> -c zone1
+# a range and a target of your own
+pzsolve hunt -r 40000000000:7ffffffffff -a <ADDRESS> -c zone1
 ```
 
 ## 4. Which algorithm? (`--mode auto`)
@@ -128,112 +147,111 @@ applies: `-m kangaroo` or `-m bsgs` stops with `puzzle 71 has no known public ke
 large for BSGS ends with `: use -m kangaroo`.
 
 The BSGS table takes about 5.7 bytes per baby step (cells of 4 bytes, 70 % of them in use); `--bsgs-entries` counts baby steps, not
-bytes. Tables of other versions: [`RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RELEASING.md#compatibility-of-the-files-between-versions), compatibility table.
+bytes. `--table FILE` reads the table from FILE or, when there is no such file, builds it and saves it there: the table does not
+depend on the target, so it serves any public key in a range of the same size. Which versions read which files:
+[`RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RELEASING.md#compatibility-of-the-files-between-versions).
 
 ## 5. The folder of a campaign
 
 ```
 campaigns/NAME/
-  campaign.conf   immutable parameters (range, target, mode, seed, chunk-bits, baby steps, the public key to encrypt the found key to)
-  lock            lock (flock) that prevents two processes on the same campaign
-  state.dat       checkpoint of the search (set of completed ranges, with checksum; .bak = previous one)
-  dp.bin          kangaroo: append-only log of the distinguished points (to resume)
-  herd.bin        kangaroo: where every walker stood when the run stopped, so that the next run of this computer goes on from there
-                  (removed while they walk: another --node, or a run after a crash, starts its walkers anew; deleted once the key is found)
-  session.txt     total time and sessions
-  report.txt      readable report, rewritten every minute with the checkpoint (the first time 2 s after the start, and at the end)
-  status.json     state for external programs (includes time left and probabilities), rewritten with report.txt
-  log.txt         timestamped events (also the error that ended a run)
+  campaign.conf   what defines the campaign and never changes: range, target, mode, seed, block size, baby steps,
+                  the public key the found key is encrypted to
+  lock            the lock that keeps two processes off the same campaign
+  state.dat       linear, BSGS: what was searched so far, with a checksum (state.dat.bak: the one before)
+  dp.bin          kangaroo: the distinguished points found so far
+  herd.bin        kangaroo: where every walker stood when the run stopped; the next run of this computer goes on from there
+  session.txt     total time and number of sessions
+  report.txt      the report, rewritten every minute (the first time 2 s after the start) and at the end
+  status.json     the same for programs (with the time left and the probabilities)
+  log.txt         the events with their time, and the error that ended a run
   near.txt        linear search with --near: the near misses, one key a line (section 3)
-  FOUND.txt       only when the key is found (permissions 0600 on Linux and macOS; on Windows it inherits the folder's rights); with --encrypt-pubkey it holds the encrypted line, not the key,
-                  and the folder then keeps only this file and campaign.conf without its seed (section 11.5)
+  reserve.bin     8 KiB kept for FOUND.txt, given back if the disk is full when the key is found
+  FOUND.txt       the key, when it is found (permissions 0600 on Linux and macOS; on Windows the rights of the folder).
+                  With --encrypt-pubkey it holds the encrypted line, not the key, and the folder then keeps only this file
+                  and campaign.conf without its seed (section 11.5)
 ```
 
-* **Stopping**: Ctrl-C, `kill` or closing the terminal (SIGHUP; under `nohup` it is ignored). The state is saved, and a kangaroo saves
-  its walkers (the log says `stopping: saving the state and the walkers`; reading back the walkers of a GPU can take seconds). A second
-  Ctrl-C after half a second exits at once (and loses at most the last minute of work; a kangaroo also loses the steps of its walkers
-  since their last distinguished points, section 9.2).
-* **Resuming**: the same command (`hunt -p N`, or `hunt -c NAME`, with the same `--node` for a kangaroo: the line printed at the stop
-  gives it). The seed and the parameters that define the search
-  cannot change: if you give `-s`, `-r`, `-a`, `-k`, `-m`, `--chunk-bits`, `--bsgs-entries` or `--encrypt-pubkey` different from those of the
-  existing campaign, the program **refuses** with an error (it does not silently ignore them); you can however change threads, GPUs,
-  ISA, memory and the look of the panel. **`pzsolve list`** shows all the campaigns and their state.
-* **Campaign name** (without `-c`): `pN` for a whole puzzle; for a sub-range (`-r`) or a custom target
-  `pN-xxxxxxxx` / `custom-xxxxxxxx`, where `xxxxxxxx` depends on puzzle, range and target: **the same command always finds
-  the same campaign**. For two independent campaigns on the same range use `-c` with different names (and different seeds). Names
-  allow letters, digits, `-`, `_`, `.` (not at the beginning or at the end), at most 80 characters, and not a Windows device name (`con`, `prn`, `aux`,
-  `nul`, `com0`-`com9`, `lpt0`-`lpt9`, also with an extension): a campaign folder is copied between computers, so the rule is the same on every system.
-  A campaign of a custom target shows its name where a puzzle shows `#N` (`list` shows `-` in the puzzle column).
-* **Exit codes of `hunt`**, for scripts: 0 = the key was found (also when the campaign had already found it: see `FOUND.txt`);
-  1 = the search finished without finding the key (the whole range, or the whole `--part`, was covered);
-  130 = interrupted by Ctrl-C, `kill` or the closing of the terminal (the state is saved, the same command resumes it);
-  2 = error: invalid or inconsistent options, campaign in use, unreadable files, a final save of the state that failed, or a stop that
-  nothing asked for (every GPU failed and the CPU is off).
-  The other commands exit with 0 when they succeed and 2 on an error (`merge` too, when some file could not be merged; it exits with 0
-  both when the merge found the key, which it shows and saves in `FOUND.txt`, and when there is no collision yet); `selftest` and
-  `doctor` exit with 1 when a check failed, and `decrypt-key` with 1 when the secret does not open the line or the address does not match.
-* A restart loses at most the work of the blocks in progress (a few seconds per worker); the rest is never redone. The kangaroo loses
-  nothing after a stop that saved its walkers in `herd.bin`; after a run that did not stop well they start anew (section 9.2). In BSGS the
-  table is rebuilt (a few minutes) unless you use `--table`.
-* A campaign that has already found the key does not start again: it shows `FOUND.txt`.
+The folder belongs to its user alone (mode 0700; on Windows an access list of the user and the system).
+
+* **Stopping**: Ctrl-C, `kill` or closing the terminal (SIGHUP; ignored under `nohup`). The state is saved, and a kangaroo saves
+  its walkers (the log says `stopping: saving the state and the walkers`; reading back the walkers of a GPU can take seconds). A
+  second Ctrl-C after half a second exits at once and loses at most the last minute of work; a kangaroo also loses the steps of
+  its walkers since their last distinguished points (section 9.2).
+* **Resuming**: the same command. The lines printed at the stop give it (`hunt -p N`, or `hunt -c NAME`, with `-d` and, for a
+  kangaroo, `--node`). What defines the search cannot change: with a `-s`, `-r`, `--step`, `-a`, `-k`, `-m`, `--part`,
+  `--chunk-bits`, `--bsgs-entries` or `--encrypt-pubkey` other than the campaign's, the program **refuses** with an error. The
+  threads, the GPUs, the memory and the display may change at every start. A restart loses at most the work of the blocks in
+  progress (a few seconds per worker). In BSGS the table is built again (a few minutes) unless you use `--table`.
+* **The name of a campaign** (without `-c`): `pN` for a whole puzzle; `pN-xxxxxxxx` or `custom-xxxxxxxx` for a range, a step or a
+  target of your own, where `xxxxxxxx` depends on the puzzle, the range, the step and the target: **the same command always finds
+  the same campaign**. For two campaigns on the same range give them names with `-c`. A name is made of letters, digits, `-`, `_`
+  and `.` (not at its start or its end), at most 80 characters, and is not a Windows device name (`con`, `prn`, `aux`, `nul`,
+  `com0`-`com9`, `lpt0`-`lpt9`, also with an extension): a campaign folder may be copied to any system.
+* **A campaign that has found its key** does not start again: `hunt` shows `FOUND.txt`. One that has searched its whole range says
+  so.
+* **The exit status of `hunt`**: 0 = the key was found (now, or by an earlier run: it is in `FOUND.txt`); 1 = the whole range, or
+  the whole `--part`, was searched without the key; 130 = interrupted by Ctrl-C, `kill` or the closing of the terminal (the state is
+  saved); 2 = an error: options that cannot be used, a campaign in use, a file that cannot be read, a last save of the state that
+  failed, or a stop that nothing asked for (every GPU failed and the CPU is off).
+  The other commands exit with 0 when they succeed and 2 on an error. `merge` exits with 0 when it found the key and when there is
+  no collision yet, with 2 when a file could not be merged; `selftest` and `doctor` exit with 1 when a check failed, `decrypt-key`
+  with 1 when the secret does not open the line or the key is not the key of the address.
 
 ## 6. The progress panel
 
-On a terminal the program draws a panel of about ten lines **in place**, updated once per second
-(log lines scroll above it, the panel stays at the bottom). An example (a linear search on a 4-core test machine, half a minute
-after the start; `pzsolve X.Y.Z` is the version):
+On a terminal the program draws a panel of about ten lines **in place**, once per second; the lines of the log scroll above it.
+A linear search on two threads, half a minute after its start (`X.Y.Z` is the version):
 
 ```
-pzsolve X.Y.Z | campaign p71 | puzzle #71 | linear | seed id 330eae54f8407a09 | RUNNING
+pzsolve X.Y.Z | campaign p71 | puzzle #71 | linear | RUNNING
 Target        1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU   range of 2^70 keys
-Progress      [..............................] 5.435e-11%   (641.71 M / 1.181e+21 keys)
-Speed         23.64 M keys/s   (peak 24.13 M, session average 20.34 M)
-              CPU x2: 22.69 M  |  GPU[0]: 943.39 k
-Time          this session 31.5s | total 31.5s | session no. 1
-Time left     50%: 788,333 years | 90%: 1.4 million years | 100%: 1.6 million years
-Chance        1h: 7.2e-09% | 24h: 1.7e-07% | 7d: 1.2e-06% | 30d: 5.2e-06% | 365d: 6.3e-05%
+Progress      [....................] 8.833e-11%  (1.04 G / 1.181e+21 keys)
+Speed         32.36 M keys/s   (peak 35.82 M, session average 32.11 M)
+              CPU x2: 31.41 M  |  GPU[0]: 943.39 k
+Time          this session 32.5s | total 32.5s | session no. 1
+Time left     50%: 579,466 years | 90%: 1.0 million years
+Chance        1h: 9.8e-09% | 24h: 2.4e-07% | 7d: 1.7e-06% | 30d: 7.1e-06%
               provisional (settles in ~34 s)
               random order: blocks of 2^36 keys
 Ctrl-C: stop and save progress; run the same command again to resume.
 ```
 
-The second line of `Speed` names every GPU with its rate while they are at most four and fit the terminal; with more cards it gives
-their sum, the least and the greatest (`GPU x8: 7.21 G (870.12 M to 912.33 M each)`); `report.txt` and `status.json` in the campaign
-folder list every worker one by one at all times.
+A line that does not fit the terminal loses its last fields, never part of one. The second line of `Speed` names every GPU with its
+rate while they are at most four and fit; with more cards it gives their sum, the least and the greatest (`GPU x8: 7.21 G (870.12 M
+to 912.33 M each)`); `report.txt` and `status.json` list every worker.
 
-* **Progress**: fraction covered (linear, BSGS). In the kangaroo the line is `Success prob.`: the **estimated probability of having already
-  found the key**, with the steps done and the steps expected on average.
-* **Time left**: time still needed, at constant speed, to reach the probability 50 % / 90 % / 100 % (in the kangaroo 99 %
-  instead of 100 %, which does not exist). If less than a year is left, the expected date and time are shown too. The speed used is
-  meant to be realistic from the very beginning (see below); in BSGS it remains a moving average of ≈ 30 s. Past 5 times the expected effort
-  without a collision the kangaroo warns once (`kangaroo: 5x the expected effort without a collision: check the public key (-k) and the range`)
-  and the line says `Time left     unknown (beyond the model)`.
-* **Provisional estimate**. In the first seconds the displayed speed is misleading: a GPU is counted only when its first launch ends, the
-  clocks rise, and a laptop slows down after a few minutes under load. For this reason the time left does not appear until every engine has
-  produced something (the line says `Time left     measuring...` and the speed carries the remark `[starting: not all engines are counted yet]`),
-  and for its first minute after that a line says it is still settling: `provisional (settles in ~34 s)` (ALGORITHMS.md section 11).
-* **Chance**: probability of success within the next hour, day, week, month and year at this rate, *assuming that the key is in
-  the range* (formulas in [`ALGORITHMS.md`](ALGORITHMS.md) section 11).
-* In BSGS, while the table is being built, the panel shows phase 1 of 2 and how many giant steps will follow.
-* When the key is found the panel ends with `KEY FOUND`, and a box below it gives the key (`key (hex): 0x…`) and the path of `FOUND.txt`.
-  Under the box, a few lines congratulate the finder and give the donation addresses of the [README](../README.md#support-the-project).
+* **Progress**: the fraction searched (linear, BSGS). In the kangaroo the line is `Success prob.`: the **estimated probability of
+  having already found the key**, with the steps done and the steps expected on average (`1.40 G of ~1.564e+20 steps`).
+* **Time left**: the time still needed, at constant speed, to reach a probability of 50 %, 90 % and 100 % (in the kangaroo 99 %:
+  100 % does not exist). When less than a year is left, the date and the time are shown too. Past 5 times the expected effort
+  without a collision the kangaroo warns once (`kangaroo: 5 times the expected effort without a collision: check the public key (-k)
+  and the range`) and the line says `Time left     unknown (beyond the model)`.
+* **Provisional**. In the first seconds the speed misleads: a GPU is counted only when its first launch ends, the clocks rise, and
+  a laptop slows down after a few minutes under load. So the time left appears only once every engine has produced something
+  (until then `Time left     measuring...`, and the speed carries `[starting: not all engines are counted yet]`), and for its first
+  minute a line says that it is still settling: `provisional (settles in ~34 s)`.
+* **Chance**: the probability of success within the next hour, day, week, month and year at this speed, *if the key is in the
+  range* (the formulas: [`ALGORITHMS.md`](ALGORITHMS.md) section 11).
+* In BSGS, while the table is built, the panel shows phase 1 of 2 and how many giant steps follow.
+* When the key is found the panel ends with `KEY FOUND`, and a box below it gives the key (`key (hex): 0x…`) and the path of
+  `FOUND.txt`. Under the box, a few lines give the donation addresses of the [README](../README.md#support-the-project).
 * **Before you spend a key found by a linear search** (a puzzle whose public key was not known): do not use a wallet. A transaction
-  that waits in the public mempool shows the public key, and programs watch for it: from the public key a key this short is found in
-  seconds, and your transaction is replaced with theirs. The box says so when it applies. Give the transaction straight to a mining pool
-  that takes private transactions; `pzpeer sweep --to ADDRESS`, with the key on its standard input, makes and signs that transaction and
-  sends nothing. With a known public key (the kangaroo and BSGS) there is nothing to hide, and any wallet will do.
+  that waits in the public mempool shows the public key, and programs watch for it: from the public key a key this short is found
+  in seconds, and your transaction is replaced with theirs. The box says so when it applies. Give the transaction straight to a
+  mining pool that takes private transactions; `pzpeer sweep --to ADDRESS`, with the key on its standard input, makes and signs
+  that transaction and sends nothing. With a known public key (the kangaroo and BSGS) there is nothing to hide: any wallet will do.
 
-Modes: `--ui full` (panel), `--ui line` (a single dynamic line), `--ui log` (one summary line per minute in the log,
-suited to files and `nohup`), `--ui auto` (default: panel on a terminal, log otherwise). The single line looks like this (the campaign name
-takes the place of `#135` for a custom target; `(provisional)` is the remark above):
+`--ui full` is the panel, `--ui line` a single line updated in place, `--ui log` one line per minute in the log (for files and
+`nohup`), `--ui auto` (the default) the panel on a terminal and the log elsewhere; `-q` shows only warnings, errors and the result,
+`-v` more messages and counters. The single line (the name of the campaign takes the place of `#135` for a target of your own):
 
 ```
-#135 [....................] 0.0000% 25.55 M steps/s | 50%: 178,231 years 90%: 324,846 years 99%: 459,402 years | P(24h)=1.6e-14% (provisional)
+#135 0.0000% 98.72 M steps/s | 50%: 51,772 years 90%: 94,361 years
 ```
 
-and the last line in the log of a finished session says how it ended, for example `final state: #26 FOUND, 18.3350% covered`.
-Outside a terminal no control codes are ever emitted. `NO_COLOR=1` removes the bold type. The `status.json` file contains the same numbers for
-other programs.
+The last line in the log of a session says how it ended, for example `final state: #26 FOUND, 18.3350% covered`. Outside a
+terminal no control codes are written. `NO_COLOR=1` removes the bold type.
 
 ## 7. GPU: CUDA and OpenCL
 
@@ -255,7 +273,7 @@ The program uses two runtimes, each loaded at startup only if present (with neit
 **integrated GPU** (Intel UHD/Iris, AMD APUs) the OpenCL driver declares the share of system RAM that the card can address, usually more than half of the RAM
 (`59.58 GiB, shared system RAM`): it is neither reserved nor allocated memory. The program uses only as much as its buffers need, and at every
 start of the kangaroo it says so (`GPU[0]: 131072 kangaroos (1024 work-items x 128), memory used 72.08 MiB of 1.00 GiB`; on an integrated GPU,
-`… MiB of system RAM`). The kangaroo uses ≈ 40 MiB for the buffer of distinguished points plus 256 bytes per kangaroo (state and jump history);
+`… MiB of system RAM`). The kangaroo uses ≈ 40 MiB for the buffer of distinguished points plus 256 bytes per walker (state and jump history);
 the herd is limited to one sixth of the declared memory. NVIDIA cards have less declared memory but more speed: bandwidth, not capacity, is the limit.
 
 ### 7.3 Device selection and self-test
@@ -275,83 +293,60 @@ three attempts with a short pause, as a transient error such as a display reset 
 
 ### 7.4 First run and kernel tuning
 
-The driver compiles the kernels for your card (with CUDA about 10 s per module; with the tuning of the variants
-of the linear kernel about one minute, then the kangaroo variants the first time you use it) and keeps the result in its cache:
-from the next runs on, the startup is immediate. With several cards the tuning of the devices runs at the same time, and cards of one type are
-measured once (the others read the result: `from earlier tuning`). The tuning is stored in `%LOCALAPPDATA%\pzsolve\gpu_tune.txt` on Windows,
-`~/.cache/pzsolve/gpu_tune.txt` on Linux, and is repeated when the program version changes. A test build (version `X.Y.Z-test.COMMIT`,
-built from a commit that is not a release) counts as a version of its own: it tunes the GPU and measures the machine profile (below) for
-itself. The device is warmed up for 3 s first, the
-variants are measured in three turns (in order, in the reverse order, in order again, so that a clock that drifts weighs the same on all of
-them), each gets the median of its rates, and the default variant stays unless another one is more than 1 % faster (one short measurement is
-off by 2 to 3 % on a laptop GPU, and so is the fastest of eight; the median of three is off by about 1 %). The log says what was chosen, with
-the code that `PZ_GPU_HALF` or `PZ_GPU_NK` takes to force it, for example `linear kernel tuning: window 512, register cap, code 262656
-(850.00 M keys/s, +2.8% over window 256; margin 1%)`.
+The first time a version uses a GPU, the driver compiles the kernels for the card (with CUDA about 10 s per module) and the
+program tunes them: it measures the variants of the linear kernel, about a minute (`GPU[0]: tuning the linear kernel, once: 6 variants
+(about a minute)...`), and those of the kangaroo kernel the first time a kangaroo runs. The driver keeps what it compiled and the
+program what it chose, in `gpu_tune.txt` of the cache folder (`~/.cache/pzsolve` on Linux and macOS, `%LOCALAPPDATA%\pzsolve` on
+Windows): the next starts are immediate. With several cards the devices are tuned at the same time, and cards of one type once
+(the others say `from earlier tuning`). A new version of the program tunes again; so does a test build (version
+`X.Y.Z-test.COMMIT`), which counts as a version of its own.
 
-The tuning also measures how long a launch of the chosen kernel should be. A launch cannot be interrupted: a short one pays its fixed costs
-(the transfers, the wait, the first products) more often, a long one delays the stop, the check of a hit and the dashboard (RESEARCH.md
-section 5 and the changelog of 1.19.1 for the fifth of the speed that 20 ms launches cost on the A2000). The chosen variant is measured with launches
-of 0.15, 0.35, 0.7 and 1.4 s, sized as the controller of a campaign would size them (groups per work-item for the linear search, rounds for
-the kangaroo, within what the history of the jumps allows), and the shortest length within 1 % of the best is kept, saved in `gpu_tune.txt`
-next to the variant (`...=262656 0.35`; a file of 1.19.x without the length means 0.35 s, the fixed value of those versions) and shown by
-`bench`. With launches of 1.4 s the dashboard still updates every second: the speed of a GPU is taken between the ends of its launches.
+How a variant is chosen: the device is warmed up for 3 s, the variants are measured in three turns (in order, in the reverse order,
+in order again, so that a clock that drifts weighs the same on all of them), each gets the median of its rates, and the default
+variant stays unless another one is more than 1 % faster. The log says what was chosen, with the code that `PZ_GPU_HALF` or
+`PZ_GPU_NK` takes to force it, for example `GPU[0]: linear kernel: window 512, register cap, code 262656: 850.00 M keys/s, +2.8%
+over window 256`.
 
-The variants (window, walkers per thread, L2-sized herds) are listed in [`ALGORITHMS.md`](ALGORITHMS.md) section 5. `bench` shows,
-for every GPU, the variant chosen and its speed. On a **laptop** CPU and GPU share power and cooling: `bench --together` (section 7.9)
-finds how many CPU threads and which GPUs pay off.
+The tuning also measures how long a launch of the chosen kernel should be. A launch cannot be interrupted: a short one pays its
+fixed costs more often, a long one delays the stop, the check of a hit and the panel. The chosen variant is measured with launches
+of 0.15, 0.35, 0.7 and 1.4 s, and the shortest length within 1 % of the best is kept and saved next to the variant. With launches of
+1.4 s the panel still updates every second: the speed of a GPU is taken between the ends of its launches.
+
+The variants (window, walkers per thread, L2-sized herds) are listed in [`ALGORITHMS.md`](ALGORITHMS.md) section 5. On a **laptop**
+CPU and GPU share power and cooling: `bench --together` (section 7.9) finds how many CPU threads and which GPUs pay off.
 
 ### 7.5 `bench` and the GPUs
 
-For every GPU `bench` prints, besides the linear search and the kangaroo (with the memory used), the copy bandwidth, the throughput of 32-bit
-integer instructions and the L2 cache, and for NVIDIA the two ceilings of the kangaroo they give: how to read them is in [`RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RESEARCH.md) section 8.4.
+For every GPU `bench` prints the variant in use and its speed in the linear search and in the kangaroo (with the memory used), the
+copy bandwidth, the throughput of 32-bit integer instructions and the L2 cache, and for NVIDIA the two ceilings of the kangaroo they
+give: how to read them is in [`RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RESEARCH.md) section 8.4.
 
-`bench --gpu-only` skips the CPU tests. `bench --retune` ignores the saved choice of the kernel variants
-(`gpu_tune.txt`) and measures it again: useful after a driver update.
+`bench --gpu-only` skips the CPU. `bench --retune` chooses the variants again and replaces the saved tuning: useful after a driver
+update.
 
-`bench --variants` measures every variant of both kernels of each GPU, fairly, and prints one table per kernel. Every variant is measured as
-the tuning does (section 7.4: 3 s of warm-up with the default variant, not counted, then three turns; `--turns N` for another number, 1 to 9;
-a second or two each). The table gives, per variant,
-the code that `PZ_GPU_HALF` or `PZ_GPU_NK` takes to force it (`-` for the wide kangaroo herds, which no variable forces), its name, the rate
-of each turn (beyond 3 turns the least and the greatest), the median, the spread (the greatest over the least, in %) and the median against
-the default's; the default, the choice saved by the tuning, the fastest and the variants that cannot run on the device are marked. Under each table the rule of the tuning says what it would pick from these
-medians, and a second small table gives the rate of the variant in use with launches of 0.15, 0.35, 0.7 and 1.4 s and the length the rule
-picks. Nothing is saved unless `--retune` is given too: then the picks of the tables, once the variant has passed the bit-exact check,
-replace the saved tuning. About two to three minutes per GPU. On the machines of this project it has only run on simulated devices (the
-CUDA driver simulated on the CPU, and pocl); their rates say nothing about a card.
-
-```
-GPU[0] NVIDIA RTX A2000 Laptop GPU via CUDA
-  linear kernel, keys/s: 6 variants in 3 turns (in order, reversed, in order, ...), after 3 s of the default variant not counted
-  code   variant                       turn 1     turn 2     turn 3     median  spread  vs default
-  128    128                         ...
-  256    256                         ...                                                 +0.0%  default, saved
-  512    512                         ...
-  262272 128, register cap           ...
-  262400 256, register cap           ...
-  262656 512, register cap           ...                                                 +2.8%  fastest
-  -> the rule (the median of the turns, the default unless another is >1% faster, the largest of those within 1% of the
-     fastest) picks window 512, register cap, code 262656 (...)
-  launch length, window 256: the rate with launches of each length, sized as the controller would (groups per work-item)
-  target      measured     size     keys/s     vs best
-  0.15 s      ...
-  0.35 s      ...                                        saved, chosen: the shortest within 1% of the fastest
-  ...
-```
+`bench --variants` measures every variant of both kernels of each GPU as the tuning does (`--turns N` for another number of turns, 1
+to 9) and prints one table per kernel: for each variant the code that `PZ_GPU_HALF` or `PZ_GPU_NK` takes (`-` for the wide kangaroo
+herds, which no variable forces), its name, the rate of each turn (beyond 3 turns the least and the greatest), the median, the spread
+and the median against the default's. Under the table a line names the default variant, the saved one and the fastest, and another
+says what the rule of the tuning picks from these medians. A second table gives the rate of the variant in use with launches of each
+length, and marks the saved length and the chosen one. Nothing is saved unless `--retune` is given too. About two to three minutes
+per GPU.
 
 ### 7.6 Automatic machine profile
 
-The first time you run `hunt` with a new version, on a machine with a usable GPU, the program measures by itself which CPU thread count and
-which GPUs work best (the comparison of `bench --together`, section 7.9, about 2 minutes, for the kangaroo or for the linear search according to
-the campaign), saves the result and from then on uses it as the default. It does not measure in BSGS, nor with `-t`, `--gpu`, `--no-cpu`,
-`--no-gpu` or `--limit`. The profile is in the cache folder, next to the kernel tuning (`%LOCALAPPDATA%\pzsolve\machine_profile.txt`
-on Windows, `~/.cache/pzsolve/machine_profile.txt` on Linux) and is tied to the program version, the processor, the number of
-cores, the step/engine used and the GPUs with their driver: if one of these changes it is measured again. The log always says what was
-applied (`profile of this machine from 2026-10-22: 11 CPU threads, --gpu 0 (-t and --gpu override them; --retune measures again)`).
-You change your mind like this: `-t`/`--gpu`/`--no-cpu`/`--no-gpu` replace the profile for that run; `--retune` measures it again; the environment
-variable `PZ_NO_PROFILE=1` neither measures nor uses it. If no configuration beats the default one by more than the noise of the measurement, the
-saved profile says `the default values (all threads, all GPUs) are already the best` and it is not measured again at every start. Ctrl-C during the measurement ends the program
-at once (the search is not started, nothing is saved, and the folder of the measurement is removed). Without a cache folder that can be written
-to (no `HOME` or `XDG_CACHE_HOME`, as for a service) the measurement is skipped with one notice, since it could not be kept.
+The first time a version runs `hunt` on a machine with a usable GPU, it measures which number of CPU threads and which GPUs work
+best together (the comparison of `bench --together`, section 7.9, about 2 minutes, for the kangaroo or for the linear search as the
+campaign needs), saves the result in `machine_profile.txt` of the cache folder and uses it from then on. The profile belongs to
+the version of the program, the processor, the number of cores, the engine and the GPUs with their driver: when one of these changes
+it is measured again. The log says what was applied (`profile of this machine from 2026-10-22: 11 CPU threads, --gpu 0 (-t and --gpu
+override it; --retune measures again)`), or `all threads and all GPUs are the best` when no mix beat them by more than the noise of
+the measurement.
+
+* `-t`, `--gpu`, `--no-cpu` and `--no-gpu` replace the profile for that run; `--retune` measures it again; `PZ_NO_PROFILE=1`
+  neither measures nor uses it.
+* Nothing is measured in BSGS, with `--limit`, or without a cache folder that can be written to (no `HOME` or `XDG_CACHE_HOME`, as
+  for a service: one notice says so).
+* Ctrl-C during the measurement ends the program at once: the search is not started and nothing is saved.
 
 ### 7.7 Priority of the threads that serve the cards
 
@@ -374,9 +369,9 @@ does not start and stop in waves. It is achieved with fewer compute units, all a
   go first on different physical cores: for example on 8 cores and 16 threads, `--limit 50` is 8 threads on 8 cores, `--limit 25` is 4 threads
   on 4 cores, `--limit 75` is 12 threads.
 * **GPU**: X % of the work-items of every launch (rounded to blocks of 128, at least one) in both the linear search and the kangaroo: the card works
-  all the time, but with fewer blocks in flight. The kangaroo consequently has fewer kangaroos. The log writes it
+  all the time, but with fewer blocks in flight. The kangaroo consequently has fewer walkers. The log writes it
   (`limit 40%: CPU 6 of 16 threads, GPUs at 40% of the work-items`, then `GPU[0]: limit 40%: 3328 work-items per launch`).
-* **BSGS**: only the CPU threads (the table construction also uses fewer threads and takes longer). The GPUs do not take part anyway.
+* **BSGS**: only the CPU threads (the table construction also uses fewer threads and takes longer). The GPUs take no part in BSGS.
 * The machine tuning (about 2 minutes at full load) and the profile are neither used nor updated. `--retune` with `--limit` is rejected.
 * The limit is not saved in the campaign: every run chooses its own, and resuming without `--limit` goes back to the whole machine. The panel
   writes "limit X%" before the speeds, and `report.txt` and `status.json` (`limit_percent`) report it.
@@ -388,14 +383,13 @@ GPU tests in this project are done with a simulated driver: the effect on the wa
 
 ### 7.9 `bench --together`
 
-It starts, as in a campaign (puzzle 140), the CPU threads and all the GPUs and measures the total speed with
-several numbers of CPU threads (all, all but one per CUDA GPU, three quarters, one per physical core, half of those, none), then switches
-off in turn each slower GPU (giving back to the CPU the core that serves it). Every configuration lasts 10 s (2 of settling and 8 of measurement) plus a final repetition
-of the first one that estimates the noise. At the end it indicates the best configuration, for example `-t 11 --gpu 0`, if it beats
-the default one by more than the noise; a GPU whose loss is not measurable (within 1 %, confirmed in alternating pairs) is left out, since it
-costs a core and, on a laptop, power that the CPU cores and the other GPU would use. `-t N` tries only N CPU
-threads, `--gpu LIST` restricts the GPUs, `--linear` measures the linear search instead of the kangaroo. The first `hunt` of a version runs the
-same comparison by itself (section 7.6).
+It starts the CPU threads and all the GPUs as a campaign on puzzle 140 does and measures the total speed with several numbers of
+CPU threads (all, all but one per CUDA GPU, three quarters, one per physical core, half of those, none), then with each slower GPU
+switched off in turn, which gives back to the CPU the core that serves it. Every configuration takes 10 s (2 of settling and 8 of
+measurement), and the first one is measured again at the end to estimate the noise. The result is the best configuration, for
+example `-t 11 --gpu 0`, if it beats the default one by more than the noise; a GPU whose loss cannot be measured (within 1 %,
+confirmed in alternating pairs) is left out, since it costs a core and, on a laptop, power that the others would use. `-t N` tries
+only N CPU threads, `--gpu LIST` restricts the GPUs, `--linear` measures the linear search instead of the kangaroo.
 
 ### 7.10 Environment variables
 
@@ -424,7 +418,7 @@ not one of those allowed) is reported once, as `NAME=TEXT ignored (...)`, and th
 | `TERM=dumb` | the terminal cannot move the cursor: no panel (`--ui log`) |
 
 The variables for tests and diagnostics (`PZ_KANG_ROUND`, `PZ_BSGS_SCALAR`, `PZ_TEST_*`, `PZ_ASSUME_IFMA`, `PZ_EXPECT_SHANI`
-and those of the simulated CUDA driver) are described in [`ARCHITECTURE.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/ARCHITECTURE.md) section 5b.
+and those of the simulated CUDA driver) are not for campaigns: they are described in [`ARCHITECTURE.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/ARCHITECTURE.md) section 5b.
 
 ## 8. Performance tips
 
@@ -449,10 +443,10 @@ and those of the simulated CUDA driver) are described in [`ARCHITECTURE.md`](htt
   sibling) is chosen by itself when it measures faster; `PZ_KANG_MIX=0` or `=1` turns it off or on.
 * The kangaroo wastes less with more RAM (a large `--mem` allows lower `dp-bits`); BSGS is limited only by RAM.
 * **Large pages**: for BSGS `echo madvise | sudo tee /sys/kernel/mm/transparent_hugepage/enabled` is worth it (often already so).
-* **Laptop: the steady-state speed is lower than the peak.** In the first seconds CPU and GPU run at maximum power, then the cooling and the shared
-  power limit slow them down (on one laptop the GPU went from ~790 M to ~606 M steps/s in 3 minutes); often the integrated GPU gives less
-  than it takes away. The automatic tuning lasts a few seconds per configuration and mostly sees the peak: to choose `-t`, judge the
-  "Speed" line after 5-10 minutes of campaign, comparing for example `hunt -p 140` and `hunt -p 140 -t 8`.
+* **Laptop: the steady speed is lower than the peak.** In the first seconds CPU and GPU run at full power, then the cooling and the
+  shared power limit slow them down (on one laptop the GPU went from ~790 M to ~606 M steps/s in 3 minutes); often the integrated GPU
+  gives less than it takes away. The measurements last a few seconds per configuration and mostly see the peak: to choose `-t`, judge
+  the `Speed` line after 5-10 minutes of campaign, comparing for example `hunt -p 140` and `hunt -p 140 -t 8`.
 * Do not use several processes on the same campaign (the lock prevents it: the second one stops with an error).
 * For long sessions: `nohup pzsolve hunt -p N --ui log > /dev/null &` and check `pzsolve list` or `report.txt`.
 * **Realism**: `pzsolve puzzle N` estimates the time on the CPU of this machine; the GPUs add up. The puzzles 71+ without a public key
@@ -460,26 +454,25 @@ and those of the simulated CUDA driver) are described in [`ARCHITECTURE.md`](htt
 
 ### 8.1 Several computers on one kangaroo campaign
 
-The kangaroo splits among computers better than any other algorithm: the distinguished points of different machines meet like those of the
-threads of a single machine, and the speeds add up. Three things must be the same on all the computers and one different:
-* **the same**: the puzzle (range and public key), the **seed** (`-s`, 64 hexadecimal digits: it determines the jump table, and two
-  walks with different tables never meet) and, for efficiency, `--dp-bits`;
-* **different**: `--node N` (0 on the first, 1 on the second, …): it makes the kangaroos start from different points. Without it, two computers with the same seed would redo
-  the same steps.
+The distinguished points of different machines meet like those of the threads of one machine, and the speeds add up. On all the
+computers:
+
+* **the same** puzzle (range and public key), **seed** (`-s`: it makes the jump table, and walks with different tables never meet)
+  and, for efficiency, `--dp-bits`;
+* **a different** `--node N` (0 on the first, 1 on the second, …): it makes the walkers start from different points. Two computers
+  with the same seed and the same node would redo the same steps.
 
 ```
-computer A:  pzsolve hunt -p 140 -s 5f3a…(64 digits) --dp-bits 43 --node 0
-computer B:  pzsolve hunt -p 140 -s 5f3a…(same)      --dp-bits 43 --node 1
+computer A:  pzsolve hunt -p 140 -s "a phrase of your own" --dp-bits 43 --node 0
+computer B:  pzsolve hunt -p 140 -s "a phrase of your own" --dp-bits 43 --node 1
 ```
-The seed of A's campaign is in the "Seed" line of `campaigns/p140/report.txt` (and in `campaign.conf`). With `--node` the start-up shows the
-**jump table id** (`kangaroo: jump table id 402ef43c (computers working on the same campaign must show the same id)`; `log.txt` always has it):
-it must be the same on all the computers. From time to time the `dp.bin` of B is carried to A and, **with A's campaign
-stopped**, merged: `pzsolve merge -p 140 -f /path/to/B/p140` (a `dp.bin` file, or the campaign folder, or several `-f`). The command
-says how many points are new and whether there is a collision between a "tame" and a "wild" point: in that case it finds the key, writes it to
-`FOUND.txt` and shows it. You can also merge the other way round (A into B) or both ways: points already known are recognized. After the merge `hunt`
-resumes where it was, with the enriched table.
 
-A file `merge` refuses is named with the reason (section 9.3). For the linear search see section 8.2.
+With `--node` the start shows the **jump table id** (`kangaroo: jump table id 402ef43c (computers working on the same campaign must
+show the same id)`; `log.txt` always has it): it must be the same on all the computers. From time to time carry the `dp.bin` of B to
+A and, **with A's campaign stopped**, merge it: `pzsolve merge -p 140 -f /path/to/B/p140` (a `dp.bin` file, or the campaign folder;
+several `-f`). The command says how many points are new, and when two of them meet it finds the key, writes it to `FOUND.txt` and
+shows it. You can merge the other way round too, or both ways: points already known are recognized. After the merge `hunt` resumes
+with the larger table. A file that `merge` refuses is named with the reason (section 9.3).
 
 ### 8.2 Several computers on a linear search
 
@@ -494,9 +487,10 @@ computer B:  pzsolve hunt -p 71 -s 5f3a…(same)      --part 1/2
 ```
 * **The same on all**: puzzle or range, seed (`-s` or `--seed-file`: 64 hexadecimal digits or any text you choose; a new campaign with
   `--part` is refused without it, since each computer would draw a seed of its own and their shares would overlap and leave blocks that nobody
-  scans) and `--chunk-bits` (if you do not give it, it depends only on the range and on the number of shares, so it is already the same, but
-  not between versions before and after 1.19.1: then give it). **Different**: the shares.
-* **The split id**: at every start the log says `part Q/T, split id XXXXXXXX`, and `report.txt` and `where` say it too. It is a hash of what
+  scans) and `--chunk-bits` (without it the block size depends only on the range and on the number of shares, so it is the same on
+  computers that run the same version). **Different**: the shares.
+* **The split id**: at every start the log says `part Q/T, split id XXXXXXXX (every computer of the split must show this id)`, and
+  `report.txt` and `where` say it too. It is a hash of what
   the computers must share: the seed, the target, the range, `--step`, `--chunk-bits` and the number of shares (not the shares, nor the seed
   itself). Every computer of the split must show the same id: one that shows another has another seed or another block size, and its shares do
   not fit with the others; stop it and start its campaign again with the right options and another name (`-c`).
@@ -505,12 +499,12 @@ computer B:  pzsolve hunt -p 71 -s 5f3a…(same)      --part 1/2
 * **The part belongs to the campaign**: it is decided at creation and does not change (a different `--part` on an existing campaign is refused, use `-c` for
   another one) and resuming without `--part` it stays the same. The state file remembers it too, so a state
   of another share cannot be loaded by mistake. To let another computer continue a part, just copy the campaign folder.
-* **What you see**: the progress is that of *your* part (at 100 % you have finished your shares, not the range). The probabilities are
-  computed on the whole range and count only the work of this computer; times beyond its part are "n/a" (alone it does not get there).
+* **What you see**: the progress is that of *your* part (at 100 % you have finished your shares, not the range). The chances are
+  those of the whole range and count only the work of this computer; a time beyond its part is "n/a" (alone it does not get there).
   `where` tells whether a key falls in your part.
 * **If a computer stops**, its shares stay stopped: restart its campaign or copy it elsewhere. **When the part ends** the
   program says so and stops; the key, if it is not there, is in one of the other shares.
-* Linear search only. With a known public key (kangaroo) use `--node` and `merge`; BSGS cannot be split.
+* Linear search only. The kangaroo has `--node` and `merge` (section 8.1); BSGS cannot be split.
 * At least as many blocks as shares are needed (a smaller `--chunk-bits` if the range is short).
 
 ## 9. Troubleshooting
@@ -529,7 +523,7 @@ If the computer goes to sleep or hibernates while a campaign is running:
   or in the speeds, writes `system suspension detected (about … without computing): not counted in times and speeds; saving the state` in the
   log and saves the state at once;
 * if after waking up the driver has reset the GPU and a launch fails, the GPU is reopened, checked again with the same self-test as at startup
-  and put back to work (`GPU[0]: device resumed (…)`; the kangaroo herd on the GPU restarts from new positions: the path of each of its walkers since
+  and put back to work (`GPU[0]: device resumed (…)`; the walkers of the kangaroo on the GPU start from new positions: the path of each since
   its last distinguished point is lost, the points already found are safe). The launches that follow a failure are a quarter of the size they were (a card shared
   with a game or the desktop can be slowed down so much that a launch runs past the 2 s of the watchdog of the system, and would fail again), and grow back
   by themselves; the log says the new size. The wait before a new attempt (up to 30 s) ends at once on Ctrl-C. The GPU is excluded after more than 3
@@ -556,19 +550,19 @@ their last distinguished points are lost, about `walkers × 2^dp-bits` (ALGORITH
 | `the campaign in … is already running` | another process is using the folder: stop it or use another name (`-c`) |
 | `the existing campaign uses mode …` / `--range does not match the keys of the existing campaign` / `the given seed does not match the one of the existing campaign` | you changed, when resuming, a parameter that defines the campaign: remove it (the campaign resumes as it was) or use another name with `-c` |
 | `final state save FAILED` | disk full or folder not writable: free some space and run again (the previous checkpoint is intact) |
-| `main checkpoint unusable` / `no usable checkpoint` | `state.dat` is corrupt: `.bak` is tried; otherwise remove it (the search starts over) |
+| `main checkpoint unusable` / `no usable checkpoint` | `state.dat` is damaged: `state.dat.bak` is tried; if that is damaged too, remove both (the search starts over) |
 | `the checkpoint belongs to a different split between computers` / `the checkpoint was written by a campaign with another seed` (followed by `the state … is intact but belongs to another campaign, another seed or another part of the range`) | the state is intact but belongs to another `--part`, another seed or another campaign: do not touch it, use the right campaign or another name with `-c` |
-| `file … does not belong to this campaign` | `dp.bin` of another campaign: move it away |
+| `file … does not belong to this campaign` (`hunt`), `not a log of this campaign` (`merge`) | a `dp.bin` of another range or public key: for `hunt`, move it away |
 | `file … was written with another jump table (id …, this campaign: …)` | `dp.bin` of the same range written with another seed (or the setup of another computer): move it away to start the distinguished points again |
 | `file … was written by a newer version of pzsolve` | the `dp.bin` of the campaign comes from a later version: it is left as it is; use that version |
-| `the BSGS table needs … but only … of RAM are available` | little RAM: use `--mem`, a smaller `--bsgs-entries` (at creation) or `--mode kangaroo` |
-| `table … is not usable: …` / `table header corrupted` | truncated `--table` file, one of 1.13.0 or earlier, or one from another program: delete it, it will be rebuilt |
+| `the BSGS table needs … but only … of RAM are available` | too little RAM for the table of the campaign: free some memory, or start another campaign (`-c`) with a smaller `--bsgs-entries` or with `-m kangaroo` |
+| `table … is not usable: …` / `table header corrupted` | a `--table` file that was cut, or is not a table of this version: delete it, it is built again |
 | `self-test failed, device excluded` | faulty driver or wrong kernel compiler: update the driver; for an NVIDIA card the program also tries OpenCL; report the case |
 | `CUDA: the driver is too old for this PTX` | update the NVIDIA driver (525 or later), or set `PZ_GPU_API=opencl` |
 | `CUDA driver not found` (in `devices`) | normal without an NVIDIA card; with an NVIDIA card, reinstall the graphics driver |
 | `PZ_ISA=…: the CPU does not support this instruction set` | remove the variable `PZ_ISA` (the program chooses), or set `PZ_ISA=baseline` |
 | `NAME=TEXT ignored (…)` | an environment variable has a value the program cannot use and is ignored: correct or remove it (section 7.10) |
-| `distinguished-point table full (RAM limit): halving the density of stored points` | expected when memory sets dp-bits: in about one run in five at most with a `--mem` that is a power of two in GiB, more often with other limits, the default among them (ALGORITHMS.md section 4.4); the search goes on with a slightly later collision; a larger `--mem` helps only if the RAM is there |
+| `distinguished-point table full (RAM limit): halving the density of stored points` | not an error: where the memory sets dp-bits it happens in about one run in five with a `--mem` that is a power of two in GiB, more often with other limits (ALGORITHMS.md section 4.4). The search goes on and sees the collision a little later; a larger `--mem` helps only if the RAM is there |
 | very low speed | check `devices` (how many lanes/GPUs are used) and that no other process is running |
 | slow first BSGS run | the freshly allocated RAM is "touched" for the first time (on some virtual machines this costs seconds per GiB) |
 
@@ -649,7 +643,7 @@ someone who controls the machine while it runs.
    the secret alone, so a line copied out of a mail is enough, with no address or puzzle next to it. It opens one line per run: in a text with several, the
    first one (and it says so). The command always prints the key in hexadecimal and as a WIF, and
    the two addresses of that key (P2PKH and P2WPKH). Then, if the text has an `address:` line (`FOUND.txt` does) or you give `--address ADDRESS`, it compares the
-   key with that address and prints `OK` or `MISMATCH` (and exits with 1); with no address it says `address not checked: no address: line in the text and no --address`
+   key with that address and prints `check: OK` or `check: MISMATCH` (and exits with 1); with no address it says `address not checked: no 'address:' line and no --address`
    and exits with 0. Check by eye, or with `--address`, that the address is the one you were hunting: a line can be made by anyone who knows the public key, so only
    the address check proves that the key is the right one. The exit status is 0 when the key was recovered (and matches the address, if there was one); 1 when the secret
    does not open the line or the address does not match; 2 when the input is not usable (no line, a damaged copy). A line cut or mistyped when it was copied is
@@ -719,15 +713,14 @@ accented letters): type it the same way each time, and test the decryption at ho
 
 ### 11.5 Threat model: what this protects and what it does not
 
-**Protected**: anyone who, after your session, reads the files of the campaign, the screen or its scrollback, the log, a backup, a shared or network disk, an image
-of the disk, or a disk that is returned to the owner of the machine or sold. Also the people who read `FOUND.txt` or `log.txt` while the campaign runs.
+**Protected**: anyone who, after your session, reads the files of the campaign, the screen or its scrollback, the log, a backup or a shared or network disk.
+Also the people who read `FOUND.txt` or `log.txt` while the campaign runs.
 On Linux and macOS the program turns core dumps off (`setrlimit`) and, on Linux, makes itself non-dumpable (`PR_SET_DUMPABLE`), so that a crash does not write
 the memory to a file and another process of the same user cannot attach to it.
 
 What says **where** the key is goes at the find. The state of a search (and the points of a kangaroo) say where it stood when it found the key, and the seed
-gives the order of the blocks: together they give the key back in a moment, whatever protects `FOUND.txt` (versions before 1.23.3 left both). The reports,
-the statistics, `session.txt` and the log say how far the search got, which with a copy of the seed is the place of the key too (versions before 1.24.0 left
-`session.txt` and the progress lines of the log). So when an encrypting campaign finds the key, with `hunt` or with `merge`, the program replaces the seed in
+gives the order of the blocks: together they give the key back in a moment, whatever protects `FOUND.txt`. The reports, `session.txt` and the log say how far
+the search got, which with a copy of the seed is the place of the key too. So when an encrypting campaign finds the key, with `hunt` or with `merge`, the program replaces the seed in
 `campaign.conf` with zeros, leaves it out of `FOUND.txt`, and deletes **every other file of the campaign folder**: the state and its copy, the points and the
 walkers of a kangaroo, the near misses, the statistics, `session.txt`, `report.txt`, `status.json`, `log.txt`, and anything else that is there (keep nothing of
 your own in the folder of a campaign: a `--table` file belongs elsewhere). `FOUND.txt` and `campaign.conf` without its seed are all that stays. A file that
@@ -758,6 +751,9 @@ of a campaign are never opened through a link (a folder copied from elsewhere co
 * **Swap**: the memory of the program can be written to a swap file or a hibernation file by the system. The password buffers and the key-derivation memory are locked
   in RAM when the limits of the system allow it (usually not for the 256 MiB of scrypt without privileges); the plain key is too short-lived to be likely to reach
   swap, but nothing here guarantees it. Use encrypted swap, or none.
+* **What a disk keeps of deleted files.** The files are deleted, not overwritten (on an SSD or a file system that copies on write an overwrite
+  proves nothing): until the disk uses their blocks again, whoever reads the disk itself, or an image of it, may still find the seed and the state. Use an
+  encrypted disk on a machine whose disk you give back.
 * **A machine lost at the find.** Between the find and the deletion (seconds) the folder still has what leads to the key (the seed, the state, the points):
   a computer that is taken back, or loses its power, at that moment keeps it until a `hunt` or `merge` of the campaign runs on it.
 * **Another copy of the seed.** A copy of the folder made before the find holds it, so does every other computer of a `--part` split (they all need it), and a
