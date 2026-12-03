@@ -236,7 +236,8 @@ static bool vengine_check(const bs_vengine *ve)
 static pthread_once_t g_vengine_once = PTHREAD_ONCE_INIT;
 static const bs_vengine *g_vengine;
 
-static void vengine_pick(void)
+/* Once: the fastest variant this CPU runs that gives the x words of the scalar windows. */
+static void vengine_choose(void)
 {
 #if defined(__x86_64__) && !defined(PZ_NO_X86_VARIANTS)
     const bs_vengine *cand[] = {&BSV_AVX512I, &BSV_AVX512V, &BSV_AVX2V};    /* fastest first */
@@ -250,15 +251,15 @@ static void vengine_pick(void)
 }
 
 /* The lane-parallel windows in use, NULL for the scalar ones. */
-static const bs_vengine *pick_vengine(void)
+static const bs_vengine *vengine_in_use(void)
 {
-    pthread_once(&g_vengine_once, vengine_pick);
+    pthread_once(&g_vengine_once, vengine_choose);
     return g_vengine;
 }
 
 const char *bsgs_engine_name(void)
 {
-    const bs_vengine *ve = pick_vengine();
+    const bs_vengine *ve = vengine_in_use();
     return ve ? ve->name : "scalar";
 }
 
@@ -363,7 +364,7 @@ static void *build_thread(void *p)
     bsgs_table *t = a->t;
     const u64 nb = t->nslots / 8;                               /* buckets of 64 bytes in both layouts that are built */
     u32 *cells32 = (u32 *)t->slots;
-    const bs_vengine *ve = pick_vengine();
+    const bs_vengine *ve = vengine_in_use();
     void *vt = ve ? ve->prepare(a->st) : NULL;
     const int nl = vt ? ve->lanes : 1;
     pz_fe *dx = pz_xaligned(64, sizeof(pz_fe) * (BS_HALF + 1)), *tmp = pz_xaligned(64, sizeof(pz_fe) * (BS_HALF + 1));
@@ -422,7 +423,7 @@ bool bsgs_table_build(bsgs_table *t, int nthreads, _Atomic u64 **units, _Atomic 
     _Atomic int never = 0;
     build_arg *args = pz_xcalloc((size_t)nthreads, sizeof *args);
     pthread_t *th = pz_xcalloc((size_t)nthreads, sizeof *th);
-    const bs_vengine *ve = pick_vengine();
+    const bs_vengine *ve = vengine_in_use();
     const u64 blk = build_block(t->T, nthreads, ve ? ve->lanes : 1), nblocks = (t->T + blk - 1) / blk;
     for (int i = 0; i < nthreads; i++) {
         args[i] = (build_arg){t, st, &next, nblocks, blk, units ? units[i] : NULL, stop ? stop : &never, 0, false};
@@ -567,7 +568,7 @@ static bool header_check(const bs_header *h, char *err, size_t errlen)
     u8 dg[32];
     if (memcmp(h->magic, BS_MAGIC, 8) != 0) {
         const bool old = memcmp(h->magic, "PZBSGS01", 8) == 0 || memcmp(h->magic, "PZBSGS02", 8) == 0;
-        snprintf(err, errlen, old ? "a table of pzsolve 1.13.0 or earlier, whose layout this version no longer reads: delete it, the next run builds it again"
+        snprintf(err, errlen, old ? "a table of pzsolve 1.13.0 or earlier, which this version does not read: delete it, the next run builds it again"
                               : memcmp(h->magic, "PZBSGS", 6) == 0 ? "table format not supported by this version of pzsolve" : "not a pzsolve BSGS table");
         return false;
     }
@@ -839,7 +840,7 @@ u64 bsgs_scan(const bsgs_job *j, int64_t a0, u64 n, bsgs_found_fn found, void *u
 {
     const bsgs_params *p = j->p;
     if (p->Pp_inf) pz_die("bsgs_scan: the key is the centre of the range (to be handled first)");
-    const bs_vengine *ve = pick_vengine();
+    const bs_vengine *ve = vengine_in_use();
     void *vt = ve ? ve->prepare(&j->giant) : NULL;
     const int nl = vt ? ve->lanes : 1;
     pz_fe *dx = pz_xaligned(64, sizeof(pz_fe) * (BS_HALF + 1)), *tmp = pz_xaligned(64, sizeof(pz_fe) * (BS_HALF + 1));

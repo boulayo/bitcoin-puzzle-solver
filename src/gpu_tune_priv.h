@@ -32,15 +32,15 @@ typedef struct {
 } tune_ops;
 
 /* The choice of a variant. Each one is measured for a second or so, which on a laptop GPU held back by its power limit or its temperature is
- * noisy by 2 to 3 % (the same variant measured twice), and the fastest of eight noisy rates is lucky by about as much: with one measurement
- * each and a margin of 3 % (1.19.0 to 1.19.2) the choice between two variants 2.8 % apart, window 256 and window 512 with the register cap on
- * the RTX A2000 Laptop, depended on the run. So: the device is warmed up first (TUNE_WARM_S of the default variant, not counted: the clocks of
- * a card at rest rise during the first seconds), the variants are measured in TUNE_TURNS turns (all of them in order, again in the reverse
- * order, then in order: a drift of the clock weighs the same on every variant), only those within TUNE_NEAR of the fastest of the first turn
- * (and the default) go through all the turns (a variant 5 % behind does not come back when the noise is 3 %), and each one gets the median of
- * its rates, which one lucky or unlucky turn does not move. The default stays unless another is faster by more than TUNE_MARGIN: the median
- * of three is still off by about 1 %, so a smaller margin would pick by luck, and a larger one misses the 2.8 % above. More turns would narrow
- * the margin by the square root of their number only, for a tuning that already takes about a minute per kernel on a laptop. */
+ * noisy by 2 to 3 % (the same variant measured twice), and the fastest of eight noisy rates is lucky by about as much: one measurement each
+ * cannot tell two variants 2.8 % apart, as window 256 and window 512 with the register cap are on the RTX A2000 Laptop. So: the device is
+ * warmed up first (TUNE_WARM_S of the default variant, not counted: the clocks of a card at rest rise during the first seconds), the
+ * variants are measured in TUNE_TURNS turns (all of them in order, again in the reverse order, then in order: a drift of the clock weighs
+ * the same on every variant), only those within TUNE_NEAR of the fastest of the first turn (and the default) go through all the turns (a
+ * variant 5 % behind does not come back when the noise is 3 %), and each one gets the median of its rates, which one lucky or unlucky turn
+ * does not move. The default stays unless another is faster by more than TUNE_MARGIN: the median of three is still off by about 1 %, so a
+ * smaller margin would pick by luck, and a larger one misses the 2.8 % above. More turns would narrow the margin by the square root of
+ * their number only, for a tuning that already takes about a minute per kernel on a laptop. */
 #define TUNE_TURNS 3
 #define TUNE_TURNS_MAX 9          /* 'bench --variants --turns N' at most */
 #define TUNE_NEAR 0.95
@@ -72,6 +72,6 @@ int gpu_tune_linear_code(const gpu_session *s);
 void gpu_tune_kang_set_variant(gpu_session *s, int v);
 int gpu_tune_kang_code(const gpu_session *s);
 int gpu_tune_default_kvariant(const rt_dev *d);
-size_t gpu_tune_kang_threads_for(const rt_dev *d, int nk, bool l2fit, int wide);
+size_t gpu_tune_kang_items(const rt_dev *d, int nk, bool l2fit, int wide);
 
 #endif

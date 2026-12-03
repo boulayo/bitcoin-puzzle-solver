@@ -8,8 +8,8 @@ the cross-references; the figures are those of the version named in each section
 noted where they are).
 
 **Section numbers.** The sections keep the numbers they had when everything was in one document, because the source, the tools and the other
-documents cite them. Sections 4.5, 4.6, 8.6, 8.7 and 8.9 are only here; the others here give the earlier layouts and figures behind the section of the
-same number in ALGORITHMS.md. A reference without a file name is to a section of the same file. "Schema" is explained in ALGORITHMS.md section 4.
+documents cite them. Sections 4.5, 4.6, 8.6, 8.7, 8.9, 8.11 to 8.14 and the subsections of 10 are only here; the others here give the earlier
+layouts and figures behind the section of the same number in ALGORITHMS.md. A reference without a file name is to a section of the same file. "Schema" is explained in ALGORITHMS.md section 4.
 
 ## Contents
 
@@ -36,6 +36,15 @@ same number in ALGORITHMS.md. A reference without a file name is to a section of
    * 8.13 The last percent: the delay of the distinguished points, and what the layout could still give
    * 8.14 The constant, once more (after 1.19.2)
 10. SIMD lane arithmetic (`avx2v`, `avx512v`, `avx512i`)
+   * 10.0 Lane kangaroo
+   * 10.1 AVX-512 IFMA variant (`avx512i`)
+   * 10.2 Linear search: what was measured in 1.14.0
+   * 10.3 CPU kangaroo and linear search: a second round in 1.14.0
+   * 10.4 Precomputed tables and constants: a third round in 1.14.0
+   * 10.5 The linear search on a laptop with AVX-512, SHA-NI and a small Ampere GPU
+   * 10.6 Cycles per key and per step: where the latency is
+   * 10.7 The hash and the step in one instruction stream, and the ports of the hash
+   * 10.8 The order of the IFMA curve step, and two kinds of dead operations
 
 ## 4. The interval kangaroo (public key known)
 
@@ -591,7 +600,7 @@ scheduling control words that `ptxas` writes into every instruction give the lat
 **After 1.19.2: the bytes of a kangaroo step.** The kernels with the walkers in private arrays (`NK` 16 to 256, plain, pairs and quads) are
 bound by the traffic of those arrays to the device memory (8.4), and the figure the model used for it, ≈ 215 bytes per step, was a count by
 construction from 1.7.0. This is the count from the SASS: `tools/research/kang_bytes.py` rebuilds the executed path of one turn of the loop
-over the walkers (as `kang_block_sched.py` does for the block herd: the branches that skip a block with an atomic, a restart or a distinguished
+over the walkers (as `kang_block_sched.py` did for the block herd: the branches that skip a block with an atomic, a restart or a distinguished
 point, are taken; the rest is the common path) and sums its `LDL` and `STL` by width and by the array they address (from the offsets in the
 stack frame), the `STG.U16` of the history and the `LDG.128` of the jump table. NVRTC 12.0 and `ptxas` for sm_75, sm_86 and sm_89; no GPU was
 at hand, the one measurement below is the 911 M steps/s of 1.19.2 on the A2000. The arrays are local memory, which the hardware interleaves so
@@ -684,7 +693,7 @@ A2000's herd are 160 MiB per round against 2 MiB of L2).
   launch is 168 million steps in every case; the herd size, the depth and the measuring procedure (`gpu_tune_kang_measure`: a random herd, launches
   doubled up to the depth, the best of about 1.5 s) are the same code as in 1.19.2.
 * **The two kernels side by side in the SASS** (`NK` 128 quads, sm_86, `ptxas` 12.9, the executed path of one turn of the loop over the
-  walkers, four steps; `tools/research/kang_bytes.py` and the control words of the instructions as `kang_block_sched.py` reads them). The
+  walkers, four steps; `tools/research/kang_bytes.py` and the control words of the instructions as `kang_block_sched.py` read them). The
   candidates for the cause, each with its number:
 
   | proxy                                                         | 1.19.2 form | tags once |
@@ -1512,6 +1521,12 @@ it further (`kbands.py` with 16, 28 and 38 bands on 1536 points; `kspec_table.py
 4096 per CPU thread is the speed optimum of the batch inversion (8.4). A walker whose distinguished point is already in the table with the same
 kind is restarted; letting it walk on would add nothing (its trail is somebody else's from there), and a start costs one scalar multiplication,
 about 1.6 % of `√W` for a herd of 4096 on 2^36 and nothing at the scale of the puzzles.
+
+**D. Entries of 16 bytes (1.12.0; moved here from ALGORITHMS.md 4.4).** An entry of the table holds the tag and the index of the record in
+`dp.bin`, half the 32 bytes of a whole record: one bit less where memory sets `dp_bits`. In the model of 1.12.0, with 2^22 walkers, puzzle 140
+costs 1.08·√W instead of 1.10 with 32 GB of RAM, 1.10 instead of 1.15 with 16 GB and 1.15 instead of 1.23 with 8 GB; with 2^20 walkers or
+64 GB and more the gain is 1 % or less. Measured on 2^40 keys with 4096 walkers and a `--mem` that sets `dp_bits` (400 keys): 1.27·√W with
+32-byte entries, 1.15 with 16-byte ones; at equal `dp_bits` the walks are identical.
 
 ### 8.14 The constant, once more (after 1.19.2)
 

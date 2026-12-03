@@ -24,7 +24,7 @@ typedef struct {
     int dup_of;                    /* OpenCL entry of a GPU that CUDA also drives: index of the CUDA entry, else -1 */
     /* backend handles */
     void *cl_dev;                  /* OpenCL */
-    int cu_ordinal, cc;            /* CUDA: device ordinal, compute capability (major*10+minor) */
+    int cuda_ordinal, cc;          /* CUDA: device ordinal, compute capability (major*10+minor) */
     int pci_bus, pci_dev;          /* -1 when unknown */
 } rt_dev;
 

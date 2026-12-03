@@ -9,8 +9,8 @@
 #define PZ_CTZ(x) (31 - (int)clz((x) & (0u - (x))))   /* trailing zeros of a non-zero x (OpenCL C 1.2 has clz only) */
 typedef long s64;
 #endif
-/* Every kernel takes the number of work-items as its last argument: CUDA launches whole blocks, so the threads past
- * the end must return at once (with OpenCL the global size is exact and the test never fires). */
+/* Every kernel takes the number of work-items as its last argument: CUDA launches whole blocks and OpenCL a multiple of
+ * 64 (rt_cl.c), so the work-items past the end must return at once. */
 #define PZ_GUARD(gid) if ((gid) >= pz_n) return
 /* an addition the CUDA build puts on the FMA pipe (pz_cuda.h); a plain addition elsewhere */
 #ifndef PZ_ADDF

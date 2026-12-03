@@ -11,7 +11,7 @@
 
 typedef struct { double copy_gbs, lo_gops, hi_gops, add3_gops; } gpu_diag;
 
-/* per step of the CUDA kangaroo kernel (NK 128 quads in the form of 1.19.2, the default; the variant the tuner picked on the card measured):
+/* per step of the CUDA kangaroo kernel (counted for NK 128 quads, the variant the tuner picked on the card measured):
  * device memory traffic counted on the executed path of the SASS for sm_86 with the per-launch share at 128 rounds, and integer instructions,
  * the step and its share of the inversion (docs/RESEARCH.md 5 "After 1.19.2: the bytes of a kangaroo step" and 8.4) */
 #define KANG_MODEL_BYTES 181
@@ -177,7 +177,7 @@ void gpu_bench(void)
 
 /* ---------------- 'bench --variants' ---------------- */
 
-/* A line of text of the benchmark, wrapped at the width of the terminal (PZ_LINE_MAX at most) under its indentation. */
+/* A line of text of the benchmark, wrapped (pz_fputs_wrap) under its indentation. */
 static void bench_say(const char *fmt, ...) __attribute__((format(PZ_PRINTF, 1, 2)));
 static void bench_say(const char *fmt, ...)
 {
@@ -191,7 +191,7 @@ static void bench_say(const char *fmt, ...)
     fflush(stdout);
 }
 
-/* A row of a table of the benchmark: never wrapped (its columns would no longer line up), without blanks at the end. */
+/* A row of a table of the benchmark: never wrapped (its columns would not line up), without blanks at the end. */
 static void bench_row(const char *line)
 {
     char b[400];
@@ -202,75 +202,72 @@ static void bench_row(const char *line)
     fflush(stdout);
 }
 
-static void bench_marks(char *out, size_t n, const char *const *marks, int nm)
+/* The table of one kernel, at most 80 columns: for every variant its code (what PZ_GPU_HALF or PZ_GPU_NK take), its name, the rates of
+ * the turns (up to 3; beyond that the least and the greatest), the median, the spread of the rates (max/min - 1) and the median against
+ * the default's. A line below names the default, the tuner's saved choice and the fastest. */
+static void bench_variants_table(const tune_ops *op, int turns, double smp[][TUNE_TURNS_MAX], const int *nsmp, int saved)
 {
-    size_t o = 0;
-    out[0] = 0;
-    for (int i = 0; i < nm; i++) if (marks[i]) o += (size_t)snprintf(out + o, n - o, "%s%s", o ? ", " : "  ", marks[i]);
-}
-
-/* The table of one kernel: for every variant its code (what PZ_GPU_HALF or PZ_GPU_NK take), its name, the rates of the turns (up to 3; beyond
- * that the least and the greatest), the median, the spread of the rates (max/min - 1) and the median against the default's; the default,
- * the tuner's saved choice, the fastest and the variants that cannot run are marked. Rows stay within PZ_LINE_MAX columns. Returns the index of the fastest, -1 when none could run. */
-static int bench_variants_table(const tune_ops *op, int turns, double smp[][TUNE_TURNS_MAX], const int *nsmp, int saved)
-{
-    char line[400], nb[64], cb[24], r[32], marks[80];
+    char line[400], nb[64], cb[24], r[32];
     double rate[32];
-    int di = -1, fastest = -1;
+    int di = -1, si = -1, fastest = -1;
     for (int i = 0; i < op->nv; i++) {
         rate[i] = gpu_tune_median(smp[i], nsmp[i]);
         if (op->vs[i] == op->def) di = i;
+        if (op->vs[i] == saved) si = i;
         if (rate[i] > 0 && (fastest < 0 || rate[i] > rate[fastest])) fastest = i;
     }
     const bool per_turn = turns <= 3;
-    size_t o = (size_t)snprintf(line, sizeof line, "  %-9s%-25s", "code", "variant");
+    size_t o = (size_t)snprintf(line, sizeof line, "  %-7s%-21s", "code", "variant");
     if (per_turn)
         for (int t = 0; t < turns; t++) {
             char h[24];
             snprintf(h, sizeof h, "turn %d", t + 1);
-            o += (size_t)snprintf(line + o, sizeof line - o, "%11s", h);
+            o += (size_t)snprintf(line + o, sizeof line - o, "%9s", h);
         }
-    else o += (size_t)snprintf(line + o, sizeof line - o, "%11s%11s", "least", "greatest");
-    snprintf(line + o, sizeof line - o, "%11s%8s%12s", "median", "spread", "vs default");
+    else o += (size_t)snprintf(line + o, sizeof line - o, "%9s%9s", "least", "greatest");
+    snprintf(line + o, sizeof line - o, "%9s%7s%7s", "median", "spread", "vs def");
     bench_row(line);
     for (int i = 0; i < op->nv; i++) {
-        o = (size_t)snprintf(line, sizeof line, "  %-9s%-25s", op->code_text(op->vs[i], cb, sizeof cb), op->name(op->vs[i], nb, sizeof nb));
+        o = (size_t)snprintf(line, sizeof line, "  %-7s%-21s", op->code_text(op->vs[i], cb, sizeof cb), op->name(op->vs[i], nb, sizeof nb));
+        if (rate[i] <= 0) {
+            snprintf(line + o, sizeof line - o, "cannot run");
+            bench_row(line);
+            continue;
+        }
         double lo = 0, hi = 0;
         for (int t = 0; t < nsmp[i]; t++) {
-            if (smp[i][t] <= 0) continue;
             if (lo == 0 || smp[i][t] < lo) lo = smp[i][t];
             if (smp[i][t] > hi) hi = smp[i][t];
         }
         if (per_turn)
-            for (int t = 0; t < turns; t++)
-                o += (size_t)snprintf(line + o, sizeof line - o, "%11s", t < nsmp[i] && smp[i][t] > 0 ? pz_fmt_cell(smp[i][t], r, sizeof r) : "");
-        else o += (size_t)snprintf(line + o, sizeof line - o, "%11s%11s", lo > 0 ? pz_fmt_cell(lo, r, sizeof r) : "", hi > 0 ? pz_fmt_cell(hi, r, sizeof r) : "");
-        if (rate[i] > 0) {
-            char sp[16] = "-", vd[16] = "-";
-            if (nsmp[i] >= 2 && lo > 0) snprintf(sp, sizeof sp, "%.1f%%", 100.0 * (hi / lo - 1));
-            if (di >= 0 && rate[di] > 0) snprintf(vd, sizeof vd, "%+.1f%%", 100.0 * (rate[i] / rate[di] - 1));
-            o += (size_t)snprintf(line + o, sizeof line - o, "%11s%8s%12s", pz_fmt_cell(rate[i], r, sizeof r), sp, vd);
-        } else o += (size_t)snprintf(line + o, sizeof line - o, "%11s%8s%12s", "", "", "");
-        const char *const m[] = {rate[i] <= 0 ? "cannot run" : NULL, i == di ? "default" : NULL, op->vs[i] == saved ? "saved" : NULL,
-                                 i == fastest ? "fastest" : NULL};
-        bench_marks(marks, sizeof marks, m, 4);
-        snprintf(line + o, sizeof line - o, "%s", marks);
+            for (int t = 0; t < turns; t++) o += (size_t)snprintf(line + o, sizeof line - o, "%9s", t < nsmp[i] ? pz_fmt_cell(smp[i][t], r, sizeof r) : "");
+        else o += (size_t)snprintf(line + o, sizeof line - o, "%9s", pz_fmt_cell(lo, r, sizeof r)), o += (size_t)snprintf(line + o, sizeof line - o, "%9s", pz_fmt_cell(hi, r, sizeof r));
+        char sp[16] = "-", vd[16] = "-";
+        if (nsmp[i] >= 2) snprintf(sp, sizeof sp, "%.1f%%", 100.0 * (hi / lo - 1));
+        if (di >= 0 && rate[di] > 0) snprintf(vd, sizeof vd, "%+.1f%%", 100.0 * (rate[i] / rate[di] - 1));
+        snprintf(line + o, sizeof line - o, "%9s%7s%7s", pz_fmt_cell(rate[i], r, sizeof r), sp, vd);
         bench_row(line);
     }
-    return fastest;
+    const int mark[3] = {di, si, fastest};
+    static const char *const what[3] = {"default", "saved", "fastest"};
+    o = 0;
+    line[0] = 0;
+    for (int k = 0; k < 3; k++)
+        if (mark[k] >= 0) o += (size_t)snprintf(line + o, sizeof line - o, "%s%s: %s%s", o ? "; " : "  ", what[k], op->entry, op->name(op->vs[mark[k]], nb, sizeof nb));
+    if (line[0]) bench_say("%s", line);
 }
 
 /* The second table: the rate of the variant that is set with launches of each of GPU_LAUNCH_TRY seconds, as the controller would size them;
- * the saved length and the one the rule picks are marked. Returns the length the rule picks (GPU_LAUNCH_S when nothing could be measured). */
+ * the saved length (saved_s; negative: none) and the one the rule picks are marked. Returns the length the rule picks (GPU_LAUNCH_S when nothing could be measured). */
 static double bench_launch_table(gpu_session *s, const tune_ops *op, double saved_s)
 {
     static const double try_s[] = GPU_LAUNCH_TRY;
     const int n = (int)(sizeof try_s / sizeof *try_s);
-    char line[400], r[32], nb[64], marks[80];
+    char line[400], r[32], nb[64];
     double rate[8] = {0}, got[8] = {0};
     uint32_t size[8] = {0}, prev = 0;
-    bench_say("  launch length, %s%s: the rate with launches of each length, sized as the controller would (%s)", op->entry,
-              op->name(op->code(s), nb, sizeof nb), op->size_unit);
+    bench_say("  launch length, %s%s: the rate with launches of each length, sized in %s as in a campaign; the shortest within %.0f%% of the"
+              " fastest is chosen", op->entry, op->name(op->code(s), nb, sizeof nb), op->size_unit, 100.0 * (1 - GPU_LAUNCH_NEAR));
     for (int i = 0; i < n; i++) {
         size[i] = prev;
         got[i] = try_s[i];
@@ -280,20 +277,22 @@ static double bench_launch_table(gpu_session *s, const tune_ops *op, double save
     const int pick = gpu_tune_launch_choose(rate, n);
     int best = pick;
     for (int i = 0; i < n; i++) if (pick >= 0 && rate[i] > rate[best]) best = i;
-    snprintf(line, sizeof line, "  %-9s%11s%9s%11s%12s", "target", "measured", "size", op->unit, "vs best");
+    snprintf(line, sizeof line, "  %-9s%9s%9s%11s%9s", "target", "measured", "size", op->unit, "vs best");
     bench_row(line);
     for (int i = 0; i < n; i++) {
         char tg[16], ms[16], sz[16], vb[16];
         snprintf(tg, sizeof tg, "%.2f s", try_s[i]);
-        if (rate[i] > 0) {
-            snprintf(ms, sizeof ms, "%.2f s", got[i]);
-            snprintf(sz, sizeof sz, "%u", size[i]);
-            snprintf(vb, sizeof vb, "%+.1f%%", 100.0 * (rate[i] / rate[best] - 1));
-        } else { ms[0] = sz[0] = vb[0] = 0; }
-        const char *const m[] = {rate[i] < 0 ? "not tried: the same size as the length before it" : rate[i] == 0 ? "cannot run" : NULL,
-                                 fabs(try_s[i] - saved_s) < 1e-9 ? "saved" : NULL, i == pick ? (pick == best ? "chosen: the fastest" : "chosen: the shortest within 1% of the fastest") : NULL};
-        bench_marks(marks, sizeof marks, m, 3);
-        snprintf(line, sizeof line, "  %-9s%11s%9s%11s%12s%s", tg, ms, sz, rate[i] > 0 ? pz_fmt_cell(rate[i], r, sizeof r) : "", vb, marks);
+        if (rate[i] <= 0) {
+            snprintf(line, sizeof line, "  %-9s%s", tg, rate[i] < 0 ? "not tried: the same size as the length before it" : "cannot run");
+            bench_row(line);
+            continue;
+        }
+        snprintf(ms, sizeof ms, "%.2f s", got[i]);
+        snprintf(sz, sizeof sz, "%u", size[i]);
+        snprintf(vb, sizeof vb, "%+.1f%%", 100.0 * (rate[i] / rate[best] - 1));
+        const bool was_saved = fabs(try_s[i] - saved_s) < 1e-9;
+        snprintf(line, sizeof line, "  %-9s%9s%9s%11s%9s%s%s%s", tg, ms, sz, pz_fmt_cell(rate[i], r, sizeof r), vb, was_saved || i == pick ? "  " : "",
+                 was_saved ? "saved" : "", i == pick ? (was_saved ? ", chosen" : "chosen") : "");
         bench_row(line);
     }
     return pick < 0 ? GPU_LAUNCH_S : try_s[pick];
@@ -309,7 +308,7 @@ static void bench_variants_kernel(gpu_session *s, const tune_ops *base, int turn
     double smp[32][TUNE_TURNS_MAX];
     int nsmp[32], di = 0;
     for (int i = 0; i < op.nv; i++) if (op.vs[i] == op.def) di = i;
-    bench_say("  %s, %s: %d variants in %d turn%s (in order, reversed, in order, ...), after %.0f s of the default variant not counted",
+    bench_say("  %s, %s: %d variants in %d turn%s (in order, reversed, in order, ...), after a warm-up of %.0f s",
               op.kang ? "kangaroo kernel" : "linear kernel", op.unit, op.nv, turns, turns == 1 ? "" : "s", op.warm_s);
     gpu_tune_turns(s, &op, turns, false, di, smp, nsmp);
     double saved_s = GPU_LAUNCH_S;
@@ -325,11 +324,10 @@ static void bench_variants_kernel(gpu_session *s, const tune_ops *base, int turn
         op.set(s, op.def);
         return;
     }
-    bench_say("  -> the rule (the median of the turns, the default unless another is >%.0f%% faster, the largest of those within %.0f%% of the"
-              " fastest) picks %s%s, code %s (%s %s%s%+.1f%%)",
-           100.0 * (TUNE_MARGIN - 1), 100.0 * (TUNE_MARGIN - 1), op.entry, op.name(op.vs[pick], nb, sizeof nb), op.code_text(op.vs[pick], cb, sizeof cb),
-           pz_fmt_si(rate[pick], r, sizeof r), op.unit, rate[di] > 0 ? ", vs the default " : ", the default cannot run ",
-           rate[di] > 0 ? 100.0 * (rate[pick] / rate[di] - 1) : 0.0);
+    char vs[48] = "the default cannot run";
+    if (rate[di] > 0) snprintf(vs, sizeof vs, "%+.1f%% against the default", 100.0 * (rate[pick] / rate[di] - 1));
+    bench_say("  -> the tuner's rule (the default unless another is >%.0f%% faster) picks %s%s, code %s: %s %s, %s", 100.0 * (TUNE_MARGIN - 1),
+              op.entry, op.name(op.vs[pick], nb, sizeof nb), op.code_text(op.vs[pick], cb, sizeof cb), pz_fmt_si(rate[pick], r, sizeof r), op.unit, vs);
     int use = saved ? saved : op.def;
     if (retune) {
         op.set(s, op.vs[pick]);
@@ -344,12 +342,12 @@ static void bench_variants_kernel(gpu_session *s, const tune_ops *base, int turn
         use = op.vs[pick];
     }
     op.set(s, use);
-    const double len = bench_launch_table(s, &op, saved ? saved_s : GPU_LAUNCH_S);
+    const double len = bench_launch_table(s, &op, saved ? saved_s : -1);       /* nothing saved: no length is marked as saved */
     if (retune) {
         s->launch_s = len;
         gpu_tune_cache_put(&s->info, op.kang, op.code(s), len);
         bench_say("  -> saved for this device: %s%s (code %s) with launches of %.2f s", op.entry, op.name(use, nb, sizeof nb), op.code_text(use, cb, sizeof cb), len);
-    } else bench_say("  -> nothing saved (add --retune to save what the tables decide); the tuner's choice stays %s%s with launches of %.2f s", op.entry,
+    } else bench_say("  -> nothing saved (--retune saves what the tables decide): the choice stays %s%s with launches of %.2f s", op.entry,
                      op.name(use, nb, sizeof nb), saved ? saved_s : GPU_LAUNCH_S);
 }
 

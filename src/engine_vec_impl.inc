@@ -171,7 +171,7 @@ static inline PZ_VABI void fev_sub2_bc(pz_fev *r, const pz_fev *a, const pz_fev 
  * makes the result tight, and the separate subtraction with its own carry pass is saved, a stage of the chain of each point
  * (measured: the carry passes between the products were a third of the time of the curve part). K2 - xc and K1 - yc are formed
  * once per round (vcons_set). With 29-bit limbs the lazy result of a product cannot be subtracted from without a carry pass, so
- * the plain forms stay and the "constants" are xc and yc themselves (the code of those engines is as before). Inlined like the
+ * the plain forms stay and the "constants" are xc and yc themselves. Inlined like the
  * products on AVX-512: thin wrappers, and a pointer to the constants of the round then never waits in a spill slot. */
 #ifdef PZ_FEV_IFMA
 static inline PZ_VABI void vcons_set(pz_fev *cx, pz_fev *ny, const pz_fev *xc, const pz_fev *yc)

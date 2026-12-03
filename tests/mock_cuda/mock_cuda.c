@@ -2,19 +2,22 @@
 /* mock_cuda.c - a fake CUDA driver (libcuda.so.1 / nvcuda.dll) for testing the CUDA code path without a GPU.
  *
  * It implements the driver-API entry points pzsolve uses. Modules are recognised by comparing the PTX image with
- * the embedded copies of src/kernels/ptx/*.ptx; launches run the very same kernel sources compiled as C (kern.c), one
+ * the embedded copies of the .ptx files of src/kernels/ptx; launches run the very same kernel sources compiled as C (kern.c), one
  * work-item after the other. Every call is checked: unknown pointers, copies outside an allocation, launch shapes the
- * kernels were not compiled for, wrong argument lists - any misuse by the host code fails the call and is printed.
+ * kernels were not compiled for, wrong argument lists, a buffer smaller than what the kernel reads or writes of it - any
+ * misuse by the host code fails the call and is printed.
  * What it cannot check is the PTX itself (that is the NVIDIA driver's JIT) - the GPU self-test covers it at start-up.
  *
- * Environment, read once in the first cuInit (mock_env): PZ_MOCK_DEVICES=n shows n devices (PZ_MOCK_SAME_NAME=1: all with one name),
- * PZ_MOCK_COUNT=1 reports the modules loaded and the kernels launched at exit, PZ_MOCK_FAIL_FILE=path fails one launch while that file
- * exists, PZ_MOCK_SMS=n and PZ_MOCK_MEM=GiB make the devices report n SMs (default 2) and that much memory (default 1), like a large card. The two-state variables are on with any value except empty and 0, as in pzsolve. This library is not linked with pzsolve, so it
- * has its own small reader. */
+ * Environment, read once in the first cuInit (mock_env): PZ_MOCK_DEVICES=n shows n devices (PZ_MOCK_SAME_NAME=1: all with
+ * one name), PZ_MOCK_COUNT=1 reports the modules loaded and the kernels launched at exit, PZ_MOCK_FAIL_FILE=path fails one
+ * launch while that file exists, PZ_MOCK_SMS=n and PZ_MOCK_MEM=GiB make the devices report n SMs (default 2) and that much
+ * memory (default 1), like a large card. The two-state variables are on with any value except empty and 0, as in pzsolve.
+ * This library is not linked with pzsolve, so it has its own small reader. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../src/kernels/pz_kang.h"   /* the sizes of the buffers of the kangaroo kernel */
 
 #ifdef _WIN32
 #include <windows.h>
@@ -206,7 +209,7 @@ EXPORT CUresult cuModuleLoadDataEx(void **mod, const void *image, unsigned nopt,
     (void)opts; (void)vals;
     COUNT(g_loads);
     if (!CURRENT()) return fail(E_INVALID_CONTEXT, "module load without a context");
-    if (nopt > 8) return fail(E_INVALID_VALUE, "opzioni JIT");
+    if (nopt > 8) return fail(E_INVALID_VALUE, "JIT options");
     for (int k = 0; k < M_COUNT; k++) {
         if (strcmp((const char *)image, (const char *)MODS[k].ptx) != 0) continue;
         CUresult rc = E_OUT_OF_MEMORY;
@@ -311,10 +314,12 @@ EXPORT CUresult cuMemsetD8_v2(CUdeviceptr d, unsigned char v, size_t n)
     return E_OK;
 }
 
-static void *ptr_arg(void **params, int i, int *bad)
+/* Argument i of a launch, a buffer of which the kernel reads or writes `words` 32-bit words: NULL, and *bad set, unless they
+ * lie inside one allocation. */
+static void *buf_arg(void **params, int i, size_t words, int *bad)
 {
     CUdeviceptr d = *(CUdeviceptr *)params[i];
-    if (!find_alloc(d, 1)) { *bad = 1; return NULL; }
+    if (!find_alloc(d, words * 4)) { *bad = 1; return NULL; }
     return (void *)(uintptr_t)d;
 }
 
@@ -338,58 +343,58 @@ static CUresult launch_kernel(void *fv, unsigned gx, unsigned gy, unsigned gz, u
     if (gy != 1 || gz != 1 || by != 1 || bz != 1 || shmem || stream || extra || !params) return fail(E_INVALID_VALUE, "launch shape");
     if (bx == 0 || bx > 128 || gx == 0) return fail(E_INVALID_VALUE, "block above __launch_bounds__(128) or empty grid");
     const unsigned long long total = (unsigned long long)gx * bx;
+    const int kind = MODS[f->kind].kind, nargs = kind == M_LINEAR ? 5 : kind == M_KANG ? 18 : f->which >= 3 ? 4 : 3;
+    const size_t size = (size_t)MODS[f->kind].size;                 /* HALF of a linear kernel, NK of a kangaroo kernel */
+    const uint n = *(uint *)params[nargs - 1];                      /* the work-items: the last argument of every kernel */
+    if (n > total || total - n >= bx) return fail(E_INVALID_VALUE, "grid inconsistent with the number of work-items");
+    /* The buffers are checked against what the kernel reads and writes of them, which is the layout that the host and the kernel
+     * have to agree on (the comments at the top of the pz_*.cl files): a host buffer that is too small fails the launch here. */
     int bad = 0;
-    if (MODS[f->kind].kind == M_LINEAR) {
-        const uint *prm = ptr_arg(params, 0, &bad), *gtab = ptr_arg(params, 1, &bad);
-        uint *hits = ptr_arg(params, 2, &bad);
-        uint maxh = *(uint *)params[3], n = *(uint *)params[4];
-        if (bad) return fail(E_INVALID_VALUE, "invalid pointer argument (pz_search)");
-        if (n > total || total - n >= bx) return fail(E_INVALID_VALUE, "grid inconsistent with the number of work-items");
-        search_fn k = MODS[f->kind].search;
-        for (unsigned long long g = 0; g < total; g++) { pz_mock_gid = (unsigned)g; k(prm, gtab, hits, maxh, n); }
+    if (kind == M_LINEAR) {             /* pz_search(prm, gtab, hits, max_hits, n) */
+        const uint maxh = *(uint *)params[3];
+        const uint *prm = buf_arg(params, 0, 54, &bad), *gtab = buf_arg(params, 1, size * 16, &bad);
+        uint *hits = buf_arg(params, 2, 2 + 2 * (size_t)maxh, &bad);
+        if (bad) return fail(E_INVALID_VALUE, "pz_search: a buffer that is no allocation, or smaller than the kernel uses");
+        for (unsigned long long g = 0; g < total; g++) { pz_mock_gid = (unsigned)g; MODS[f->kind].search(prm, gtab, hits, maxh, n); }
         return E_OK;
     }
-    if (MODS[f->kind].kind == M_KANG) {
-        uint *a[7];
-        for (int i = 0; i < 7; i++) a[i] = ptr_arg(params, i, &bad);
-        uint u[11];
-        for (int i = 0; i < 11; i++) u[i] = *(uint *)params[7 + i];
-        if (bad) return fail(E_INVALID_VALUE, "invalid pointer argument (pz_kang_step)");
-        if (u[10] > total || total - u[10] >= bx) return fail(E_INVALID_VALUE, "grid inconsistent with the number of work-items");
-        /* the history must hold rounds * NK * work-items entries of 16 bits: a launch with more rounds would write past it */
+    if (kind == M_KANG) {               /* pz_kang_step(state, jump, dps, dpcount, rlist, rcount, hist, 10 numbers, n) */
+        uint u[10];
+        for (int i = 0; i < 10; i++) u[i] = *(uint *)params[7 + i];
+        const uint rounds = u[0], dps_cap = u[5], rlist_cap = u[6], R = u[7];
+        const size_t K = size * n;      /* walkers */
+        uint *state = buf_arg(params, 0, K * KANG_STATE_WORDS, &bad), *jump = buf_arg(params, 1, ((size_t)R + KANG_NESC) * KANG_JUMP_WORDS, &bad);
+        uint *dps = buf_arg(params, 2, (size_t)dps_cap * KANG_DP_WORDS, &bad), *dpcount = buf_arg(params, 3, 1, &bad);
+        uint *rlist = buf_arg(params, 4, rlist_cap, &bad), *rcount = buf_arg(params, 5, 1, &bad);
+        unsigned short *hist = buf_arg(params, 6, (K * rounds + 1) / 2, &bad);      /* 16 bits per walker and round */
+        if (bad) return fail(E_INVALID_VALUE, "pz_kang_step: a buffer that is no allocation, or smaller than the kernel uses");
         for (unsigned long long g = 0; g < total; g++) {
             pz_mock_gid = (unsigned)g;
-            MODS[f->kind].kang(a[0], a[1], a[2], a[3], a[4], a[5], (unsigned short *)a[6], u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10]);
+            MODS[f->kind].kang(state, jump, dps, dpcount, rlist, rcount, hist, rounds, u[1], u[2], u[3], u[4], dps_cap, rlist_cap, R, u[8], u[9], n);
         }
         return E_OK;
     }
-    if (f->which == 3) {   /* pz_diag_bw(src, dst, wpi, n): every access must stay inside its allocation */
-        const uint *src = ptr_arg(params, 0, &bad);
-        uint *dst = ptr_arg(params, 1, &bad);
-        uint wpi = *(uint *)params[2], n = *(uint *)params[3];
-        if (bad) return fail(E_INVALID_VALUE, "invalid pointer argument (pz_diag_bw)");
-        if (n > total || total - n >= bx) return fail(E_INVALID_VALUE, "grid inconsistent with the number of work-items");
-        const size_t bytes = (size_t)wpi * n * 4;
-        if (!find_alloc((CUdeviceptr)(uintptr_t)src, bytes) || !find_alloc((CUdeviceptr)(uintptr_t)dst, bytes)) return fail(E_INVALID_VALUE, "pz_diag_bw: access beyond the allocation");
+    if (f->which == 3) {                /* pz_diag_bw(src, dst, wpi, n) */
+        const uint wpi = *(uint *)params[2];
+        const uint *src = buf_arg(params, 0, (size_t)wpi * n, &bad);
+        uint *dst = buf_arg(params, 1, (size_t)wpi * n, &bad);
+        if (bad) return fail(E_INVALID_VALUE, "pz_diag_bw: a buffer that is no allocation, or smaller than the kernel uses");
         for (unsigned long long g = 0; g < total; g++) { pz_mock_gid = (unsigned)g; pz_diag_bw(src, dst, wpi, n); }
         return E_OK;
     }
-    if (f->which == 4) {   /* pz_diag_alu(out, mode, iters, n) */
-        uint *o = ptr_arg(params, 0, &bad);
-        uint mode = *(uint *)params[1], iters = *(uint *)params[2], n = *(uint *)params[3];
-        if (bad) return fail(E_INVALID_VALUE, "invalid pointer argument (pz_diag_alu)");
-        if (n > total || total - n >= bx) return fail(E_INVALID_VALUE, "grid inconsistent with the number of work-items");
-        if (!find_alloc((CUdeviceptr)(uintptr_t)o, (size_t)n * 4)) return fail(E_INVALID_VALUE, "pz_diag_alu: access beyond the allocation");
+    if (f->which == 4) {                /* pz_diag_alu(out, mode, iters, n) */
+        const uint mode = *(uint *)params[1], iters = *(uint *)params[2];
+        uint *o = buf_arg(params, 0, n, &bad);
+        if (bad) return fail(E_INVALID_VALUE, "pz_diag_alu: a buffer that is no allocation, or smaller than the kernel uses");
         for (unsigned long long g = 0; g < total; g++) { pz_mock_gid = (unsigned)g; pz_diag_alu(o, mode, iters, n); }
         return E_OK;
     }
-    const uint *in = ptr_arg(params, 0, &bad);
-    uint *out = ptr_arg(params, 1, &bad);
-    uint n = *(uint *)params[2];
-    if (bad) return fail(E_INVALID_VALUE, "invalid pointer argument (test)");
-    if (n > total || total - n >= bx) return fail(E_INVALID_VALUE, "grid inconsistent with the number of work-items");
-    void (*k)(const uint *, uint *, const uint) = f->which == 0 ? pz_test_fe : f->which == 1 ? pz_test_hash : pz_test_ec;
-    for (unsigned long long g = 0; g < total; g++) { pz_mock_gid = (unsigned)g; k(in, out, n); }
+    /* pz_test_fe, pz_test_hash, pz_test_ec (in, out, n): the words of an item in each buffer */
+    static const struct { void (*k)(const uint *, uint *, const uint); size_t in, out; } TESTS[] = {{pz_test_fe, 16, 64}, {pz_test_hash, 9, 5}, {pz_test_ec, 33, 17}};
+    const uint *in = buf_arg(params, 0, TESTS[f->which].in * n, &bad);
+    uint *out = buf_arg(params, 1, TESTS[f->which].out * n, &bad);
+    if (bad) return fail(E_INVALID_VALUE, "a test kernel: a buffer that is no allocation, or smaller than the kernel uses");
+    for (unsigned long long g = 0; g < total; g++) { pz_mock_gid = (unsigned)g; TESTS[f->which].k(in, out, n); }
     return E_OK;
 }
 

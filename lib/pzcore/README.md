@@ -29,7 +29,7 @@ One header per module in `include/pzcore/`; `pzcore/pzcore.h` includes them all.
 | `perm.h` | `pz_perm_init / apply / invert`: a seed-keyed bijection of `[0, M)`, `M <= 2^192`, expected O(1) per call, identical on every platform and version (pinned by `tests/perm_pins.h`) |
 | `cpu.h` | `pz_cpu_has_avx2 / adx / avx512 / ifma / shani / sha2` |
 | `seed.h` | `pz_seed_generate`: a 256-bit secret seed from the OS generator (mandatory, read twice), with RDSEED / RDRAND or RNDRRS / RNDR and 256 readings of the CPU's counter mixed in by HKDF-SHA256 when they are there: as good as the OS generator, and no worse if that is weak and one of the other two is not. `pz_os_random`: the OS generator alone. `pz_seed_harden`: no core files, not dumpable (`docs/NETWORK.md` 4.1) |
-| advanced: `fev.h`, `fev52.h`, `impl/` | lane-parallel field arithmetic (AVX2, AVX-512 IFMA) and the lane hash templates that the pzsolve engines include; not part of the stable interface |
+| advanced: `fev.h`, `fev52.h`, `impl/` | lane-parallel field arithmetic (`fev.h`: AVX2 and AVX-512; `fev52.h`: AVX-512 IFMA; `impl/fev_chain.inc`: what the two share) and the lane hash templates that the pzsolve engines include; not part of the stable interface |
 
 ## Rules
 
@@ -37,8 +37,8 @@ One header per module in `include/pzcore/`; `pzcore/pzcore.h` includes them all.
   happens to the output (mostly it is left untouched; after a failed `pz_fe_sqrt` or `pz_gej_to_ge_batch` its contents are unspecified). A function that writes text takes the buffer size and refuses rather than truncates.
 * **Hostile input** (text, lengths, public keys) is accepted by every parser and refused cleanly: wrong characters, mixed case, bad
   checksums, over-long strings, coordinates not below p, points off the curve.
-* **Threads:** everything is thread-safe. Global state is the curve table (built once, atomically, 264 KB static), the choice of batch
-  implementation (an atomic pointer) and a cached CPU probe. No initialisation call is needed.
+* **Threads:** everything is thread-safe. Global state is the curve table (built once, atomically, 264 KB static) and the choice of batch
+  implementation (an atomic pointer). No initialisation call is needed.
 * **Not constant-time.** Branches and table lookups depend on the data: do not use it with secret scalars where a side channel matters
   (`aead.h` is the exception: its time depends on the lengths only).
   It has no signatures, and its only random numbers are those of `seed.h`; `seal.h` has a wipe (`pz_secure_zero`) and a constant-time comparison for the secrets it handles, and the
@@ -70,7 +70,7 @@ Hot loops should include `fe.h`, `fev.h` and the templates and be compiled for t
 ## Tests
 
 `tests/` holds the unit tests and `gen_vectors.py`, which writes `vectors.h` with an independent Python implementation (integers, the SHA-256
-of hashlib, the pure-Python RIPEMD-160 of `tools/ref.py`) and checks the BIP173 / BIP350 vectors it embeds. `t_kdf.c` carries the vectors of RFC 4231, RFC 5869 and RFC 7914;
+of hashlib, a pure-Python RIPEMD-160) and checks the BIP173 / BIP350 vectors it embeds. `t_kdf.c` carries the vectors of RFC 4231, RFC 5869 and RFC 7914;
 `gen_seal_vectors.py` writes `seal_vectors.h` (the seal, `k*P`, keys of passwords at the real scrypt cost) with hashlib and its own ECIES, and checks the RFC vectors it embeds against hashlib. `t_seed.c` includes `src/seed.c` with the hook that the archive does not have
 (`PZ_SEED_TEST`) and makes the OS generator fail in each of its ways; its known answers of the mixing were computed with Python's `hmac`. Run clean under ASan, UBSan, TSan, Valgrind, Wine and QEMU (aarch64, with and without the SHA-256
 instructions); `tools/verify.sh` runs them all.

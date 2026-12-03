@@ -61,8 +61,8 @@ For puzzle *n* the private key `k` lies in `[2^(n-1), 2^n − 1]` (an interval o
   below that). For `x3 = λ² − x(C) − x(i·G)` the scalar engines and the GPU subtract the sum `x(C) + x(i·G)`, formed once for both
   points of a pair; the 29-bit lane engines subtract both terms in one pass. With IFMA the subtrahends go into the products: `x3 = λ² +
   (K2 − x(C) − x(i·G))` and `y3 = λ·t + (K1 − y(C))` add the term (a multiple of `p` less the subtrahends, formed once per round) to the
-  low columns before the reduction, whose carry pass leaves the result exact; the separate subtraction and its carry pass, a stage of the
-  dependency chain of every point, are gone (RESEARCH.md 10.6).
+  low columns before the reduction, whose carry pass leaves the result exact: no separate subtraction with its carry pass, a stage of the
+  dependency chain of every point (RESEARCH.md 10.6).
 * The lane engines hash the candidates eight batches at a time (8 × 8 or 8 × 16 keys), so that the curve arithmetic of consecutive
   points runs back to back and out-of-order execution overlaps their dependency chains.
 
@@ -238,7 +238,7 @@ Here `K` is the total number of walkers and `N` the number of entries that the m
 | jumps | 256 multiples of 12, uniform in `[2/3, 4/3]` of `W^¾/16` (+16 for leaving cycles) | long walks without drift (section 8.10) |
 | walkers per CPU thread | `clamp(√W/(256·threads), 16, 4096)`, multiple of 16 | the batch inversion is shared by the whole herd of the thread; 4096 is the measured optimum (RESEARCH.md sections 8.4 and 10.3) |
 | GPU walkers | `NK` per work-item (tuned, section 5) × work-items (by default 512 per SM with CUDA, 64 per compute unit with OpenCL, at most 32768) | at most `√W/256` in total, so each one walks long enough |
-| `dp_bits` | `max(⌊log2(0.005·√W/K)⌋, ⌈log2(1.3·√W/(0.8·N))⌉, 2)`, at most 60 | the delay of the last DP (`≈ 0.95·K·2^dp_bits` steps, RESEARCH.md 8.13) between 0.25 and 0.5 % of `√W`, 0.35 % on average (0.7 % with the 0.01 of the versions up to 1.15.1, for half the table and half the `dp.bin`); the second term is the memory, below |
+| `dp_bits` | `max(⌊log2(0.005·√W/K)⌋, ⌈log2(1.3·√W/(0.8·N))⌉, 2)`, at most 60 | the delay of the last DP (`≈ 0.95·K·2^dp_bits` steps, RESEARCH.md 8.13) between 0.25 and 0.5 % of `√W`, 0.35 % on average; the second term is the memory, below |
 | `--dp-bits B` | at most `⌊log2(√W/K)⌋ − 1` (a larger value is lowered, with a warning), never below what memory requires | a walker reaches its next DP after `2^dp_bits` steps: `K·2^dp_bits` must stay well below `√W` |
 | DP table | 16 bytes per entry (the tag and the index of the record in `dp.bin`), open addressing; limit `--mem` (default 40 % of the free RAM, at least 256 MiB and at most 64 GiB) | see below |
 
@@ -259,10 +259,8 @@ An entry holds the 64-bit `tagk` (61 bits of the abscissa and the 3-bit kind) an
 the distance is needed only when two points of different kinds share a tag, about once in a campaign plus a few false matches of the 61 bits.
 It is then read back from the buffer of the log, from the block being written, or from the file (under the table lock, then the lock of the log).
 A point that is in no log (no file, or a disk that refused it beyond the 2^22 buffered records) keeps a copy of its record beside the table; the
-copies count against `--mem` and are thinned with the table. Half the 32 bytes of a whole record means one bit less where memory sets `dp_bits`:
-in the model of 1.12.0, with 2^22 walkers, puzzle 140 costs 1.08·√W instead of 1.10 with 32 GB of RAM, 1.10 instead of 1.15 with 16 GB and
-1.15 instead of 1.23 with 8 GB; with 2^20 walkers or 64 GB and more the gain is 1 % or less. Measured on 2^40 keys with 4096 walkers and a
-`--mem` that sets `dp_bits` (400 keys): 1.27·√W with 32-byte entries, 1.15 with 16-byte ones; at equal `dp_bits` the walks are identical.
+copies count against `--mem` and are thinned with the table. An entry of 16 bytes, half a whole record, means one bit less where memory sets
+`dp_bits` (the measurements: RESEARCH.md 8.13).
 
 ### 4.7 Resuming
 
@@ -275,9 +273,9 @@ is released, under a lock of its own, so a slow disk does not stall the search t
 On resume the table is rebuilt from the file, and the walkers go on from where they stopped: when a run stops, every walker's distance `d`,
 sign and group go to `herd.bin` (a header of 28 bytes: the magic `"PZHERD3\n"`, the jump table id, the number of groups and a tag of their
 coefficients and residues, the `--node` of the computer; then 26 bytes a walker), synced to the disk before it replaces the last one,
-and the next run puts each one back at its point `d·G + σ·c·Q'` (the GPU walkers are read back from the device, 65536 at a time). Without it
-a stop threw away every walker's steps since its last DP, `K·2^dp` steps on average: with millions of walkers and many zero bits that is most
-of the work. A walker goes back to a slot of its own group, so that every herd keeps the mix of species of a new one: the next run may have
+and the next run puts each one back at its point `d·G + σ·c·Q'` (the GPU walkers are read back from the device, 65536 at a time). Without
+the file a stop would throw away every walker's steps since its last DP, `K·2^dp` steps on average: with millions of walkers and many zero
+bits that is most of the work. A walker goes back to a slot of its own group, so that every herd keeps the mix of species of a new one: the next run may have
 more walkers (new starts where a group has none left) or fewer (the others wait in the file for a later run), and other `--dp-bits`. The file
 holds walkers that nobody walks: the run that takes the first of them removes it, and writes it again when it stops. So a run that does not
 stop well (a `kill -9`, a second Ctrl-C, a crash, the power) leaves no file, and its walkers, which walked on past it, never walk again where
@@ -286,13 +284,13 @@ leaves the file as it was, and the next run takes it, whatever its session. It i
 a copy of the folder on another computer, which has a `--node` of its own, starts its walkers anew (with the same `--node` it would repeat
 every start of the first computer anyway), and a run with another `--node` than the file's says so (a computer that forgot its `--node`).
 Those runs start their walkers anew from new points (a different random stream for each session and each `--node`), and the old trails remain
-useful because each of their later DPs is already in the table. So only a run that does not stop well loses work, what every stop lost
-before `herd.bin`: each walker's steps since its last DP in `dp.bin`, about `K·2^dp` steps (the buffer is written at every checkpoint,
+useful because each of their later DPs is already in the table. So only a run that does not stop well loses work: each walker's steps
+since its last DP in `dp.bin`, about `K·2^dp` steps (the buffer is written at every checkpoint,
 every 60 s, so at most the DPs of the last minute are missing from the file). A walker whose distance is not of its group's residue, or
 too large, is not taken. The file is deleted once the key is found and written. A file of another campaign (another range or
 public key) is refused, and so is one written with another jump table (another seed, or the setup of another computer): the message gives both ids.
 A file of the format `"PZDP4"` (the same records, a header of 38 bytes without the jump table id: versions 1.9.1 to 1.11.0) is loaded, appended
-to and merged as it is. The formats `"PZDP1"` to `"PZDP3"` of the older layouts (versions up to 1.9.0) cannot be used: `hunt` and `merge` refuse such
+to and merged as it is. The formats `"PZDP1"` to `"PZDP3"` (versions up to 1.9.0) hold the points of other walks: `hunt` and `merge` refuse such
 a file as one that is not the campaign's, and `hunt` says to move it away. A file written by a later version is left as it is.
 
 ## 5. GPU (CUDA and OpenCL)
@@ -302,7 +300,8 @@ a file as one that is not the campaign's, and `hunt` says to move it away. A fil
   `compute_52`, embedded in the executable and compiled by the NVIDIA driver for the installed card (result cached). Both runtimes
   are loaded dynamically (`dlopen` / `LoadLibrary`): no build-time dependency and no SDK at runtime.
 * With CUDA: 128 threads per block (`__launch_bounds__(128)`), grid rounded up and extra work-items that exit immediately
-  (each kernel receives the number of work-items as its last argument); hash160 and modular inversion are compiled once as real
+  (each kernel receives the number of work-items as its last argument; with OpenCL the global size is rounded up to a multiple of 64 in
+  the same way); hash160 and modular inversion are compiled once as real
   functions (smaller PTX and fewer registers); the context waits
   for the kernels to finish without busy-waiting, so the core is left to the CPU compute threads.
 * **CUDA arithmetic**: carry chains in PTX for the addition, the subtraction and the reduction, and a dedicated square; the products are chains
@@ -314,7 +313,7 @@ a file as one that is not the campaign's, and `hunt` says to move it away. A fil
   (the walker's x and y, the jump points, the centre and the table of the linear search) skip the second correction. In the CUDA linear kernel the
   additions of SHA-256 and RIPEMD-160, the carries out of the field addition chains and the normalization of x are `IMAD` with a
   multiplier of 1 read from the constant bank: they run on the FMA pipe and leave the ALU pipe, which bounds that kernel, to the
-  rotations, the logic and the carry chains (RESEARCH.md section 5, after 1.17.0; the kangaroo kernel keeps the forms of 1.17.0). **Inversion**: Bernstein–Yang divsteps, 30 per
+  rotations, the logic and the carry chains (RESEARCH.md section 5; the kangaroo kernel, which memory bounds, keeps them on the ALU pipe). **Inversion**: Bernstein–Yang divsteps, 30 per
   round, done in variable time (runs of zero bits at once, up to three bits cancelled per swap). The instruction counts and
   the measurements, made on the sm_86 (Ampere) code and on the reference laptop GPU (20 SM, 4 GB, 192 GB/s, 2 MiB of L2; the card on which the GPU speeds
   in this document were measured): RESEARCH.md section 5.
@@ -332,24 +331,21 @@ a file as one that is not the campaign's, and `hunt` says to move it away. A fil
   CPU). The duration of a launch is regulated towards a length tuned per device (below;
   0.35 s until it is).
   `HALF` (the window) is a compile-time constant of the kernel. With CUDA there are six variants: window 128, 256 or 512 × free registers
-  (≈ 170) or limited to 128 (`__launch_bounds__(128, 4)`: more resident warps, and a grid of 4 blocks per SM to fill them); two further
-  forms of the hash160 that moved shifts or rotations onto the FMA pipe (RESEARCH.md section 5, after 1.19.2) were timed on an RTX A2000
-  Laptop and lost 1.3 % and 7.7 %, so they are not built; a form with the hash of one pair of keys and the curve arithmetic of the next in
-  one instruction stream gains 0 to 3 % in the issue model (same section) and lost 4 % on the same card, so it is not built either. With
-  OpenCL four variants: window 64, 128, 256 or 512. On the first
+  (≈ 170) or limited to 128 (`__launch_bounds__(128, 4)`: more resident warps, and a grid of 4 blocks per SM to fill them; the forms that
+  were measured and not kept are in RESEARCH.md section 5). With OpenCL four variants: window 64, 128, 256 or 512. On the first
   run on a device the program warms the GPU up for 3 s, measures them all in turns (in order, in the reverse order, in order again; after
   the first turn only the variants within 5% of the fastest and the default), takes the median of each, and keeps the default (256 with
   CUDA, 128 with OpenCL) unless another one is more than 1% faster, and among the variants within 1% of the fastest it takes the largest
   window (fewer inversions and launches for the same keys: on the RTX A2000 windows 256 and 512 with the register cap measured 875.4 and
   875.1 M keys/s, and the card prefers 512 in a campaign); the kangaroo's rule takes the most walkers per work-item among those within 1%
   (one measurement is off by 2 to 3 % on a laptop GPU, the fastest of eight
-  by as much, a median of three by about 1 %: a smaller margin would pick by luck, a larger one missed the 2.8 % between window 256 and window
+  by as much, a median of three by about 1 %: a smaller margin would pick by luck, a larger one would miss the 2.8 % between window 256 and window
   512 with the register cap on the RTX A2000). Then the **length of a launch** is tuned for the chosen variant: it is measured with launches
   of 0.15, 0.35, 0.7 and 1.4 s, sized as the controller sizes them (groups per work-item here, rounds for the kangaroo, at most the depth of
   its history), and the shortest length within 1 % of the best is kept (a launch cannot be interrupted: a longer one delays the stop, the
   check of a hit and the dashboard; a shorter one pays the fixed costs of a launch more often). The choice and the length are stored in
-  `gpu_tune.txt` in the cache folder (key: API, name, driver version, compute units, program version; value `VARIANT LENGTH`, a value without the
-  length, from 1.19.x, means 0.35 s). `pzsolve bench --variants` measures every variant of both kernels in turns and prints the tables.
+  `gpu_tune.txt` in the cache folder (key: API, name, driver version, compute units, program version; value `VARIANT LENGTH`; a value without the
+  length means 0.35 s). `pzsolve bench --variants` measures every variant of both kernels in turns and prints the tables.
   `PZ_GPU_HALF=N` forces the variant (`N` = window | minimum blocks per SM << 16: 256 is window 256, 262656 window 512 with the register
   cap; `bench --variants` prints the code of each), `PZ_GPU_TUNE=0` disables tuning; `pzsolve selftest` verifies all the variants.
 * **Kangaroo**: `NK` walkers per work-item, so that one inversion (by divstep) serves `NK` steps, with the same "fused" scheme as the linear
@@ -487,7 +483,7 @@ implemented (section 9). With little memory the best known minimum remains ≈ 1
 
 | Goal | Possible? |
 |------|-----------|
-| `q < 1` with little memory | not known; the best published is ≈ 1.25 (RESEARCH.md 8.14, the literature up to 2026 and the attempts after 1.19.2; here 1.06 measured, ≈ 1.04 at the scale of the open puzzles in the model, RESEARCH.md 8.12) |
+| `q < 1` with little memory | not known; the best published is ≈ 1.25 (RESEARCH.md 8.14; here 1.06 measured, ≈ 1.04 at the scale of the open puzzles in the model, RESEARCH.md 8.12) |
 | `q ≈ 1.0` with a lot of RAM | yes (BSGS with `±`, section 9): `W ≲ 2^70` with 128 GB; better than the kangaroo up to `W ≈ 2^71` |
 | exponent `< 1/2` for a single instance, classical | no in the generic model; no specific attack on secp256k1 is known |
 | exponent `1/3` per instance | yes with a `W^{2/3}` precomputation and many instances of the same width |
@@ -548,9 +544,7 @@ In RESEARCH.md 8.7 a pair of walkers with coefficients `b ≠ b'` gave an intege
 made all the pairs integer together. True pair by pair; but one can **choose for which `x` each pair is integer** and arrange that,
 for every `x`, there are enough of them. The layout in use (schema 3, section 8.10) keeps these species and residues.
 
-* Each walker has `E = b·x + u` with `u ≡ r (mod 12)` and **all jumps multiples of 12**: the residue `r` never changes (the change of
-  representative `E → −E` maps `(b, r)` to `(−b, −r)`, i.e. to the same species seen from the other side). The start `u` is uniform in the
-  zone of the species and rounded down to the residue.
+* Each walker has `E = b·x + u` with `u ≡ r (mod 12)` and **all jumps multiples of 12**, so its residue `r` never changes (section 4.1).
 * Two species `(b, r)` and `(b', r')` can fall on the same class only if `r + (b − b')·x ≡ r' (mod 12)` (or the analogous condition
   for `E = −E'`). When the condition holds, the exponents of the two groups lie on the same lattice of step 12 and meet 12 times
   more often; when it does not hold they never meet. The factor of the pair goes from `1/|b − b'|` to `12/|b − b'|` on the good residues of `x`
@@ -568,58 +562,49 @@ for every `x`, there are enough of them. The layout in use (schema 3, section 8.
   Cost in the random-coverage model: **1.045·√W**, against 1.085 for the optimum without residues (schema 1). Other families
   (`b ∈ {0, 1, 3, 5}` mod 60, `{0, 1, 3, 9}` mod 36) give the same value in the ideal model without geometry (0.991); coefficients 2, 5, 9
   do not help. The value 0.991 is the floor of this idea; the zones overlapping non-uniformly bring it to 1.045.
-* **Cost per step: none.** The CPU and GPU step is the same; only the jump table (computed once), the starts
-  (`u·G + b·Q'`, with `3·Q'` computed once) and the solution change: a pair with type codes `k₁, k₂` gives `(c₁ − c₂)·x = d₂ − d₁` with
-  `c ∈ {0, +1, −1, +3, −3}`, exact division by `|c₁ − c₂| ∈ {1, 2, 3, 4, 6}`. The step writes a 2-bit code (tame or
-  wild with its sign) and the host turns it into the 3-bit code of the species, so the GPU kernel is the same for every species. The abscissa
-  tag in the table has 61 bits (false positives are verified anyway).
+* **Cost per step: none.** The CPU and GPU step is the same for every species; only the jump table, the starts and the solution of a pair
+  of records differ (section 4.1).
 * The walk model, the measurements on the real curve, the compatibility of the log and what remains to be gained: RESEARCH.md section 8.8.
 
 ### 8.10 Local walks, long jumps and banded zones (schema 3)
 
-**The defect found.** With `±` classes the walk has no drift: every step moves `|E|` by `±s` (s = jump), so after `n` steps a
-walker has explored only a region of width ≈ `√n·s` around its start. The models of RESEARCH.md 8.7 and 8.8 were measured with short walks
-(the simulator with `dp = 0` restarted a walker at every cycle of 2 steps, i.e. about every 500 steps), where this does not show. With
-long walks two walkers can meet only if their regions overlap, and the number of overlapping tame–wild pairs is about
+**Why the jumps are long.** With `±` classes the walk has no drift: every step moves `|E|` by `±s` (s = jump), so after `n` steps a
+walker has explored only a region of width ≈ `√n·s` around its start. Two walkers can meet only if their regions overlap, and the number
+of overlapping tame–wild pairs is about
 
 `P ≈ (s / W^¾) · K^1.5`, with `K` walkers and `n ≈ √W/K` steps each.
 
 With small `P` the coverage depends on a few pairs, which meet many times, wasting the extra meetings. For puzzle 135
-(`W = 2^134`) with one laptop GPU and the CPU (`K ≈ 2^19.4`) and the jump of `12·√W` of schemas 1 and 2: **`P ≈ 0.6`**. RCKangaroo does not have the problem
-because it runs with tens of millions of walkers on many GPUs (`P` grows as `K^1.5`).
-
-**Measurements.** The simulator and the real curve with the walks of schemas 1 and 2 and of schema 3: RESEARCH.md section 8.10.
+(`W = 2^134`) with one laptop GPU and the CPU (`K ≈ 2^19.4`) a jump of `12·√W` gives **`P ≈ 0.6`** (`P` grows as `K^1.5`: tens of millions of
+walkers on many GPUs do not have the problem). The measurements with short and with long jumps: RESEARCH.md section 8.10.
 
 **Schema 3.**
-* **Mean jump `W^¾/16`** (a multiple of 12 as in schema 2): `P ≈ K^1.5/16`, i.e. 256 with 256 walkers and ≈ 2^25 on puzzle 135, while the
+* **Mean jump `W^¾/16`** (a multiple of 12): `P ≈ K^1.5/16`, i.e. 256 with 256 walkers and ≈ 2^25 on puzzle 135, while the
   explored region is `W/(16·√K)`, a fraction `1/(16·√K)` of `W`, much smaller than the start zones. On the test intervals (`W ≤ 2^44`) the jump
-  goes from 16·√W (at `2^32`) to 128·√W (at `2^44`), longer than the 12·√W of schemas 1 and 2.
-* **Banded zones**: the same species and the same residues as schema 2, with every zone split into bands (tame: 2 bands of `0.02·W`; wild on `Q`: bands of
+  goes from 16·√W (at `2^32`) to 128·√W (at `2^44`).
+* **Banded zones**: the species and the residues of section 8.8, with every zone split into bands (tame: 2 bands of `0.02·W`; wild on `Q`: bands of
   `0.1·W`; on `3Q`: bands of `0.2·W`) and a share per band, optimized in the exact coverage model (`tools/research/kbands.py`; in the
   program `src/kang_spec3.inc`, generated from `tools/research/kang_schema3.txt` with `tools/research/kspec_table.py`). The density of the wild walkers on `Q` concentrates
   near the two ends of the zone, that of those on `3Q` in the middle. Coverage model: 1.0455 to 1.0344 (1.0304 with finer bands, not adopted: in the
   walks no difference; a second try on fine grids, RESEARCH.md 8.13, holds at 1.0319 and is not adopted either). Walk model, `W = 2^36`, 4096 walkers, `dp = 0`, 5000 trials, two seeds: **1.015 and 1.021 against 1.044 and
   1.053** for schema 2 (steps; the starting points, free in the model, are 1.6 % of `√W` there: RESEARCH.md 8.12). With 64 walkers the bands do not help (1.063 against 1.054).
-* Each walker has its group fixed (coefficient and residue, as in schema 2) and at every start draws the band according to the shares: with
-  50 bands and few walkers, a fixed band per walker left some residues uncovered and certain keys without a solution (found
-  by the self-test on `W = 2^24` with 32 walkers).
+* Each walker has its group fixed (coefficient and residue) and at every start draws the band according to the shares: with
+  50 bands and few walkers, a fixed band per walker would leave some residues uncovered and certain keys without a solution (`W = 2^24`
+  with 32 walkers).
 * A fourth species does not help: in the ideal model, with `{0, 1, 2, 3}` mod 60 and `{0, 1, 3, 5}` mod 120, the optimizer gives them zero share and stays at
   0.9908, the value of three species. The theoretical calculation with four species (0.957) requires a uniform distribution of the residues that those families do not allow.
 
-**On the real curve** (`kstat`, `K ≈ √W/256`, where `P` is already large even with the old jumps: here only the effect of the bands counts):
+**On the real curve** (`pzsolve kstat`, `K ≈ √W/256`), in units of `√W`:
 
-| W | walkers | trials | schema 1 | schema 2 | schema 3 |
-|---|---|---|---|---|---|
-| 2^32 | 256 | 3000 | 1.151 | 1.134 | **1.105** |
-| 2^36 | 1024 | 2000 | 1.170 | 1.095 | **1.056** |
-| 2^40 | 4096 | 600 | 1.146 | 1.099 | **1.026** |
-| 2^44 | 16384 (8192 for schema 3: 2 threads) | 400 | 1.188 | 1.071 | **1.051** |
+| W | walkers | trials | cost |
+|---|---|---|---|
+| 2^32 | 256 | 3000 | 1.105 |
+| 2^36 | 1024 | 2000 | 1.056 |
+| 2^40 | 4096 | 600 | 1.026 |
+| 2^44 | 8192 | 400 | 1.051 |
 
-  Mean from `2^32` to `2^44`: **1.060** against 1.100 (schema 2) and 1.164 (schema 1); it is the constant of the time estimates (`KANG_C_MEAN`). At the scales of the
-  open puzzles the model gives ≈ 1.04 (RESEARCH.md section 8.12, where the cost is split into its parts).
-
-**Compatibility.** The log of schema 3 is `dp.bin` in the `PZDP5` format (section 4.7); a `dp.bin` of an older layout is refused by `hunt`
-and not used.
+Mean from `2^32` to `2^44`: **1.060**, the constant of the time estimates (`KANG_C_MEAN`). At the scales of the open puzzles the model gives
+≈ 1.04 (RESEARCH.md section 8.12, where the cost is split into its parts; the same intervals with schemas 1 and 2: RESEARCH.md 8.8 and 8.10).
 
 ## 9. Symmetric BSGS with a RAM table (`--mode bsgs`)
 
@@ -659,20 +644,19 @@ path, which is also triggered by every zero denominator in the batch inversion.
   `T = 2^34` and 25 ms for `T = 2^40` when `b` is there, 6 and 48 ms when nothing is. Then the keys `c + a·S ± b` are checked against `P`
   as before. A tag matches by chance with probability `2^-32` per occupied cell compared, about 13 per lookup, i.e. `≈ 3·10^-9` per
   giant step: about 0.02 ns per giant step at `T = 2^34` and 0.15 ns at `T = 2^40`, against ≈ 70 ns for the step itself (one thread);
-  such a match is counted as a false positive in the statistics. Storing `b` took 40 of the 64 bits of a cell: without it a table holds
+  such a match is counted as a false positive in the statistics. Storing `b` would take 40 more bits per cell: without it a table holds
   twice as many baby steps in the same RAM, so a search whose table is limited by the RAM needs half the giant steps.
-* **Tables of earlier versions** are refused: `PZBSGS02` (1.11.0 to 1.13.0: 8-byte cells, 24-bit tag and 40-bit `b`, 8 per bucket,
-  11.4 bytes per baby step) and `PZBSGS01` (up to 1.10.0: the same cells in one array, linear probing). They cannot be converted without
-  computing the baby steps again (a cell keeps 24 bits of `x.n[1]` and its home bucket is known only to within its run), which is what
-  building the table anew does, in half the RAM: the message says to delete the file.
+* **Tables of 1.13.0 and earlier** (`PZBSGS01`, `PZBSGS02`: 8-byte cells that keep `b`, 11.4 bytes per baby step) are refused, and the
+  message says to delete the file: such a table cannot be converted without computing the baby steps again, which is what building it
+  anew does, in half the RAM.
 * **Parallel construction**: blocks of up to 2^22 baby steps taken from an atomic counter; each thread uses the same batch-inversion
   window. Measured on 4 cores (AVX-512): ≈ 40–50 M entries/s (smaller blocks on small tables, so every core works).
 * **SIMD lane windows**: 4 (AVX2) or 8 (AVX-512, IFMA) consecutive windows per instruction, with the arithmetic of
   `fev.h`/`fev52.h`, both for the giants and for building the table. At startup each variant must produce exactly the
   x-coordinates of the scalar routine (two calls, so the advance of the centers is covered too), otherwise it is not used;
   `PZ_BSGS_SCALAR=1` disables them. With IFMA the `x` of a window point is made canonical by checking its top limb only (a tight element
-  has exact limbs; the full reduction runs for a vector with a lane at or above `2^256 − 2^208`). Here (4 threads, table 2^22): giants from 25.8 to ≈ 50 M/s; the limit is now the random read
-  of the table.
+  has exact limbs; the full reduction runs for a vector with a lane at or above `2^256 − 2^208`). Measured (4 threads, table 2^22): ≈ 50 M giants/s
+  against 25.8 with the scalar windows; the limit is the random read of the table.
 * **Search**: the giants are the "keys" 1…Ng of a scheduler identical to the linear one (same permutation from the seed,
   same checkpoints/resume); software `prefetch` at distance 16 hides the RAM latency (a bucket is one line, 1.15 per lookup on average).
 * **Persistence (`--table FILE`)**: the table depends only on `G` and `T`, **not on the target or the interval**:
@@ -774,9 +758,9 @@ point at infinity (`R` is a valid point and `d` is in `[1, n - 1]`).
 ### 12.2 Why this construction
 
 * **A public key is enough to encrypt.** The machine that runs the search never holds anything that opens the result. The ephemeral key `r` is used once and wiped.
-* **ECIES rather than a hybrid with a new primitive.** The curve arithmetic, SHA-256 and Base58Check were already in pzcore and tested; HMAC, HKDF, PBKDF2 and scrypt were
-  added, each checked against the vectors of its RFC (4231, 5869, 7914) and against an independent implementation (`lib/pzcore/tests/gen_seal_vectors.py`, Python's
-  `hashlib`). No dependency was added; the program stays libc only.
+* **ECIES on what pzcore has.** The curve arithmetic, SHA-256 and Base58Check are pzcore's, and so are HMAC, HKDF, PBKDF2 and scrypt, each checked
+  against the vectors of its RFC (4231, 5869, 7914) and against an independent implementation (`lib/pzcore/tests/gen_seal_vectors.py`, Python's
+  `hashlib`). No dependency: the program stays libc only.
 * **The payload is 32 bytes, so a stream cipher is exact.** `ct = P xor keystream` needs no padding and no mode. The 16-byte tag authenticates the ciphertext and `R`, so a damaged
   line is refused.
 * **`Q` and `R` are in the `info` of the HKDF**, so the keys are bound to both public keys and to the context (the usual precaution against key-substitution and
@@ -797,12 +781,12 @@ A payload is 86 bytes:
 | 38-69 | `ct` |
 | 70-85 | `tag` |
 
-The text form is the single line `PZENC1:` followed by the Base58Check of the payload (122 characters; the line is 129 characters long, the one place where the program
-prints a line longer than 128 columns, because it must stay one token). The four check bytes of Base58Check catch a cut or mistyped copy before any password is asked
+The text form is the single line `PZENC1:` followed by the Base58Check of the payload (122 characters; the line is 129 characters long and is printed on a line of
+its own, whatever the width of the terminal, because it must stay one token). The four check bytes of Base58Check catch a cut or mistyped copy before any password is asked
 (`decrypt-key` says so with its own message). Version and format are independent: `PZENC1` names the family and the Base58Check wrapping, the version byte the construction.
 
-There is no associated data: a line is self-contained and opens with the secret alone, so the owner keeps nothing next to it (an earlier draft bound the line to the address and the
-puzzle number; it was dropped because anyone who knows the public key can make a valid line holding any key, so the binding stopped nothing). The check that matters is made after
+There is no associated data: a line is self-contained and opens with the secret alone, so the owner keeps nothing next to it (binding the line to the address and the
+puzzle number would stop nothing: anyone who knows the public key can make a valid line holding any key). The check that matters is made after
 opening: `decrypt-key` derives the P2PKH and P2WPKH addresses of the recovered private key and prints them with the key; when the text has an `address:` line (`FOUND.txt` does) or
 `--address` is given it compares the HASH160 that the address decodes to with that of the compressed public key of the key and prints `OK` or `MISMATCH` (exit status 1); with no
 address it says `address not checked` and exits 0.
@@ -825,8 +809,6 @@ is not expected) the key is written nowhere and the file and the box say so: the
 the search code that found it until it is overwritten, and in memory during the encryption: that window is not removable, and USAGE.md 11.5 says so. The address, the puzzle and the campaign are written next to the line in `FOUND.txt` and handed to `--on-found`
 as information (they are public); the line does not depend on them.
 
-The public key to encrypt to is stored in `campaign.conf` as `encrypt_pubkey=HEX`, a line that is added only when it is used: a campaign without it has a file that older versions
-and this one read as before. A version before 1.21.0 that resumes a campaign that has the line ignores it and would write the key in plain: a campaign that encrypts
-must not be resumed with a version before 1.21.0. The line `requires=X.Y.Z`, with which a version from 1.22.0 on refuses a campaign that needs a later one (the message
-names the version needed and its own; the comparison is numeric on the three parts of the version, 10.0.0 is above 9.0.0), is written for a step and for a shared walk,
-which need 1.24.0. Encryption writes none: every version that reads `requires` knows `encrypt_pubkey`, and the versions before 1.21.0 read neither.
+The public key to encrypt to is stored in `campaign.conf` as `encrypt_pubkey=HEX`, a line that is written only when it is used. A version before 1.21.0 that resumes
+a campaign that has the line ignores it and would write the key in plain: a campaign that encrypts must not be resumed with a version before 1.21.0. The line
+`requires=X.Y.Z` of `campaign.conf` (ARCHITECTURE.md section 4) cannot stop it: the versions before 1.21.0 do not read that line either.

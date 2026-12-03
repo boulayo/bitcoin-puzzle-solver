@@ -55,7 +55,7 @@ typedef struct {
 } bsgs_params;
 
 /* ---- sizing (for a table that is built, in the bucketed layout) ---- */
-u64 bsgs_slots_for(u64 T);                  /* cells */
+u64 bsgs_slots_for(u64 T);                  /* 8-byte words (two cells each) */
 u64 bsgs_bytes_for(u64 T);                  /* RAM of the table */
 u64 bsgs_max_T_for_bytes(u64 bytes);        /* the largest T whose table fits in `bytes` */
 /* ceil(sqrt(W)/2), the table size minimising the mean cost; 0 when it exceeds BS_MAX_T. */
@@ -103,8 +103,8 @@ void bsgs_job_init(bsgs_job *j, const bsgs_table *t, const bsgs_params *p);
 /* A candidate key whose verification succeeded. */
 typedef void (*bsgs_found_fn)(void *user, const pz_u256 *key);
 /* Scans the giants with indices a0 .. a0+n-1 (a0 may be negative); whole groups are processed, so up to BS_GRP-1 giants
- * beyond the end are covered too.  Returns the number of the n giants fully covered.  `probes` counts table lookups,
- * `falsepos` the tag matches that did not verify. */
+ * beyond the end are covered too.  Returns the number of the n giants fully covered.  `progress` counts the giants done,
+ * `falsepos` the tag matches that did not verify (both optional). */
 u64 bsgs_scan(const bsgs_job *j, int64_t a0, u64 n, bsgs_found_fn found, void *user, _Atomic u64 *progress, _Atomic u64 *falsepos,
               _Atomic int *stop);
 

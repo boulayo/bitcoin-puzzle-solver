@@ -51,7 +51,7 @@ int rtcl_enumerate(rt_dev *out, int max, char *note, size_t nl)
             memset(g, 0, sizeof *g);
             g->api = RT_OPENCL;
             g->cl_dev = devs[d];
-            g->cu_ordinal = -1;
+            g->cuda_ordinal = -1;
             pz_strlcpy(g->plat_name, pname, sizeof g->plat_name);
             cl_uint cu = 0, mhz = 0;
             cl_ulong gmem = 0;
@@ -96,16 +96,16 @@ bool rtcl_open(rt_ctx *c)
     if (!ctx || rc != CL_SUCCESS) { rt_log(PZ_LOG_ERR, "OpenCL: could not create a context on %s (%d)", c->dev.name, rc); return false; }
     cl_command_queue q = cl->CreateCommandQueue(ctx, dev, 0, &rc);
     if (!q || rc != CL_SUCCESS) { rt_log(PZ_LOG_ERR, "OpenCL: could not create the command queue (%d)", rc); cl->ReleaseContext(ctx); return false; }
-    c->a = ctx;
-    c->b = q;
+    c->ctx = ctx;
+    c->queue = q;
     return true;
 }
 
 void rtcl_close(rt_ctx *c)
 {
     const cl_api *cl = cl_load();
-    if (c->b) cl->ReleaseCommandQueue((cl_command_queue)c->b);
-    if (c->a) cl->ReleaseContext((cl_context)c->a);
+    if (c->queue) cl->ReleaseCommandQueue((cl_command_queue)c->queue);
+    if (c->ctx) cl->ReleaseContext((cl_context)c->ctx);
 }
 
 bool rtcl_build(rt_mod *m, rt_prog_id prog, int param)
@@ -127,7 +127,7 @@ bool rtcl_build(rt_mod *m, rt_prog_id prog, int param)
     }
     if (m->c->dev.no_asm) strcat(opts, " -DPZ_NO_ASM");
     cl_int rc;
-    cl_context ctx = (cl_context)m->c->a;
+    cl_context ctx = (cl_context)m->c->ctx;
     cl_device_id dev = m->c->dev.cl_dev;
     cl_program p = cl->CreateProgramWithSource(ctx, nsrc, src, len, &rc);
     if (!p || rc != CL_SUCCESS) { rt_log(PZ_LOG_ERR, "OpenCL: program creation failed (%d)", rc); return false; }
@@ -170,7 +170,7 @@ bool rtcl_buf_new(rt_buf *b, const void *init)
 {
     cl_int rc;
     cl_mem_flags fl = CL_MEM_READ_WRITE | (init ? CL_MEM_COPY_HOST_PTR : 0);
-    cl_mem m = cl_load()->CreateBuffer((cl_context)b->c->a, fl, b->bytes, (void *)init, &rc);
+    cl_mem m = cl_load()->CreateBuffer((cl_context)b->c->ctx, fl, b->bytes, (void *)init, &rc);
     if (!m || rc != CL_SUCCESS) { rt_log(PZ_LOG_ERR, "OpenCL: allocation of a %zu-byte buffer failed (%d)", b->bytes, rc); return false; }
     b->h = m;
     return true;
@@ -180,12 +180,12 @@ void rtcl_buf_free(rt_buf *b) { if (b->h) cl_load()->ReleaseMemObject((cl_mem)b-
 
 bool rtcl_write(rt_ctx *c, rt_buf *b, size_t off, const void *src, size_t n)
 {
-    return clok(cl_load()->EnqueueWriteBuffer((cl_command_queue)c->b, (cl_mem)b->h, CL_TRUE, off, n, src, 0, NULL, NULL), "buffer write");
+    return clok(cl_load()->EnqueueWriteBuffer((cl_command_queue)c->queue, (cl_mem)b->h, CL_TRUE, off, n, src, 0, NULL, NULL), "buffer write");
 }
 
 bool rtcl_read(rt_ctx *c, rt_buf *b, size_t off, void *dst, size_t n)
 {
-    return clok(cl_load()->EnqueueReadBuffer((cl_command_queue)c->b, (cl_mem)b->h, CL_TRUE, off, n, dst, 0, NULL, NULL), "buffer read");
+    return clok(cl_load()->EnqueueReadBuffer((cl_command_queue)c->queue, (cl_mem)b->h, CL_TRUE, off, n, dst, 0, NULL, NULL), "buffer read");
 }
 
 bool rtcl_run(rt_ctx *c, rt_kern *k, size_t n)
@@ -203,6 +203,6 @@ bool rtcl_run(rt_ctx *c, rt_kern *k, size_t n)
     /* a multiple of 64 that the driver divides as it likes: given an n with no small factor (a block of the end of the range, a herd sized to
      * its range), OpenCL 1.2 has to take a divisor of it, 1 or n itself for a prime n. The work-items past n do nothing (PZ_GUARD) */
     const size_t g = (n + 63) / 64 * 64;
-    return clok(cl->EnqueueNDRangeKernel((cl_command_queue)c->b, h, 1, NULL, &g, NULL, 0, NULL, NULL), "kernel execution") &&
-           clok(cl->Finish((cl_command_queue)c->b), "clFinish");
+    return clok(cl->EnqueueNDRangeKernel((cl_command_queue)c->queue, h, 1, NULL, &g, NULL, 0, NULL, NULL), "kernel execution") &&
+           clok(cl->Finish((cl_command_queue)c->queue), "clFinish");
 }

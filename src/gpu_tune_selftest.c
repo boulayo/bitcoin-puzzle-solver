@@ -69,7 +69,7 @@ static tune_ops fake_ops(void)
     return op;
 }
 
-#define TCHK(cond) do { if (!(cond)) { fails++; printf("  GPU tuning: check failed at line %d: %s\n", __LINE__, #cond); } } while (0)
+#define TCHK(cond) do { if (!(cond)) { fails++; printf("  GPU tuning: check failed (%s:%d)\n", __FILE__, __LINE__); } } while (0)
 
 /* The choice for each of several sets of invented rates: the variant picked, the lines logged and the saved choice that the next device of the
  * model takes (and the measurement again when nothing was saved) */
@@ -80,18 +80,18 @@ static int tune_check_choices(void)
      * file, and the choice for the terminal) */
     static const struct { double rate[3]; int picked; const char *table, *choice; } cases[] = {
         {{100e6, 102e6, 90e6}, 256, "window 128 100.00 M; window 256 102.00 M; window 512 90.00 M; picking window 256 (default; none >1% faster)",
-         "window 256, code 256 (102.00 M u/s, the default: no other variant >1% faster; margin 1%)"},             /* the default is the fastest */
+         "window 256, code 256: 102.00 M u/s, the default (none is >1% faster)"},                                 /* the default is the fastest */
         {{100e6, 102e6, 107e6}, 512, "window 128 100.00 M; window 256 102.00 M; window 512 107.00 M; picking window 512",
-         "window 512, code 512 (107.00 M u/s, +4.9% over window 256; margin 1%)"},                                /* 4.9% faster: it wins */
+         "window 512, code 512: 107.00 M u/s, +4.9% over window 256"},                                            /* 4.9% faster: it wins */
         {{100e6, 102e6, 103e6}, 256, "window 128 100.00 M; window 256 102.00 M; window 512 103.00 M; picking window 256 (default; none >1% faster)",
-         "window 256, code 256 (102.00 M u/s, the default: no other variant >1% faster; margin 1%)"},             /* under 1% faster: the default stays */
+         "window 256, code 256: 102.00 M u/s, the default (none is >1% faster)"},                                 /* under 1% faster: the default stays */
         {{100e6, 102e6, 104e6}, 512, "window 128 100.00 M; window 256 102.00 M; window 512 104.00 M; picking window 512",
-         "window 512, code 512 (104.00 M u/s, +2.0% over window 256; margin 1%)"},                                /* 2% faster: it wins */
+         "window 512, code 512: 104.00 M u/s, +2.0% over window 256"},                                            /* 2% faster: it wins */
         {{108e6, 102e6, 107.5e6}, 512, "window 128 108.00 M; window 256 102.00 M; window 512 107.50 M; picking window 512",
-         "window 512, code 512 (107.50 M u/s, +5.4% over window 256; margin 1%)"},                                /* 128 and 512 within 1%: the larger window */
+         "window 512, code 512: 107.50 M u/s, +5.4% over window 256"},                                            /* 128 and 512 within 1%: the larger window */
         {{0, 0, 0}, 256, NULL, NULL},                                                                             /* nothing runs: the default, no table */
         {{100e6, 0, 0}, 128, "window 128 100.00 M; window 256 0.00; window 512 0.00; picking window 128",
-         "window 128, code 128 (100.00 M u/s, the default window 256 cannot run; margin 1%)"},                    /* the default cannot run */
+         "window 128, code 128: 100.00 M u/s, the default window 256 cannot run"},                                /* the default cannot run */
     };
     for (int c = 0; c < (int)(sizeof cases / sizeof *cases); c++) {
         gpu_session *s = fake_session("Test GPU");
@@ -115,7 +115,12 @@ static int tune_check_choices(void)
             snprintf(want2, sizeof want2, "GPU[3]: table: %s", cases[c].choice);
             const bool same = lg.n == 3 && !strcmp(lg.line[1], want) && !strcmp(lg.line[2], want2);
             TCHK(same);
-            for (int i = 1; !same && i < lg.n; i++) printf("  GPU tuning: line %d is \"%s\"\n", i, lg.line[i]);
+            for (int i = 1; !same && i < lg.n; i++) {
+                char ln[320];
+                snprintf(ln, sizeof ln, "  GPU tuning: line %d is \"%s\"", i, lg.line[i]);
+                pz_fputs_wrap(stdout, ln, PZ_LINE_MAX, 4);
+                putchar('\n');
+            }
         } else {
             TCHK(lg.n == 1);                                              /* the linear kernel says nothing more when no window could run */
         }
@@ -269,7 +274,7 @@ static int tune_check_wide_herds(void)
         const int n = gpu_kvariants_of(&d, vs);
         for (int i = 0; i < n; i++) { nwide += KV_WIDE(vs[i]) != 0; probe |= vs[i] == wc[c].probe; }
         TCHK(nwide == wc[c].nwide && (!wc[c].probe || probe));
-        if (wc[c].probe) TCHK(gpu_tune_kang_threads_for(&d, KV_NK(wc[c].probe), false, KV_WIDE(wc[c].probe)) == wc[c].threads);
+        if (wc[c].probe) TCHK(gpu_tune_kang_items(&d, KV_NK(wc[c].probe), false, KV_WIDE(wc[c].probe)) == wc[c].threads);
         if (nwide != wc[c].nwide) printf("  GPU tuning: case %zu offers %d wide herds\n", c, nwide);
     }
     return fails;
@@ -305,7 +310,7 @@ static int tune_check_saved_file(void)
     TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, NULL) == 0);
     snprintf(text, sizeof text, "%s=256", key);                               /* no newline at the end */
     TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, NULL) == 256);
-    /* the length of a launch after the variant; a line without it (the files of 1.19.x), or with one out of range, means 0.35 s */
+    /* the length of a launch after the variant; a line without it, or with one out of range, means 0.35 s */
     double ls = 0;
     snprintf(text, sizeof text, "%s=512 0.70\n", key);
     TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, &ls) == 512 && fabs(ls - 0.7) < 1e-9);

@@ -205,8 +205,9 @@ static int cmp_dp(const void *a, const void *b)
 static int cmp_u32(const void *a, const void *b) { uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return x < y ? -1 : x > y; }
 
 /* Runs the device kangaroo kernel and the CPU round on identical herds and compares everything. With R = 4 jumps
- * instead of 256 the walks fall into cycles every few steps (detection and escape jumps, counted in *escapes). */
-/* `start`: the step number the launch begins at (the ring of tags in the kernel depends on its parity) */
+ * instead of 256 the walks fall into cycles every few steps (detection and escape jumps, counted in *escapes).
+ * `start`: the step number the launch begins at. A checkpoint step is one whose number is a multiple of KANG_CK_PERIOD, while the kernel
+ * alternates the direction of its pass with the rounds of the launch: an odd start puts the checkpoints on the rounds of the other direction. */
 static bool test_kang_one(gpu_session *s, unsigned R, u64 dp_mask, int ROUNDS, u64 start, u64 *escapes)
 {
     kang_state *ks = kang_make_test_state(40, 1);
@@ -222,26 +223,27 @@ static bool test_kang_one(gpu_session *s, unsigned R, u64 dp_mask, int ROUNDS, u
     w1->round = w2->round = start;
     if (ok) s->gstep = start;
     for (int i = 1; i < K; i += 2) w1->lastdp[i] = w2->lastdp[i] = 0 - ((1ULL << 32) - 4);
-    uint32_t *st = pz_xcalloc((size_t)K * KSTRIDE, 4), *back = pz_xcalloc((size_t)K * KSTRIDE, 4);
-    for (int i = 0; i < K; i++) pack_state(st + (size_t)i * KSTRIDE, w1, i);
+    uint32_t *st = pz_xcalloc((size_t)K * KANG_STATE_WORDS, 4), *back = pz_xcalloc((size_t)K * KANG_STATE_WORDS, 4);
+    for (int i = 0; i < K; i++) pack_state(st + (size_t)i * KANG_STATE_WORDS, w1, i);
     uint32_t ndp = 0, nrl = 0;
-    if (ok) ok = rt_write(s->c, s->b_state, 0, st, (size_t)K * KSTRIDE * 4);
+    if (ok) ok = rt_write(s->c, s->b_state, 0, st, (size_t)K * KANG_STATE_WORDS * 4);
     if (ok) ok = gpu_kang_run(s, &ks->P, ROUNDS, &ndp, &nrl);
-    if (ok) ok = rt_read(s->c, s->b_state, 0, back, (size_t)K * KSTRIDE * 4);
-    if (ok && (ndp > s->dps_cap || nrl > s->rl_cap)) ok = false, s->mismatch = true;
+    if (ok) ok = rt_read(s->c, s->b_state, 0, back, (size_t)K * KANG_STATE_WORDS * 4);
+    if (ok && (ndp > s->dps_cap || nrl > s->rlist_cap)) ok = false, s->mismatch = true;
     if (!ok) ndp = nrl = 0;                                  /* a device that answers nonsense must not decide how much we allocate */
-    uint32_t *dpd = pz_xcalloc(ndp + 1, 40), *rld = pz_xcalloc(nrl + 1, 4);
-    if (ok && ndp) ok = rt_read(s->c, s->b_dps, 0, dpd, (size_t)ndp * 40);
-    if (ok && nrl) ok = rt_read(s->c, s->b_rl, 0, rld, (size_t)nrl * 4);
+    enum { DPB = KANG_DP_WORDS * 4 };                        /* bytes of a distinguished point of the device */
+    uint32_t *dpd = pz_xcalloc(ndp + 1, DPB), *rld = pz_xcalloc(nrl + 1, 4);
+    if (ok && ndp) ok = rt_read(s->c, s->b_dps, 0, dpd, (size_t)ndp * DPB);
+    if (ok && nrl) ok = rt_read(s->c, s->b_rlist, 0, rld, (size_t)nrl * 4);
     if (ok) {
         for (int r = 0; r < ROUNDS; r++) {
             kang_round_base(w2);
             for (int i = 0; i < K; i++) *escapes += w2->jidx[i] >= R;
         }
         for (int i = 0; i < K && ok; i++) {
-            uint32_t ref[KSTRIDE];
+            uint32_t ref[KANG_STATE_WORDS];
             pack_state(ref, w2, i);
-            if (memcmp(ref, back + (size_t)i * KSTRIDE, KSTRIDE * 4) != 0) {
+            if (memcmp(ref, back + (size_t)i * KANG_STATE_WORDS, KANG_STATE_WORDS * 4) != 0) {
                 rt_log(PZ_LOG_ERR, "GPU kangaroo self-test: state of kangaroo %d differs from the CPU", i);
                 ok = false;
                 s->mismatch = true;
@@ -250,18 +252,18 @@ static bool test_kang_one(gpu_session *s, unsigned R, u64 dp_mask, int ROUNDS, u
         if (ok && (int)ndp != w2->ndp) { rt_log(PZ_LOG_ERR, "GPU kangaroo self-test: %u distinguished points against %d on the CPU", ndp, w2->ndp); ok = false; s->mismatch = true; }
         if (ok && (int)nrl != w2->nrestart) { rt_log(PZ_LOG_ERR, "GPU kangaroo self-test: %u restarts against %d on the CPU", nrl, w2->nrestart); ok = false; s->mismatch = true; }
         if (ok) {
-            uint32_t *cpu = pz_xcalloc((size_t)w2->ndp + 1, 40);
+            uint32_t *cpu = pz_xcalloc((size_t)w2->ndp + 1, DPB);
             for (int i = 0; i < w2->ndp; i++) {
-                uint32_t *o = cpu + (size_t)i * 10;
+                uint32_t *o = cpu + (size_t)i * KANG_DP_WORDS;
                 o[0] = (uint32_t)w2->dpbuf[i].tagk; o[1] = (uint32_t)(w2->dpbuf[i].tagk >> 32);
                 for (int j = 0; j < 3; j++) { o[2 + 2 * j] = (uint32_t)w2->dpbuf[i].d.w[j]; o[3 + 2 * j] = (uint32_t)(w2->dpbuf[i].d.w[j] >> 32); }
                 o[8] = (uint32_t)w2->dpidx[i];
                 o[9] = 0;
             }
-            for (uint32_t i = 0; i < ndp; i++) dpd[i * 10 + 9] = 0;
-            qsort(dpd, ndp, 40, cmp_dp);
-            qsort(cpu, (size_t)w2->ndp, 40, cmp_dp);
-            if (memcmp(dpd, cpu, (size_t)ndp * 40) != 0) { rt_log(PZ_LOG_ERR, "GPU kangaroo self-test: distinguished points differ from the CPU"); ok = false; s->mismatch = true; }
+            for (uint32_t i = 0; i < ndp; i++) dpd[i * KANG_DP_WORDS + 9] = 0;
+            qsort(dpd, ndp, DPB, cmp_dp);
+            qsort(cpu, (size_t)w2->ndp, DPB, cmp_dp);
+            if (memcmp(dpd, cpu, (size_t)ndp * DPB) != 0) { rt_log(PZ_LOG_ERR, "GPU kangaroo self-test: distinguished points differ from the CPU"); ok = false; s->mismatch = true; }
             free(cpu);
             uint32_t *rc = pz_xcalloc((size_t)w2->nrestart + 1, 4);
             for (int i = 0; i < w2->nrestart; i++) rc[i] = (uint32_t)w2->restart[i];
@@ -286,7 +288,7 @@ bool gpu_test_kang(gpu_session *s)
     /* a DP every 64 steps on average and past the first checkpoint step after 64 (restarts of the walkers that have been
      * without a DP for long) ... */
     if (!test_kang_one(s, KANG_R, 63, 72, 0, &esc)) return false;
-    /* ... launches that begin and end on odd step numbers (the tags of the two previous points sit in a ring indexed by the parity) */
+    /* ... launches of an odd number of rounds, and from an odd step number (see `start` above) */
     if (!test_kang_one(s, KANG_R, 63, 74, 1, &esc) || !test_kang_one(s, KANG_R, 63, 75, 0, &esc) || !test_kang_one(s, KANG_R, 63, 75, 1, &esc)) return false;
     esc = 0;
     /* ... then 4 jumps: cycles and escapes over several checkpoint periods */
@@ -367,7 +369,7 @@ static void *rnd_thread(void *p)
 static int gpu_policy_selftest(void)
 {
     int fails = 0;
-#define PCHK(cond) do { if (!(cond)) { fails++; printf("  GPU recovery: check failed at line %d: %s\n", __LINE__, #cond); } } while (0)
+#define PCHK(cond) do { if (!(cond)) { fails++; printf("  GPU recovery: check failed (%s:%d)\n", __FILE__, __LINE__); } } while (0)
     /* a quarter of the launch, never less than one */
     PCHK(gpu_launch_after_failure(4096) == 1024 && gpu_launch_after_failure(8) == 2 && gpu_launch_after_failure(4) == 1);
     PCHK(gpu_launch_after_failure(3) == 1 && gpu_launch_after_failure(2) == 1 && gpu_launch_after_failure(1) == 1 && gpu_launch_after_failure(0) == 1);

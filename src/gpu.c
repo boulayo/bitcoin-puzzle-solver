@@ -109,7 +109,7 @@ int gpu_count_usable(void)
 
 void gpu_session_release(gpu_session *s)
 {
-    rt_buf *bufs[] = {s->b_prm, s->b_gtab, s->b_hits, s->b_state, s->b_jump, s->b_dps, s->b_flags, s->b_rc, s->b_rl, s->b_hist};
+    rt_buf *bufs[] = {s->b_prm, s->b_gtab, s->b_hits, s->b_state, s->b_jump, s->b_dps, s->b_dpcount, s->b_rcount, s->b_rlist, s->b_hist};
     for (size_t i = 0; i < sizeof bufs / sizeof *bufs; i++) rt_buf_free(bufs[i]);
     rt_kern_free(s->kern);
     rt_kern_free(s->kstep);
@@ -172,13 +172,12 @@ bool gpu_linear_prepare_variant(gpu_session *s, int variant)
     make_gtab(tab, half);
     s->b_gtab = rt_buf_new(s->c, (size_t)half * 16 * 4, tab);
     free(tab);
-    s->b_prm = rt_buf_new(s->c, 64 * 4, NULL);
-    s->b_hits = rt_buf_new(s->c, (2 + 2 * 64) * 4, NULL);
+    s->b_prm = rt_buf_new(s->c, LIN_PRM_WORDS * 4, NULL);
+    s->b_hits = rt_buf_new(s->c, (2 + 2 * LIN_MAX_HITS) * 4, NULL);
     if (!s->b_gtab || !s->b_prm || !s->b_hits) return false;
-    /* thread budget: compute units x 256 (two resident blocks of 128 per SM, what the registers of the plain CUDA kernel allow), or as many
-     * blocks as a register-capped variant keeps resident; bounded by the private scratch of a work-item in a quarter of the device memory,
-     * counted as two arrays of half+1 field elements plus slack (the kernel with the fused inversion keeps one array of half: the count
-     * has room to spare) */
+    /* work-items: 256 per compute unit (two resident blocks of 128 per SM, what the registers of the plain CUDA kernel allow), or as many
+     * blocks as a register-capped variant keeps resident; bounded by the private arrays of the work-items in a quarter of the device
+     * memory, counted as two arrays of half+1 field elements plus slack (the kernel keeps one array of half: room to spare) */
     size_t item_bytes = (size_t)(half + 1) * 64 + 4096;
     size_t t = (size_t)s->info.cu * (VAR_MINB(variant) ? 128 * (size_t)VAR_MINB(variant) : 256);
     size_t by_mem = (size_t)(s->info.gmem / 4 / item_bytes);
@@ -203,7 +202,7 @@ bool gpu_linear_run(gpu_session *s, const u8 target[20], lin_launch *L)
     if (T > s->T_max) { L->ngroups = (uint32_t)((total_groups + s->T_max - 1) / s->T_max); T = (total_groups + L->ngroups - 1) / L->ngroups; }
     L->T = (size_t)T;
 
-    uint32_t prm[64];
+    uint32_t prm[LIN_PRM_WORDS];
     memset(prm, 0, sizeof prm);
     pz_u256 center = L->key_start;
     pz_u256_add_u64(&center, &center, HALFK);
@@ -224,14 +223,14 @@ bool gpu_linear_run(gpu_session *s, const u8 target[20], lin_launch *L)
     rt_arg_buf(s->kern, 0, s->b_prm);
     rt_arg_buf(s->kern, 1, s->b_gtab);
     rt_arg_buf(s->kern, 2, s->b_hits);
-    rt_arg_u32(s->kern, 3, 64);
+    rt_arg_u32(s->kern, 3, LIN_MAX_HITS);
     if (!rt_run(s->c, s->kern, L->T)) return false;
     uint32_t hdr[2];
     if (!rt_read(s->c, s->b_hits, 0, hdr, 8)) return false;
-    L->nhits = hdr[0] > 64 ? 64 : hdr[0];
-    L->err = hdr[1] | (hdr[0] > 64);                          /* more hits than the buffer holds: the block is scanned again on the CPU */
+    L->nhits = hdr[0] > LIN_MAX_HITS ? LIN_MAX_HITS : hdr[0];
+    L->err = hdr[1] | (hdr[0] > LIN_MAX_HITS);                /* more hits than the buffer holds: the block is scanned again on the CPU */
     if (L->nhits) {
-        uint32_t pairs[128];
+        uint32_t pairs[2 * LIN_MAX_HITS];
         if (!rt_read(s->c, s->b_hits, 8, pairs, L->nhits * 8u)) return false;
         for (uint32_t i = 0; i < L->nhits; i++) L->hits[i] = (u64)pairs[2 * i] | (u64)pairs[2 * i + 1] << 32;
     }
@@ -527,7 +526,8 @@ static void *gpu_linear_thread(void *p)
         double dt = launch_end - launch_start;
         u64 covered = c.nkeys;
         if (L.err) {
-            pz_log(PZ_LOG_WARN, "GPU[%d] %s: numeric anomaly in the block, rescanning on the CPU", s->info.index, s->info.name);
+            pz_log(PZ_LOG_WARN, "GPU[%d] %s: the kernel left a block to the CPU (an exceptional point, or more than %d candidates)", s->info.index,
+                   s->info.name, LIN_MAX_HITS);
             covered = cpu_scan_claim(r, &hits);                /* which reports every near miss of the block, those of the GPU too */
         } else {
             for (uint32_t i = 0; i < L.nhits; i++) {
@@ -537,7 +537,7 @@ static void *gpu_linear_thread(void *p)
             }
         }
         if (!canary_complete(&cy, r->sched, &c, covered, hits.near)) break;     /* the device misses keys */
-        GPU_UNITS_STAMP(&r->ws[s->widx], c.nkeys);
+        GPU_UNITS_STAMP(&r->ws[s->widx], covered);
         if (c.nkeys == (want & ~(u64)1023)) ngroups = gpu_launch_resize(ngroups, dt, s->launch_s, 0.005, 4096);
     }
     canary_free(&cy);
@@ -580,14 +580,12 @@ void gpu_linear_join(gpu_session *s, int n)
 
 /* ---------------- kangaroo ---------------- */
 
-#define JSTRIDE KANG_JUMP_WORDS     /* words of an entry of the jump table on the device (pz_kang.h) */
-
 /* The buffers of a herd, not the compiled kernel: the self-tests prepare and release many times with the same kernel. */
 void gpu_kang_release_buffers(gpu_session *s)
 {
-    rt_buf_free(s->b_state); rt_buf_free(s->b_jump); rt_buf_free(s->b_dps); rt_buf_free(s->b_flags); rt_buf_free(s->b_rc); rt_buf_free(s->b_rl);
+    rt_buf_free(s->b_state); rt_buf_free(s->b_jump); rt_buf_free(s->b_dps); rt_buf_free(s->b_dpcount); rt_buf_free(s->b_rcount); rt_buf_free(s->b_rlist);
     rt_buf_free(s->b_hist);
-    s->b_state = s->b_jump = s->b_dps = s->b_flags = s->b_rc = s->b_rl = s->b_hist = NULL;
+    s->b_state = s->b_jump = s->b_dps = s->b_dpcount = s->b_rcount = s->b_rlist = s->b_hist = NULL;
 }
 
 void gpu_kang_release(gpu_session *s)
@@ -601,7 +599,7 @@ void gpu_kang_release(gpu_session *s)
 
 /* Builds the kernel for s->NK kangaroos per work-item and the buffers for T work-items; a launch runs at most
  * `hist_rounds` rounds (the depth of the jump history, 16 bits per walker and round). The kernel of the variant s->kvar that an earlier
- * preparation built is kept (on CUDA a build is a JIT compilation by the driver): the start-up tests prepare it seven times. */
+ * preparation built is kept (on CUDA a build is a JIT compilation by the driver): the start-up tests prepare it several times. */
 bool gpu_kang_prepare(gpu_session *s, const kang_params_t *P, int T, uint32_t hist_rounds)
 {
     if (s->kprog && s->kprog_var != s->kvar) gpu_kang_release(s);
@@ -617,24 +615,24 @@ bool gpu_kang_prepare(gpu_session *s, const kang_params_t *P, int T, uint32_t hi
     s->gstep = 0;
     size_t K = (size_t)T * s->NK;
     const unsigned nj = P->R + KANG_NESC;
-    uint32_t *jt = pz_xcalloc((size_t)nj * JSTRIDE, 4);
+    uint32_t *jt = pz_xcalloc((size_t)nj * KANG_JUMP_WORDS, 4);
     for (unsigned j = 0; j < nj; j++) {
-        pack_fe(jt + j * JSTRIDE, &P->jx[j]);
-        pack_fe(jt + j * JSTRIDE + 8, &P->jy[j]);
-        for (int w = 0; w < 4; w++) jt[j * JSTRIDE + 16 + w] = (uint32_t)(P->jv[j] >> (32 * w));
+        pack_fe(jt + j * KANG_JUMP_WORDS, &P->jx[j]);
+        pack_fe(jt + j * KANG_JUMP_WORDS + 8, &P->jy[j]);
+        for (int w = 0; w < 4; w++) jt[j * KANG_JUMP_WORDS + 16 + w] = (uint32_t)(P->jv[j] >> (32 * w));
     }
-    s->b_jump = rt_buf_new(s->c, (size_t)nj * JSTRIDE * 4, jt);
+    s->b_jump = rt_buf_new(s->c, (size_t)nj * KANG_JUMP_WORDS * 4, jt);
     free(jt);
     s->dps_cap = 1u << 20;
-    s->rl_cap = 1u << 14;
-    s->b_state = rt_buf_new(s->c, K * KSTRIDE * 4, NULL);
-    s->b_dps = rt_buf_new(s->c, (size_t)s->dps_cap * 40, NULL);
-    s->b_flags = rt_buf_new(s->c, 4, NULL);
-    s->b_rc = rt_buf_new(s->c, 4, NULL);
-    s->b_rl = rt_buf_new(s->c, (size_t)s->rl_cap * 4, NULL);
+    s->rlist_cap = 1u << 14;
+    s->b_state = rt_buf_new(s->c, K * KANG_STATE_WORDS * 4, NULL);
+    s->b_dps = rt_buf_new(s->c, (size_t)s->dps_cap * KANG_DP_WORDS * 4, NULL);
+    s->b_dpcount = rt_buf_new(s->c, 4, NULL);
+    s->b_rcount = rt_buf_new(s->c, 4, NULL);
+    s->b_rlist = rt_buf_new(s->c, (size_t)s->rlist_cap * 4, NULL);
     s->b_hist = rt_buf_new(s->c, K * hist_rounds * 2, NULL);
-    s->mem_used = (size_t)nj * JSTRIDE * 4 + K * KSTRIDE * 4 + (size_t)s->dps_cap * 40 + 8 + (size_t)s->rl_cap * 4 + K * hist_rounds * 2;
-    return s->b_jump && s->b_state && s->b_dps && s->b_flags && s->b_rc && s->b_rl && s->b_hist;
+    s->mem_used = (size_t)nj * KANG_JUMP_WORDS * 4 + K * KANG_STATE_WORDS * 4 + (size_t)s->dps_cap * KANG_DP_WORDS * 4 + 8 + (size_t)s->rlist_cap * 4 + K * hist_rounds * 2;
+    return s->b_jump && s->b_state && s->b_dps && s->b_dpcount && s->b_rcount && s->b_rlist && s->b_hist;
 }
 
 /* One kernel launch of `rounds` rounds; returns the DP and restart counts. */
@@ -642,14 +640,14 @@ bool gpu_kang_run(gpu_session *s, const kang_params_t *P, uint32_t rounds, uint3
 {
     if (rounds > s->hist_rounds) rounds = s->hist_rounds;
     const uint32_t zero = 0;
-    if (!rt_write(s->c, s->b_flags, 0, &zero, 4) || !rt_write(s->c, s->b_rc, 0, &zero, 4)) return false;
+    if (!rt_write(s->c, s->b_dpcount, 0, &zero, 4) || !rt_write(s->c, s->b_rcount, 0, &zero, 4)) return false;
     rt_kern *k = s->kstep;
     rt_arg_buf(k, 0, s->b_state);
     rt_arg_buf(k, 1, s->b_jump);
     rt_arg_buf(k, 2, s->b_dps);
-    rt_arg_buf(k, 3, s->b_flags);
-    rt_arg_buf(k, 4, s->b_rl);
-    rt_arg_buf(k, 5, s->b_rc);
+    rt_arg_buf(k, 3, s->b_dpcount);
+    rt_arg_buf(k, 4, s->b_rlist);
+    rt_arg_buf(k, 5, s->b_rcount);
     rt_arg_buf(k, 6, s->b_hist);
     rt_arg_u32(k, 7, rounds);
     rt_arg_u32(k, 8, (uint32_t)P->dp_mask);
@@ -657,13 +655,13 @@ bool gpu_kang_run(gpu_session *s, const kang_params_t *P, uint32_t rounds, uint3
     rt_arg_u32(k, 10, (uint32_t)P->cap_since);
     rt_arg_u32(k, 11, (uint32_t)(P->cap_since >> 32));
     rt_arg_u32(k, 12, (uint32_t)s->dps_cap);
-    rt_arg_u32(k, 13, (uint32_t)s->rl_cap);
+    rt_arg_u32(k, 13, (uint32_t)s->rlist_cap);
     rt_arg_u32(k, 14, P->R);
     rt_arg_u32(k, 15, (uint32_t)s->gstep);
     rt_arg_u32(k, 16, (uint32_t)(s->gstep >> 32));
     if (!rt_run(s->c, k, (size_t)s->T)) return false;
     s->gstep += rounds;
-    return rt_read(s->c, s->b_flags, 0, ndp, 4) && rt_read(s->c, s->b_rc, 0, nrl, 4);
+    return rt_read(s->c, s->b_dpcount, 0, ndp, 4) && rt_read(s->c, s->b_rcount, 0, nrl, 4);
 }
 
 int gpu_kangaroo_start(run_ctx *r, gpu_session **out, int *k_total)
@@ -676,7 +674,7 @@ int gpu_kangaroo_start(run_ctx *r, gpu_session **out, int *k_total)
     *out = arr;
     for (int i = 0; i < n; i++) {
         gpu_session *s = &arr[i];
-        size_t t = gpu_kang_threads(s);
+        size_t t = gpu_kang_items(s);
         /* small ranges: no more GPU kangaroos than about sqrt(W)/256, so that each still walks a meaningful distance */
         if ((long double)t * s->NK > sqrt_w / 256.0L) {
             long double cap = sqrt_w / 256.0L / s->NK;
@@ -698,9 +696,9 @@ static bool kang_gpu_boot(gpu_session *s, kang_state *ks, kang_worker **mirror, 
     if (*mirror) kang_worker_free(*mirror);
     *mirror = kang_worker_new(ks, K, stream);
     kang_herd_start(ks, *mirror, s->r->sys.ncpu, stream);   /* the walkers of the last run first */
-    uint32_t *st = pz_xcalloc((size_t)K * KSTRIDE, 4);
-    for (int i = 0; i < K; i++) pack_state(st + (size_t)i * KSTRIDE, *mirror, i);
-    const bool ok = rt_write(s->c, s->b_state, 0, st, (size_t)K * KSTRIDE * 4);
+    uint32_t *st = pz_xcalloc((size_t)K * KANG_STATE_WORDS, 4);
+    for (int i = 0; i < K; i++) pack_state(st + (size_t)i * KANG_STATE_WORDS, *mirror, i);
+    const bool ok = rt_write(s->c, s->b_state, 0, st, (size_t)K * KANG_STATE_WORDS * 4);
     free(st);
     return ok;
 }
@@ -708,10 +706,10 @@ static bool kang_gpu_boot(gpu_session *s, kang_state *ks, kang_worker **mirror, 
 /* A new start for walker idx of the herd: in the mirror, then on the device. False when the device does not take it. */
 static bool kang_gpu_restart(gpu_session *s, kang_state *ks, kang_worker *mirror, uint32_t idx)
 {
-    uint32_t st[KSTRIDE];
+    uint32_t st[KANG_STATE_WORDS];
     kang_restart_one(ks, mirror, (int)idx);
     pack_state(st, mirror, (int)idx);
-    return rt_write(s->c, s->b_state, (size_t)idx * KSTRIDE * 4, st, KSTRIDE * 4);
+    return rt_write(s->c, s->b_state, (size_t)idx * KANG_STATE_WORDS * 4, st, KANG_STATE_WORDS * 4);
 }
 
 /* gpu_device_error's rebuild for the kangaroo: a fresh herd, from other starting points than every earlier one of the device */
@@ -738,7 +736,7 @@ static void *gpu_kang_thread(void *p)
         pz_log(PZ_LOG_INFO, "GPU[%d]: %s kangaroos (%s work-items x %d), memory used %s", s->info.index, pz_fmt_u64((u64)K, kt, sizeof kt),
                pz_fmt_u64((u64)T, tt, sizeof tt), s->NK, gpu_fmt_devused(&s->info, s->mem_used, mu, sizeof mu));
     }
-    uint32_t *dpraw = pz_xcalloc((size_t)s->dps_cap, 40), *rlraw = pz_xcalloc((size_t)s->rl_cap, 4);
+    uint32_t *dpraw = pz_xcalloc((size_t)s->dps_cap, KANG_DP_WORDS * 4), *rlraw = pz_xcalloc((size_t)s->rlist_cap, 4);
     dp_rec *recs = pz_xcalloc((size_t)s->dps_cap, sizeof(dp_rec));
     bool *dups = pz_xcalloc((size_t)s->dps_cap, sizeof(bool));
     /* keep the expected number of DPs per launch well below the device buffer */
@@ -761,24 +759,24 @@ static void *gpu_kang_thread(void *p)
         mirror->round = s->gstep;               /* restarts below start counting from here */
         uint32_t nd = ndp > s->dps_cap ? (uint32_t)s->dps_cap : ndp;
         if (ndp > s->dps_cap) atomic_fetch_add(&ks->dropped, ndp - s->dps_cap);
-        uint32_t nr = nrl > s->rl_cap ? (uint32_t)s->rl_cap : nrl;
-        if (nd && !rt_read(s->c, s->b_dps, 0, dpraw, (size_t)nd * 40)) goto device_error;
-        if (nr && !rt_read(s->c, s->b_rl, 0, rlraw, (size_t)nr * 4)) goto device_error;
+        uint32_t nr = nrl > s->rlist_cap ? (uint32_t)s->rlist_cap : nrl;
+        if (nd && !rt_read(s->c, s->b_dps, 0, dpraw, (size_t)nd * KANG_DP_WORDS * 4)) goto device_error;
+        if (nr && !rt_read(s->c, s->b_rlist, 0, rlraw, (size_t)nr * 4)) goto device_error;
         uint32_t nv = 0;                                   /* the records of walkers of the herd (a device that passed its self-test writes no other) */
         for (uint32_t i = 0; i < nd; i++) {
-            const uint32_t *o = dpraw + (size_t)i * 10;
+            const uint32_t *o = dpraw + (size_t)i * KANG_DP_WORDS;
             if (o[8] >= (uint32_t)K) continue;
             recs[nv].tagk = (u64)o[0] | (u64)o[1] << 32;
             for (int j = 0; j < 3; j++) recs[nv].d.w[j] = (u64)o[2 + 2 * j] | (u64)o[3 + 2 * j] << 32;
             kang_dp_recode(mirror, &recs[nv], (int)o[8]);
-            dpraw[(size_t)nv++ * 10 + 8] = o[8];               /* the walker of record nv for the restarts below (raw record nv <= i is read already) */
+            dpraw[(size_t)nv++ * KANG_DP_WORDS + 8] = o[8];    /* the walker of record nv for the restarts below (raw record nv <= i is read already) */
         }
         GPU_UNITS_STAMP(&r->ws[s->widx], (u64)K * rounds);
         bool solved = nv && kang_insert_dps(ks, recs, (int)nv, dups);
         if (solved) break;
         for (uint32_t i = 0; i < nv; i++) {
             if (!dups[i]) continue;
-            if (!kang_gpu_restart(s, ks, mirror, dpraw[(size_t)i * 10 + 8])) goto device_error;
+            if (!kang_gpu_restart(s, ks, mirror, dpraw[(size_t)i * KANG_DP_WORDS + 8])) goto device_error;
             atomic_fetch_add(&ks->dups, 1);
         }
         for (uint32_t i = 0; i < nr; i++) {
@@ -797,20 +795,20 @@ static void *gpu_kang_thread(void *p)
     }
     if (whole) {                                           /* for the next run (kang_herd_save): the distances and signs of the device */
         enum { CHUNK = 65536 };                            /* read back a part at a time: 8 MiB, not the whole state */
-        uint32_t *st = pz_xcalloc((size_t)CHUNK * KSTRIDE, 4);
+        uint32_t *st = pz_xcalloc((size_t)CHUNK * KANG_STATE_WORDS, 4);
         bool ok = true;
         for (int i0 = 0; ok && i0 < K; i0 += CHUNK) {
             const int n = K - i0 < CHUNK ? K - i0 : CHUNK;
-            ok = rt_read(s->c, s->b_state, (size_t)i0 * KSTRIDE * 4, st, (size_t)n * KSTRIDE * 4);
+            ok = rt_read(s->c, s->b_state, (size_t)i0 * KANG_STATE_WORDS * 4, st, (size_t)n * KANG_STATE_WORDS * 4);
             for (int i = 0; ok && i < n; i++) {
-                const uint32_t *o = st + (size_t)i * KSTRIDE;
+                const uint32_t *o = st + (size_t)i * KANG_STATE_WORDS;
                 for (int j = 0; j < 3; j++) mirror->d[i0 + i].w[j] = (u64)o[16 + 2 * j] | (u64)o[17 + 2 * j] << 32;
                 mirror->sigma[i0 + i] = o[23] ? -1 : 1;
             }
         }
         mirror->vsync = NULL;                              /* the mirror is the device's now */
         if (ok) kang_herd_put(ks, mirror);
-        pz_secure_zero(st, (size_t)CHUNK * KSTRIDE * 4), free(st);
+        pz_secure_zero(st, (size_t)CHUNK * KANG_STATE_WORDS * 4), free(st);
     }
     free(dpraw); free(rlraw); free(recs); free(dups);
 done:

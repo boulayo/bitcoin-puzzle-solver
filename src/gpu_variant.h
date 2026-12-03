@@ -12,22 +12,20 @@
 
 /* Compile-time variants of the linear kernel: half-window (group = 2*half keys) | minimum resident blocks per SM << 16
  * (CUDA only: 4 caps the kernel at 128 registers, trading a few spills for more resident warps). The autotuner measures
- * them on the device and keeps the fastest. Bits 19 and up are free for a form of the kernel (the hash variants and the
- * interleaved loop of RESEARCH.md section 5, after 1.19.2, used them while a card timed them). */
+ * them on the device and keeps the fastest. Bits 19 and up are free. */
 #define VAR_HALF(v) ((v) & 0xFFFF)
 #define VAR_MINB(v) (((v) >> 16) & 7)
 
 /* Kangaroo kernel variants: kangaroos per work-item (NK: one field inversion is shared by NK steps, so larger is cheaper
  * in arithmetic but needs more private memory) | configuration << 16: 0 keeps the running product of the batch inversion
  * for every walker, 1 only for every other one (half the traffic for those products, half a field multiplication more per
- * step), 2 every fourth. Bit 20 is unused (it was the "tags once" form of 1.20.0 to 1.23.4), so the other codes keep their numbers.
- * Measured on the device like the linear variants. */
+ * step), 2 every fourth. Bits 20 to 23 are unused. Measured on the device like the linear variants. */
 #define KV_NK(v) ((v) & 0xFFFF)
 #define KV_CFG(v) (((v) >> 16) & 0xF)
-#define KV_L2(v) (((v) >> 24) & 1)            /* the herd is sized to fit the L2 cache (fewer work-items), see kang_l2_threads */
+#define KV_L2(v) (((v) >> 24) & 1)            /* the herd is sized to fit the L2 cache (fewer work-items), see kang_l2_items */
 #define KV_KERNEL(v) ((v) & 0xFFFFF)          /* NK | cfg << 16: what the kernel build takes (modules.txt: cfg) */
 #define KV_L2FLAG (1 << 24)
-#define KV_WIDE(v) (((v) >> 25) & 3)          /* a herd wider than the default one (more work-items), see kang_wide_threads_for */
+#define KV_WIDE(v) (((v) >> 25) & 3)          /* a herd wider than the default one (more work-items), see kang_wide_items */
 #define KV_WIDEFLAG(w) ((w) << 25)
 enum { KV_WIDE_X4 = 1, KV_WIDE_X8 = 2, KV_WIDE_FULL = 3 };   /* OpenCL: 4 or 8 times the work-items; CUDA: 512 per SM past the cap */
 

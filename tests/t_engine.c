@@ -162,7 +162,7 @@ static void engine_check_zero_denominators(const cpu_engine *e)
 }
 
 /* Ranges ending at the group order: a key that is 0 mod n has no point and a window centre can be the point at
- * infinity; neither may crash or corrupt the batch (this used to overrun the hash batch in the vector engines) */
+ * infinity; neither may crash or overrun the hash batch */
 static void engine_check_group_order(const cpu_engine *e)
 {
     const u64 G = e->granule;
@@ -248,7 +248,7 @@ static void engine_check_stop_flag(const cpu_engine *e)
 }
 
 /* An engine that misses keys: the hits of the engine it wraps (g_wrapped) at the offsets that g_drop names are not reported. The quick
- * check must refuse every such engine; it used to plant a single key, on one side of the centre of one window. */
+ * check must refuse every such engine: it plants a key on both sides of the centre and in every window. */
 static const cpu_engine *g_wrapped;
 static bool (*g_drop)(u64 off);
 typedef struct { const scan_job *job; pz_u256 start; } droprec;

@@ -38,7 +38,7 @@ static __attribute__((noinline)) PZ_VABI void kv_normalize(pz_fev *r) { pz_fev_n
 
 /* y3 = lam * t - y. With IFMA the subtrahend goes into the product as the constant K1 - y (pz_fev_mul_add) and the result comes
  * out tight: the subtraction and the carry pass of kv_canon on y3 are saved, a stage of the chain of the step. With 29-bit limbs
- * the lazy difference (no carries) goes to kv_canon as before. */
+ * the lazy difference (no carries) goes to kv_canon. */
 static inline PZ_VABI void kv_mul_sub(pz_fev *r, const pz_fev *lam, const pz_fev *t, const pz_fev *y)
 {
 #ifdef PZ_FEV_IFMA
@@ -78,11 +78,9 @@ PZ_VABI void kv_canon(pz_fev *x3, pz_fev *y3)
  * that a - c is a + (K1 - c) and its carries: pz_fev_sub less one operation per limb, the same limbs. */
 static inline PZ_VABI void kv_sub_jump(pz_fev *r, const pz_fev *a, const pz_fev *nc)
 {
-#ifdef PZ_FEV_IFMA
     pz_fev_add(r, a, nc);
-#else
-    pz_fev_add(r, a, nc);
-    pz_fev_carry_small(r);
+#ifndef PZ_FEV_IFMA
+    pz_fev_carry_small(r);          /* the addition of fev52.h carries already */
 #endif
 }
 

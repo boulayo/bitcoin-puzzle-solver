@@ -139,7 +139,7 @@ int rtcu_enumerate(rt_dev *out, int max, char *note, size_t nl)
         rt_dev *g = &out[n];
         memset(g, 0, sizeof *g);
         g->api = RT_CUDA;
-        g->cu_ordinal = i;
+        g->cuda_ordinal = i;
         g->is_gpu = true;
         cu.DeviceGetName(g->name, (int)sizeof g->name, d);
         size_t mem = 0;
@@ -168,7 +168,7 @@ int rtcu_enumerate(rt_dev *out, int max, char *note, size_t nl)
     return n;
 }
 
-static bool use_ctx(rt_ctx *c) { return cuok(cu.CtxSetCurrent((CUcontext)c->a), "cuCtxSetCurrent"); }
+static bool use_ctx(rt_ctx *c) { return cuok(cu.CtxSetCurrent((CUcontext)c->ctx), "cuCtxSetCurrent"); }
 
 bool rtcu_open(rt_ctx *c)
 {
@@ -179,14 +179,14 @@ bool rtcu_open(rt_ctx *c)
     }
     CUdevice d;
     CUcontext ctx = NULL;
-    if (!cuok(cu.DeviceGet(&d, c->dev.cu_ordinal), "cuDeviceGet") || !cuok(cu.CtxCreate(&ctx, CU_CTX_SCHED_BLOCKING_SYNC, d), "cuCtxCreate")) return false;
-    c->a = ctx;
+    if (!cuok(cu.DeviceGet(&d, c->dev.cuda_ordinal), "cuDeviceGet") || !cuok(cu.CtxCreate(&ctx, CU_CTX_SCHED_BLOCKING_SYNC, d), "cuCtxCreate")) return false;
+    c->ctx = ctx;
     return true;
 }
 
 void rtcu_close(rt_ctx *c)
 {
-    if (c->a) cu.CtxDestroy((CUcontext)c->a);
+    if (c->ctx) cu.CtxDestroy((CUcontext)c->ctx);
 }
 
 bool rtcu_build(rt_mod *m, rt_prog_id prog, int param)

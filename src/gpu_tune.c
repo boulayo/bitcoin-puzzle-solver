@@ -25,7 +25,7 @@ int gpu_variants_of(const rt_dev *d, const int **v)
 int gpu_default_variant(const rt_dev *d) { return d->api == RT_CUDA ? VAR_MAKE(256, 0) : VAR_MAKE(128, 0); }
 /* Work-items of a herd sized to take half the L2 cache with `nk` walkers each, in blocks of 128; 0 when the device has no
  * large cache. Never below 4 warps per SM (a herd smaller than that cannot hide latencies). */
-static size_t kang_l2_threads_for(const rt_dev *d, int nk)
+static size_t kang_l2_items(const rt_dev *d, int nk)
 {
     if (d->l2_bytes < KANG_L2_MIN || !d->cu) return 0;
     size_t t = (size_t)(d->l2_bytes / 2 / ((size_t)nk * KANG_WALKER_BYTES));
@@ -35,7 +35,7 @@ static size_t kang_l2_threads_for(const rt_dev *d, int nk)
 }
 #define KANG_ITEMS_MAX 32768                 /* work-items of the default herd at most */
 #define KANG_WIDE_WALKERS (32768u * 128)     /* walkers of a wide herd at most: as many as the default herd of CUDA (the host keeps a mirror of each) */
-static size_t kang_default_threads_for(const rt_dev *d)
+static size_t kang_default_items(const rt_dev *d)
 {
     size_t t = (size_t)d->cu * (d->api == RT_CUDA ? 512 : 64);
     return t > KANG_ITEMS_MAX ? KANG_ITEMS_MAX : t;
@@ -44,7 +44,7 @@ static size_t kang_default_threads_for(const rt_dev *d)
  * OpenCL, a compute unit is a whole CU or SM, which 64 work-items leave with no latency hiding), but at most 128 on an Intel GPU, whose compute unit
  * is one EU of 7 or 8 hardware threads. CUDA: 512 per SM past the cap of the default herd, which binds on cards of more than 64 SMs. At most
  * KANG_WIDE_WALKERS walkers. */
-static size_t kang_wide_threads_for(const rt_dev *d, int nk, int wide)
+static size_t kang_wide_items(const rt_dev *d, int nk, int wide)
 {
     size_t per = wide == KV_WIDE_X4 ? 256 : 512;
     if (d->api == RT_OPENCL && d->is_gpu && strstr(d->vendor, "Intel") && per > 128) per = 128;
@@ -54,11 +54,11 @@ static size_t kang_wide_threads_for(const rt_dev *d, int nk, int wide)
 }
 /* Work-items of the herd of a variant: the default herd, one sized to the L2 cache or a wide one, bounded by the state and the history of the
  * least depth in a sixth of the device memory. */
-size_t gpu_tune_kang_threads_for(const rt_dev *d, int nk, bool l2fit, int wide)
+size_t gpu_tune_kang_items(const rt_dev *d, int nk, bool l2fit, int wide)
 {
-    size_t t = l2fit ? kang_l2_threads_for(d, nk) : wide ? kang_wide_threads_for(d, nk, wide) : 0;
-    if (!t) t = kang_default_threads_for(d);
-    size_t by_mem = (size_t)(d->gmem / 6 / ((size_t)nk * (KSTRIDE * 4 + 2 * KANG_HIST_ROUNDS)));   /* state + history */
+    size_t t = l2fit ? kang_l2_items(d, nk) : wide ? kang_wide_items(d, nk, wide) : 0;
+    if (!t) t = kang_default_items(d);
+    size_t by_mem = (size_t)(d->gmem / 6 / ((size_t)nk * (KANG_STATE_WORDS * 4 + 2 * KANG_HIST_ROUNDS)));   /* state + history */
     if (t > by_mem) t = by_mem;
     if (t < 64) t = 64;
     if (t > KANG_ITEMS_MAX && !wide) t = KANG_ITEMS_MAX;
@@ -80,17 +80,17 @@ int gpu_kvariants_of(const rt_dev *d, int *out)
     for (int w = d->api == RT_CUDA ? KV_WIDE_FULL : KV_WIDE_X4; w <= (d->api == RT_CUDA ? KV_WIDE_FULL : KV_WIDE_X8); w++)
         for (int i = 0; i < nw; i++) {
             const int nk = KV_NK(wv[i]);
-            const size_t tw = gpu_tune_kang_threads_for(d, nk, false, w);
-            if (tw * 4 < gpu_tune_kang_threads_for(d, nk, false, 0) * 5) continue;                       /* not 25% more work-items than the default herd */
-            if (w == KV_WIDE_X8 && tw * 4 < gpu_tune_kang_threads_for(d, nk, false, KV_WIDE_X4) * 5) continue;   /* nor than the 4x herd */
+            const size_t tw = gpu_tune_kang_items(d, nk, false, w);
+            if (tw * 4 < gpu_tune_kang_items(d, nk, false, 0) * 5) continue;                       /* not 25% more work-items than the default herd */
+            if (w == KV_WIDE_X8 && tw * 4 < gpu_tune_kang_items(d, nk, false, KV_WIDE_X4) * 5) continue;   /* nor than the 4x herd */
             out[n++] = wv[i] | KV_WIDEFLAG(w);
         }
     if (d->l2_bytes >= KANG_L2_MIN) {
         for (int c = 0; c < 2; c++)
             for (size_t i = 0; i < sizeof KV_L2_NK / sizeof *KV_L2_NK; i++) {
                 const int nk = KV_L2_NK[i];
-                const size_t tl = kang_l2_threads_for(d, nk);
-                if (tl && tl * 4 < kang_default_threads_for(d) * 3) out[n++] = KV_MAKE(nk, c, 1, 0);   /* clearly fewer work-items than the default herd */
+                const size_t tl = kang_l2_items(d, nk);
+                if (tl && tl * 4 < kang_default_items(d) * 3) out[n++] = KV_MAKE(nk, c, 1, 0);   /* clearly fewer work-items than the default herd */
             }
     }
     return n;
@@ -126,8 +126,8 @@ void gpu_tune_key(const rt_dev *d, bool kang, char *out, size_t n)
     for (char *c = out; *c; c++) if (*c == '\n' || *c == '\r' || *c == '=') *c = '_';
 }
 
-/* The value of a line of gpu_tune.txt: the variant, then (since the launch length is tuned) a blank and the length of a launch in seconds;
- * a line without it, or with one out of range, keeps GPU_LAUNCH_S. The variant is 0 when the value is empty (pz_atoi skips a newline: an empty
+/* The value of a line of gpu_tune.txt: the variant, then a blank and the length of a launch in seconds; a line without the length, or
+ * with one out of range, keeps GPU_LAUNCH_S. The variant is 0 when the value is empty (pz_atoi skips a newline: an empty
  * value must not read the next line). */
 int gpu_tune_value(const char *e, double *launch_s)
 {
@@ -210,7 +210,7 @@ static int tune_begin(const rt_dev *d, bool kang, int idx, double *launch_s)
             }
             break;
         }
-        if (!told) rt_log(PZ_LOG_INFO, "GPU[%d]: waiting for the tuning of GPU[%d] (same model)", idx, other);
+        if (!told) rt_log(PZ_LOG_INFO, "GPU[%d]: waiting for the tuning of GPU[%d] (the same model)", idx, other);
         told = true;
         pthread_cond_wait(&g_tune_cv, &g_tune_mu);
     }
@@ -278,18 +278,18 @@ static double linear_measure_variant(gpu_session *s, int v)
 void gpu_tune_linear_set_variant(gpu_session *s, int v) { s->variant = v; }
 int gpu_tune_linear_code(const gpu_session *s) { return s->variant; }
 
-/* Work-items of the kangaroo kernel: CUDA keeps 512 threads per SM resident (126 registers: four blocks of 128),
- * OpenCL the historical 64 per compute unit, unless the tuner chose a herd sized to the L2 cache or a wide one (gpu_tune_kang_threads_for). */
-size_t gpu_kang_threads(const gpu_session *s) { return gpu_tune_kang_threads_for(&s->info, s->NK, s->l2fit, s->wide); }
+/* Work-items of the kangaroo kernel: 512 per SM with CUDA (126 registers: four blocks of 128 stay resident), 64 per compute unit with
+ * OpenCL, unless the tuner chose a herd sized to the L2 cache or a wide one (gpu_tune_kang_items). */
+size_t gpu_kang_items(const gpu_session *s) { return gpu_tune_kang_items(&s->info, s->NK, s->l2fit, s->wide); }
 
 /* The depth of the jump history of a herd of K walkers, that is the most rounds a launch can run: KANG_HIST_MAX while the history takes at
- * most an eighth of the device memory and the state with it at most the sixth that gpu_kang_threads allows, halved until it does, never
+ * most an eighth of the device memory and the state with it at most the sixth that gpu_kang_items allows, halved until it does, never
  * below KANG_HIST_ROUNDS (the herd is sized for that). Longer launches pay the fixed costs of a launch (the state read and written back, the
  * first batch products, the transfers and the wait) less often. */
 uint32_t gpu_kang_depth(const rt_dev *d, size_t K)
 {
     uint32_t depth = KANG_HIST_MAX;
-    while (depth > KANG_HIST_ROUNDS && (K * 2 * depth > d->gmem / 8 || K * (KSTRIDE * 4 + 2 * (size_t)depth) > d->gmem / 6)) depth /= 2;
+    while (depth > KANG_HIST_ROUNDS && (K * 2 * depth > d->gmem / 8 || K * (KANG_STATE_WORDS * 4 + 2 * (size_t)depth) > d->gmem / 6)) depth /= 2;
     return depth;
 }
 
@@ -312,17 +312,17 @@ static bool kang_probe_begin(gpu_session *s, kang_probe *p)
     if (!p->ks) return false;
     p->ks->P.dp_mask = ~0ULL >> 4;
     p->ks->P.cap_since = ~0ULL;
-    const int T = (int)gpu_kang_threads(s);
+    const int T = (int)gpu_kang_items(s);
     if (!gpu_kang_prepare(s, &p->ks->P, T, gpu_kang_depth(&s->info, (size_t)T * s->NK))) { kang_probe_end(s, p); return false; }
     const size_t K = (size_t)T * s->NK;
-    uint32_t *st = pz_xcalloc(K * KSTRIDE, 4);
+    uint32_t *st = pz_xcalloc(K * KANG_STATE_WORDS, 4);
     u64 x = 0x9E3779B97F4A7C15ULL;
     for (size_t i = 0; i < K; i++)
         for (int w = 0; w < 16; w++) {           /* x and y: random words, top word below 0xFFFFFFFF (so < p) */
             x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-            st[i * KSTRIDE + w] = (w == 7 || w == 15) ? (uint32_t)(x % 0xFFFFFFFFu) : (uint32_t)x;
+            st[i * KANG_STATE_WORDS + w] = (w == 7 || w == 15) ? (uint32_t)(x % 0xFFFFFFFFu) : (uint32_t)x;
         }
-    const bool ok = rt_write(s->c, s->b_state, 0, st, K * KSTRIDE * 4);
+    const bool ok = rt_write(s->c, s->b_state, 0, st, K * KANG_STATE_WORDS * 4);
     free(st);
     if (!ok) { kang_probe_end(s, p); return false; }
     p->K = K;
@@ -583,11 +583,11 @@ static void tune_measure(gpu_session *s, int idx, const tune_ops *op)
     {
         char r[32];
         const char *dname = op->name(op->def, db, sizeof db);
-        if (best == di) snprintf(why, sizeof why, "the default: no other variant >%.0f%% faster", margin_pct);
+        if (best == di) snprintf(why, sizeof why, "the default (none is >%.0f%% faster)", margin_pct);
         else if (rate[di] > 0) snprintf(why, sizeof why, "+%.1f%% over %s%s", 100.0 * (rate[best] / rate[di] - 1), op->entry, dname);
         else snprintf(why, sizeof why, "the default %s%s cannot run", op->entry, dname);
-        rt_log(PZ_LOG_INFO, "GPU[%d]: %s: %s%s, code %s (%s %s, %s; margin %.0f%%)", idx, op->head, op->entry, op->name(op->vs[best], nb, sizeof nb),
-               op->code_text(op->vs[best], cb, sizeof cb), pz_fmt_si(rate[best], r, sizeof r), op->unit, why, margin_pct);
+        rt_log(PZ_LOG_INFO, "GPU[%d]: %s: %s%s, code %s: %s %s, %s", idx, op->head, op->entry, op->name(op->vs[best], nb, sizeof nb),
+               op->code_text(op->vs[best], cb, sizeof cb), pz_fmt_si(rate[best], r, sizeof r), op->unit, why);
     }
     op->set(s, op->vs[best]);
     const bool ok = op->check(s);
@@ -639,9 +639,9 @@ void gpu_tune_linear_ops(const rt_dev *d, tune_ops *op)
                      .set = gpu_tune_linear_set_variant, .check = gpu_test_linear, .finish = gpu_linear_release_program, .code = gpu_tune_linear_code,
                      .name = gpu_variant_name, .code_text = gpu_variant_code, .at_length = linear_at_length, .size_unit = "groups per work-item",
                      .cached_fmt = "GPU[%d]: kernel with window %s (from earlier tuning)",
-                     .intro_fmt = "GPU[%d]: tuning the kernel (one time only: %d variants, the driver compiles them the first time)...",
-                     .head = "linear kernel tuning", .unit = "keys/s", .entry = "window ",
-                     .bad_check_fmt = "GPU[%d]: variant %s failed the correctness check: using the default and not saving the choice"};
+                     .intro_fmt = "GPU[%d]: tuning the linear kernel, once: %d variants (about a minute)...",
+                     .head = "linear kernel", .unit = "keys/s", .entry = "window ",
+                     .bad_check_fmt = "GPU[%d]: variant %s fails the correctness check: the default is used, nothing saved"};
     const int *vs;
     op->nv = gpu_variants_of(d, &vs);
     memcpy(op->vs, vs, (size_t)op->nv * sizeof *vs);
@@ -653,9 +653,9 @@ void gpu_tune_kang_ops(const rt_dev *d, tune_ops *op)
                      .set = gpu_tune_kang_set_variant, .check = gpu_test_kang, .code = gpu_tune_kang_code, .name = gpu_kvariant_name, .code_text = gpu_kvariant_code,
                      .at_length = kang_at_length, .size_unit = "rounds",
                      .cached_fmt = "GPU[%d]: kangaroo with %s (from earlier tuning)",
-                     .intro_fmt = "GPU[%d]: tuning the kangaroo kernel (one time only: %d variants)...",
-                     .head = "kangaroo tuning", .unit = "steps/s", .entry = "", .no_rate = "cannot run", .no_data_fmt = "%s: using the default %s",
-                     .bad_check_fmt = "GPU[%d]: variant %s failed the correctness check: using the default"};
+                     .intro_fmt = "GPU[%d]: tuning the kangaroo kernel, once: %d variants (about a minute)...",
+                     .head = "kangaroo kernel", .unit = "steps/s", .entry = "", .no_rate = "cannot run", .no_data_fmt = "%s: using the default %s",
+                     .bad_check_fmt = "GPU[%d]: variant %s fails the correctness check: the default is used, nothing saved"};
     op->nv = gpu_kvariants_of(d, op->vs);
 }
 
@@ -731,5 +731,5 @@ void gpu_doctor_cache(void)
         }
     }
     free(t);
-    if (!cnt) doctor_line('i', "no GPU kernel tuning saved for version %s: it is done the first time each GPU is used (20-60 s, one time only)", PZ_VERSION);
+    if (!cnt) doctor_line('i', "no GPU kernel tuning saved for version %s: each GPU is tuned the first time it is used (about a minute, once)", PZ_VERSION);
 }

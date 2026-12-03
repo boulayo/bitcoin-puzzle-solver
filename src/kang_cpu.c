@@ -355,7 +355,7 @@ void kang_bench_cpu(const sysinfo_t *s, double secs)
         else if (g_kmix) snprintf(use, sizeof use, "in use: %+.0f%% at the start-up measurement (PZ_KANG_MIX=0 turns it off)", 100.0 * g_kmix_gain);
         else if (g_env.kang_mix == 0) snprintf(use, sizeof use, "not used (PZ_KANG_MIX=0)");
         else snprintf(use, sizeof use, "not used (PZ_KANG_MIX=1 imposes it)");
-        snprintf(ln, sizeof ln, "  mixed: %s on the first thread of each core and %s on the other: %s steps/s, %+.0f%% against the best uniform setup; %s",
+        snprintf(ln, sizeof ln, "  mixed (%s on the first thread of each core, %s on the others): %s steps/s, %+.0f%% against the best above; %s",
                  KROUNDS[best_v].name, KROUNDS[vx86].name, pz_fmt_si(rm, cell_1, sizeof cell_1), 100.0 * (rm / best - 1.0), use);
         pz_fputs_wrap(stdout, ln, PZ_LINE_MAX, 4);
         putchar('\n');

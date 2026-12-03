@@ -77,72 +77,72 @@ static tg_res tg_run(const tg_scan_cfg *c, int cap, unsigned off, double settle,
     return o;
 }
 
-/* The columns of the table: threads, total, CPU, then one column per GPU (a switched-off GPU shows "off"). With more than 5 GPUs, or when
- * the row would not fit the terminal, one column with their sum, and the GPUs switched off are named at the end of the row. */
+/* The table: a first column of 12 (the CPU threads of the row, or its label), then columns of 9 for the total, the CPU and each GPU (a
+ * GPU that is switched off shows "off"): 77 columns with 5 GPUs. With more GPUs, or on a narrower terminal, one column has their sum
+ * and the GPUs switched off are named at the end of the row. The unit of the rates is said once, before the table. */
 #define TG_MAXCOLS 5
+#define TG_FIRST 14          /* the indent and the first column */
+#define TG_COL 9
 
 static bool tg_gpu_columns(const tg_scan_cfg *c)
 {
     if (c->ngpu > TG_MAXCOLS) return false;
     const int cols = pz_fd_terminal_cols(1), width = cols > 0 && cols <= PZ_LINE_MAX ? cols - 1 : PZ_LINE_MAX;
-    return 38 + 12 * c->ngpu + 19 <= width;      /* the widest row: 3 columns, the GPUs and "    normal priority" */
+    return TG_FIRST + TG_COL * (2 + c->ngpu) <= width;
 }
 
-/* A row of the table: never wrapped (its columns would no longer line up), without blanks at the end. */
-static void tg_row(const char *line, const char *tag)
+/* A row of the table: never wrapped (its columns would not line up), without blanks at the end. */
+static void tg_row(const char *line)
 {
     if (tg_silent) return;
     char b[400];
-    snprintf(b, sizeof b, "%s%s%s", line, tag && tag[0] ? "    " : "", tag ? tag : "");
+    pz_strlcpy(b, line, sizeof b);
     size_t l = strlen(b);
     while (l && b[l - 1] == ' ') b[--l] = 0;
     puts(b);
     fflush(stdout);
 }
 
-static void tg_header(const tg_scan_cfg *c)
+/* The header; `first` names what the first column of the rows holds. */
+static void tg_header(const tg_scan_cfg *c, const char *first)
 {
-    char line[300], unit[48];
-    size_t n = (size_t)snprintf(line, sizeof line, "  %-12s%12s%12s", "threads", "total", "CPU");
+    char line[300];
+    size_t n = (size_t)snprintf(line, sizeof line, "  %-*s%*s%*s", TG_FIRST - 2, first, TG_COL, "total", TG_COL, "CPU");
     if (tg_gpu_columns(c)) {
         for (int j = 0; j < c->ngpu; j++) {
             char h[16];
             snprintf(h, sizeof h, "GPU[%d]", c->gidx[j]);
-            n += (size_t)snprintf(line + n, sizeof line - n, "%12s", h);
+            n += (size_t)snprintf(line + n, sizeof line - n, "%*s", TG_COL, h);
         }
-    } else n += (size_t)snprintf(line + n, sizeof line - n, "%12s", "GPUs");
-    snprintf(unit, sizeof unit, "(%s)", c->unit);
-    tg_row(line, unit);
+    } else snprintf(line + n, sizeof line - n, "%*s", TG_COL, "GPUs");
+    tg_row(line);
 }
 
-static void tg_print_tag(const tg_scan_cfg *c, const tg_res *o, const char *tag)
+/* A row: the rates of o. `label` goes in the first column in place of the number of CPU threads (NULL: the threads). */
+static void tg_print_row(const tg_scan_cfg *c, const tg_res *o, const char *label)
 {
-    char b[32], line[300], off[160] = "";
-    char th[24];
+    char b[32], line[300], th[24];
     snprintf(th, sizeof th, "%d thread%s", o->cap, o->cap == 1 ? "" : "s");
-    size_t n = (size_t)snprintf(line, sizeof line, "  %-12s", th);
-    n += (size_t)snprintf(line + n, sizeof line - n, "%12s", pz_fmt_cell(o->total, b, sizeof b));
-    n += (size_t)snprintf(line + n, sizeof line - n, "%12s", pz_fmt_cell(o->cpu, b, sizeof b));
+    size_t n = (size_t)snprintf(line, sizeof line, "  %-*s", TG_FIRST - 2, label ? label : th);
+    n += (size_t)snprintf(line + n, sizeof line - n, "%*s", TG_COL, pz_fmt_cell(o->total, b, sizeof b));
+    n += (size_t)snprintf(line + n, sizeof line - n, "%*s", TG_COL, pz_fmt_cell(o->cpu, b, sizeof b));
     if (tg_gpu_columns(c)) {
         for (int j = 0; j < c->ngpu; j++)
-            n += (size_t)snprintf(line + n, sizeof line - n, "%12s", (o->off >> j) & 1 ? "off" : pz_fmt_cell(o->gpu[j], b, sizeof b));
+            n += (size_t)snprintf(line + n, sizeof line - n, "%*s", TG_COL, (o->off >> j) & 1 ? "off" : pz_fmt_cell(o->gpu[j], b, sizeof b));
     } else {
         double sum = 0;
+        char off[160] = "";
         size_t k = 0;
         for (int j = 0; j < c->ngpu; j++) {
             if (!((o->off >> j) & 1)) sum += o->gpu[j];
-            else if (k + 12 < sizeof off) k += (size_t)snprintf(off + k, sizeof off - k, "%sGPU[%d]", k ? ", " : "off: ", c->gidx[j]);
+            else if (k + 12 < sizeof off) k += (size_t)snprintf(off + k, sizeof off - k, "%sGPU[%d]", k ? ", " : "  off: ", c->gidx[j]);
         }
-        n += (size_t)snprintf(line + n, sizeof line - n, "%12s", pz_fmt_cell(sum, b, sizeof b));
-        if (off[0] && tag) {
-            const size_t k2 = strlen(off);
-            snprintf(off + k2, sizeof off - k2, "; %s", tag);
-        }
+        n += (size_t)snprintf(line + n, sizeof line - n, "%*s%s", TG_COL, pz_fmt_cell(sum, b, sizeof b), off);
     }
-    tg_row(line, off[0] ? off : tag);
+    tg_row(line);
 }
 
-static void tg_print(const tg_scan_cfg *c, const tg_res *o) { tg_print_tag(c, o, NULL); }
+static void tg_print(const tg_scan_cfg *c, const tg_res *o) { tg_print_row(c, o, NULL); }
 
 int tg_spare_index(const double *totals, const unsigned *offs, int n, int best)
 {
@@ -168,21 +168,21 @@ bool tg_prio_verdict(double off1, double on1, double on2, double off2, double mi
 static bool tg_prio_test(const tg_scan_cfg *c, double settle, double window, double min_pct, double *gain)
 {
     tg_printf("  priority of the GPU threads, normal and high, in alternating pairs (all CPU threads):\n");
-    tg_header(c);
+    tg_header(c, "priority");
     gpu_set_boost(false);
     tg_res off1 = tg_run(c, c->full, 0, settle, window);
-    tg_print_tag(c, &off1, "normal priority");
+    tg_print_row(c, &off1, "normal");
     if (atomic_load(&c->r->stop)) return false;
     gpu_set_boost(true);
     tg_res on1 = tg_run(c, c->full, 0, settle, window);
-    tg_print_tag(c, &on1, "high priority");
+    tg_print_row(c, &on1, "high");
     *gain = off1.total > 0 ? 100.0 * (on1.total / off1.total - 1.0) : 0.0;
     if (atomic_load(&c->r->stop) || !(on1.total > off1.total * 1.01)) return false;
     tg_res on2 = tg_run(c, c->full, 0, settle, window);
-    tg_print_tag(c, &on2, "high priority");
+    tg_print_row(c, &on2, "high");
     gpu_set_boost(false);
     tg_res off2 = tg_run(c, c->full, 0, settle, window);
-    tg_print_tag(c, &off2, "normal priority");
+    tg_print_row(c, &off2, "normal");
     if (atomic_load(&c->r->stop)) return false;
     return tg_prio_verdict(off1.total, on1.total, on2.total, off2.total, min_pct, gain);
 }
@@ -215,7 +215,7 @@ static tg_choice tg_scan_inner(const tg_scan_cfg *c)
         }
     }
     const double sc = g_env.bench_scale, settle = 2.0 * sc, window = 8.0 * sc;
-    tg_printf("  each configuration: %.0f s of settling, then %.0f s of measuring (the noise is typically 2-3%%)\n", settle, window);
+    tg_printf("  each configuration: %.0f s of settling, then %.0f s of measuring, in %s (the noise is typically 2-3%%)\n", settle, window, c->unit);
     /* The first configuration is the default one: measured right after the herds are built, with the GPU clocks still rising, it
      * would look worse than it is. A warm-up at the default settings comes first and is thrown away. */
     if (!atomic_load(&r->stop)) { tg_printf("  warm-up: %.0f s at the default configuration (not counted)\n", window); (void)tg_run(c, c->full, 0, 0, window); }
@@ -225,9 +225,9 @@ static tg_choice tg_scan_inner(const tg_scan_cfg *c)
         out.boost = tg_prio_test(c, settle, window, 2.0, &g);
         out.boost_gain_pct = g;
         gpu_set_boost(out.boost);
-        if (!atomic_load(&r->stop)) tg_printf("  -> high priority for the GPU threads: %+.1f%%, %s\n", g, out.boost ? "worth it: used for the measurements that follow" : "not worth it: stays normal");
+        if (!atomic_load(&r->stop)) tg_printf("  -> high priority for the GPU threads: %+.1f%%, %s\n", g, out.boost ? "used for the measurements that follow" : "not used");
     }
-    tg_header(c);
+    tg_header(c, "CPU threads");
     tg_res res[32];
     int nres = 0, best = 0;
     for (int i = 0; i < nc && !atomic_load(&r->stop); i++) {
@@ -279,7 +279,7 @@ static tg_choice tg_scan_inner(const tg_scan_cfg *c)
     } else if (!atomic_load(&r->stop)) {
         tg_res again = tg_run(c, res[0].cap, 0, settle, window);
         noise = fmax(noise, fabs(100.0 * (again.total / res[0].total - 1.0)));
-        tg_printf("  the first configuration measured again: %+.1f%%; differences of that size between configurations are noise or heat drift\n",
+        tg_printf("  the first configuration measured again: %+.1f%%; a difference of that size is noise or heat drift\n",
                100.0 * (again.total / res[0].total - 1.0));
     }
     out.def_rate = conf_a > 0 ? conf_a : res[0].total;
@@ -318,7 +318,7 @@ void tg_print_advice(const tg_choice *ch, const char *unit)
     if (ch->boost_tested && ch->boost)
         tg_printf("  -> high priority for the GPU threads: %+.1f%%, confirmed in alternating pairs: set PZ_PRIO_GPU=yes\n", ch->boost_gain_pct);
     if (!ch->better) {
-        tg_printf("  -> no configuration is clearly better than the default (%s %s): leave the default values%s\n",
+        tg_printf("  -> no configuration is clearly better than the default (%s %s): keep the default values%s\n",
                   pz_fmt_si(ch->def_rate, b1, sizeof b1), unit, ch->boost ? ", with high priority for the GPU threads" : "");
         return;
     }
@@ -328,11 +328,11 @@ void tg_print_advice(const tg_choice *ch, const char *unit)
         size_t o = 0;
         for (int j = 0; j < ch->ngpu && o + 8 < sizeof offl; j++)
             if ((ch->off >> j) & 1) o += (size_t)snprintf(offl + o, sizeof offl - o, "%sGPU[%d]", o ? ", " : "", ch->gidx[j]);
-        tg_printf("  -> %s adds nothing measurable (%s %s without it, %+.1f%% against %s with it, confirmed in pairs): leave it out, it only costs"
-                  " power and a core: start with -t %d --gpu %s%s\n", offl, pz_fmt_si(ch->best_rate, b1, sizeof b1), unit, ch->gain_pct,
+        tg_printf("  -> %s adds nothing measurable (%s %s without it, %+.1f%% against %s with it, confirmed in pairs). Leave it out: start"
+                  " with -t %d --gpu %s%s\n", offl, pz_fmt_si(ch->best_rate, b1, sizeof b1), unit, ch->gain_pct,
                   pz_fmt_si(ch->def_rate, b2, sizeof b2), ch->cap, gl, prio);
         return;
     }
-    tg_printf("  -> best: %s %s, %+.1f%% over the default (%s) when confirmed in pairs: start with -t %d%s%s%s\n",
+    tg_printf("  -> best: %s %s, %+.1f%% over the default (%s), confirmed in pairs: start with -t %d%s%s%s\n",
            pz_fmt_si(ch->best_rate, b1, sizeof b1), unit, ch->gain_pct, pz_fmt_si(ch->def_rate, b2, sizeof b2), ch->cap, gl[0] ? " --gpu " : "", gl, prio);
 }

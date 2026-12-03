@@ -22,8 +22,8 @@ linear128      linear  0    -          -DHALF=128 -DPZ_FMA_CARRY
 linear256      linear  0    linear128  -DHALF=256 -DPZ_FMA_CARRY
 linear512      linear  0    linear128  -DHALF=512 -DPZ_FMA_CARRY
 # at least 4 resident blocks per SM: the compiler caps the kernel at 128 registers (a few spills, more warps).
-# PZ_FMA_CARRY (linear and test modules): the carries out of the addition chains and the normalization of x on the FMA pipe
-# (pz_cuda.h); the kangaroo modules keep the forms of 1.17.0
+# PZ_FMA_CARRY (linear and test modules): the carries out of the addition chains and the normalization of x on the FMA pipe;
+# the kangaroo modules keep them on the ALU pipe (pz_cuda.h says why)
 linear128m4    linear  4    linear128  -DHALF=128 -DPZ_MINB=4 -DPZ_FMA_CARRY
 linear256m4    linear  4    linear128m4 -DHALF=256 -DPZ_MINB=4 -DPZ_FMA_CARRY
 linear512m4    linear  4    linear128m4 -DHALF=512 -DPZ_MINB=4 -DPZ_FMA_CARRY

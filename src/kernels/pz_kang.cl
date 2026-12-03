@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* pz_kang.cl - symmetric kangaroo step kernel (version 2: jump history instead of a distance per step).
+/* pz_kang.cl - symmetric kangaroo step kernel (a jump history instead of a distance carried from step to step).
  *
  * Mirrors kang_isa.inc exactly (same arithmetic, same tie-breaking, same events), so the host can verify a device herd
  * against the CPU implementation bit for bit.
@@ -11,7 +11,7 @@
  *   [28] leaving a cycle (0/1)  [29,30] step number of the last distinguished point or restart (64-bit)  [31] unused
  * jump table: per jump 20 uints = x[8] y[8] v[4]; R regular jumps, then KANG_NESC escape jumps. In global memory, not __constant:
  * every walker reads its own entry, and the constant cache serializes the reads of a warp at different addresses (NVIDIA)
- * DP record = 10 uints: tagk_lo tagk_hi d[6] index pad
+ * DP record = KANG_DP_WORDS (10) uints: tagk_lo tagk_hi d[6] index pad
  *
  * Why it is built like this. The private arrays of a work-item (tens of KB) live in device memory, and the kernel is
  * limited by that traffic, not by arithmetic. So:
@@ -140,7 +140,7 @@ PZ_NOINLINE void kang_emit_dp(__global const uint *st, __global const ushort *hi
     kang_replay(hist, off0, stride, nr, jump, d);
     const uint slot = atomic_inc(dpcount);
     if (slot < dps_cap) {
-        __global uint *o = dps + (size_t)slot * 10;
+        __global uint *o = dps + (size_t)slot * KANG_DP_WORDS;
         o[0] = (t4 & ~3u) | kindcode;
         o[1] = t5;
         for (int i = 0; i < 6; i++) o[2 + i] = d[i];

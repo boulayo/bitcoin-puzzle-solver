@@ -9,7 +9,7 @@
 struct rt_ctx {
     rt_api api;
     rt_dev dev;
-    void *a, *b;                   /* OpenCL: context, queue.  CUDA: CUcontext */
+    void *ctx, *queue;             /* OpenCL: cl_context and cl_command_queue.  CUDA: CUcontext, no queue */
 };
 struct rt_mod {
     rt_ctx *c;

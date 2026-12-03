@@ -29,14 +29,14 @@
 /* Steps, in units of sqrt(W), whose distinguished points the table must hold at 80 % load when memory sets dp_bits; the table starts with
  * room for them too. The search costs 1.06 sqrt(W) on average and goes beyond 1.3 sqrt(W) about once in three: then the table thins
  * itself (table_thin) and a collision is seen with the delay of dp_bits + 1, the one a margin twice as large would have had from the start.
- * Each bit less halves the delay of the distinguished points (about 1 to 2 K 2^dp / sqrt(W) steps, docs/RESEARCH.md 8.7). The margin
- * of 4 of the versions before the thinning cost one or two bits wherever memory decides: on puzzles 135 and 140 with 2^20 to 2^22
- * walkers (GPUs) and 8 to 64 GiB of RAM, up to 29 % more steps (8 % at 32 GiB). The file of distinguished points is 2 to 4 times larger. */
+ * Each bit less halves the delay of the distinguished points (about 1 to 2 K 2^dp / sqrt(W) steps, docs/RESEARCH.md 8.7): a margin
+ * of 4 would cost one or two bits wherever memory decides, up to 29 % more steps on puzzles 135 and 140 with 2^20 to 2^22 walkers (GPUs)
+ * and 8 to 64 GiB of RAM. */
 #define KANG_DP_MEM_MARGIN 1.3L
 /* The overhead rule of dp_bits: the largest dp with K 2^dp / sqrt(W) at most this (so between half of it and it). After the collision that
  * solves, the walker that arrived second still has to reach a distinguished point, 2^dp steps on average while the whole herd walks: the
- * search costs about 0.95 K 2^dp more steps (docs/RESEARCH.md 8.13), 0.35 % of sqrt(W) on average with 0.005 (0.7 % with the 0.01 of the
- * versions up to 1.15.1). Each halving costs twice the table and twice dp.bin; where memory sets dp_bits the rule changes nothing. */
+ * search costs about 0.95 K 2^dp more steps (docs/RESEARCH.md 8.13), 0.35 % of sqrt(W) on average with 0.005. Each halving costs twice
+ * the table and twice dp.bin; where memory sets dp_bits the rule changes nothing. */
 #define KANG_DP_OVERHEAD 0.005L
 
 /* signed 192-bit integer (two's complement) */

@@ -39,11 +39,11 @@ struct gpu_session {
     rt_mod *kprog;
     rt_kern *kstep;
     int kprog_var;               /* the kernel variant (kvar) that kprog was built for */
-    rt_buf *b_state, *b_jump, *b_dps, *b_flags, *b_rc, *b_rl, *b_hist;   /* b_flags: the DP count; b_rc: the restart count */
-    int T, NK, kvar;             /* kangaroo kernel: walkers per work-item, kernel variant (NK | cfg << 16) */
-    bool l2fit;                  /* the herd is sized to the L2 cache (see kang_l2_threads_for) */
-    int wide;                    /* KV_WIDE_*: the herd is wider than the default one (see kang_wide_threads_for), 0: it is not */
-    u64 dps_cap, rl_cap;
+    rt_buf *b_state, *b_jump, *b_dps, *b_dpcount, *b_rlist, *b_rcount, *b_hist;   /* the arguments of pz_kang_step (pz_kang.cl) */
+    int T, NK, kvar;             /* kangaroo kernel: work-items, walkers per work-item, kernel variant (NK | cfg << 16) */
+    bool l2fit;                  /* the herd is sized to the L2 cache (see kang_l2_items) */
+    int wide;                    /* KV_WIDE_*: the herd is wider than the default one (see kang_wide_items), 0: it is not */
+    u64 dps_cap, rlist_cap;
     uint32_t hist_rounds;        /* depth of the jump history: the most rounds a launch can run */
     u64 gstep;                   /* steps taken by every walker so far (the step number of the next round) */
     size_t mem_used;             /* bytes of device buffers of the last kangaroo preparation */
@@ -81,17 +81,23 @@ static inline void pack_state(uint32_t *o, const kang_worker *w, int i)
     o[31] = 0;
 }
 
-#define KSTRIDE KANG_STATE_WORDS   /* words of the state of a kangaroo on the device (pz_kang.h) */
-#define KANG_HIST_ROUNDS 64        /* the least depth of the jump history (rounds per launch) of a production herd: gpu_kang_threads sizes it for this */
+#define KANG_HIST_ROUNDS 64        /* the least depth of the jump history (rounds per launch) of a production herd: gpu_kang_items sizes it for this */
 #define KANG_HIST_MAX 256          /* the most (gpu_kang_depth) */
 
+/* The buffers of the linear kernel (pz_linear.cl): the words of its parameters (54 are used) and the most hits a launch reports */
+#define LIN_PRM_WORDS 64
+#define LIN_MAX_HITS 64
+
+/* One launch of the linear kernel. In: the first key and the number of keys of the block, and the groups per work-item wanted (0: 1;
+ * changed so that the block fits the work-items of the device). Out: the work-items launched, the offsets from key_start of the keys that
+ * pass the filter, and err when the CPU must scan the block again. */
 typedef struct {
     pz_u256 key_start;
     u64 nkeys;
     size_t T;
     uint32_t ngroups;
     uint32_t nhits, err;
-    u64 hits[64];
+    u64 hits[LIN_MAX_HITS];
 } lin_launch;
 
 static inline int enumerate(rt_dev *devs, char *note, size_t nl) { return rt_enumerate(devs, RT_MAX_DEVS, note, nl); }
@@ -137,7 +143,7 @@ void gpu_health_ok(gpu_health *h, double now);          /* a launch succeeded (n
 int gpu_variants_of(const rt_dev *d, const int **v);
 int gpu_default_variant(const rt_dev *d);
 int gpu_kvariants_of(const rt_dev *d, int *out);
-size_t gpu_kang_threads(const gpu_session *s);
+size_t gpu_kang_items(const gpu_session *s);
 uint32_t gpu_kang_depth(const rt_dev *d, size_t K);             /* the depth of the jump history of a herd of K walkers */
 void gpu_linear_autotune(gpu_session *s, int idx);
 void gpu_kang_autotune(gpu_session *s, int idx);

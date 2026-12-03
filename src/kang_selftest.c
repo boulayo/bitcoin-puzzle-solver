@@ -114,18 +114,19 @@ static int merge_selftest(void)
         fwrite(&wb, sizeof wb, 1, fd);
     }
     fclose(fa); fclose(fb); fclose(fc); fclose(fd);
-#define MCHK(cond) do { if (cond) { fails++; printf("  merge: check failed at line %d: %s\n", __LINE__, #cond); } } while (0)
+    /* the test fails when cond holds */
+#define MFAIL(cond) do { if (cond) { fails++; printf("  merge: check failed (%s:%d)\n", __FILE__, __LINE__); } } while (0)
     kang_merge_stats a = {0}, a2 = {0}, b = {0}, c = {0}, d = {0};
     char want_id[9];
     pz_hex_encode(tag, 4, want_id);
-    MCHK(kang_load_log(ks) < 0);               /* 1: a new log was created */
-    MCHK(kang_merge_file(ks, pa, &a) != KANG_HDR_OK || a.read != 3 || a.added != 3 || a.solved);       /* A alone does not solve */
-    MCHK(kang_merge_file(ks, pa, &a2) != KANG_HDR_OK || a2.read != 3 || a2.added != 0 || a2.dups != 3); /* again: all known */
-    MCHK(kang_merge_file(ks, pc, &c) != KANG_HDR_FOREIGN || c.read != 0);                                   /* another campaign: refused */
-    MCHK(kang_merge_file(ks, "/nonexistent/dp.bin", &c) != KANG_HDR_READ_ERR);
-    MCHK(kang_merge_file(ks, pd, &d) != KANG_HDR_OTHER_JUMPS || d.read != 0 || strcmp(d.jump_id, want_id) != 0);   /* another jump table: refused */
-    MCHK(kang_merge_file(ks, pb, &b) != KANG_HDR_OK || !b.solved);                                      /* A and B together do */
-    MCHK(!atomic_load(&ks->r->found) || pz_u256_cmp(&ks->r->found_key, &key) != 0);
+    MFAIL(kang_load_log(ks) < 0);               /* 1: a new log was created */
+    MFAIL(kang_merge_file(ks, pa, &a) != KANG_HDR_OK || a.read != 3 || a.added != 3 || a.solved);       /* A alone does not solve */
+    MFAIL(kang_merge_file(ks, pa, &a2) != KANG_HDR_OK || a2.read != 3 || a2.added != 0 || a2.dups != 3); /* again: all known */
+    MFAIL(kang_merge_file(ks, pc, &c) != KANG_HDR_FOREIGN || c.read != 0);                                   /* another campaign: refused */
+    MFAIL(kang_merge_file(ks, "/nonexistent/dp.bin", &c) != KANG_HDR_READ_ERR);
+    MFAIL(kang_merge_file(ks, pd, &d) != KANG_HDR_OTHER_JUMPS || d.read != 0 || strcmp(d.jump_id, want_id) != 0);   /* another jump table: refused */
+    MFAIL(kang_merge_file(ks, pb, &b) != KANG_HDR_OK || !b.solved);                                      /* A and B together do */
+    MFAIL(!atomic_load(&ks->r->found) || pz_u256_cmp(&ks->r->found_key, &key) != 0);
     kang_free_test_state(ks);
     pz_result_line("merge of two computers' points", "%s", fails ? "FAILED" : "OK");
     return fails;
@@ -190,7 +191,7 @@ static int solve_selftest(void)
 static int range_selftest(void)
 {
     int fails = 0;
-#define RCHK(cond) do { if (!(cond)) { fails++; printf("  range: check failed at line %d: %s\n", __LINE__, #cond); } } while (0)
+#define RCHK(cond) do { if (!(cond)) { fails++; printf("  range: check failed (%s:%d)\n", __FILE__, __LINE__); } } while (0)
     const pz_u256 one = pz_u256_from_u64(1), max = pz_u256_pow2(KANG_MAX_W_LOG2);
     pz_u256 t;
     RCHK(kang_range_error(&max) == NULL);
@@ -243,7 +244,7 @@ static bool same_walker(kang_worker *a, int i, kang_worker *b, int j)
 static int herd_selftest(void)
 {
     int fails = 0;
-#define HCHK(cond) do { if (!(cond)) { fails++; printf("  herd: check failed at line %d: %s\n", __LINE__, #cond); } } while (0)
+#define HCHK(cond) do { if (!(cond)) { fails++; printf("  herd: check failed (%s:%d)\n", __FILE__, __LINE__); } } while (0)
     pz_u256 off = pz_u256_from_u64(987654321);
     kang_state *ks = kang_make_test_state_at(40, 1, &off);
     if (!ks) return 1;
@@ -305,7 +306,7 @@ static int herd_selftest(void)
 /* ---- the table of distinguished points: growth and thinning ---- */
 
 static int table_noise;      /* failures printed: one broken rule would print thousands */
-#define TCHK(cond) do { if (!(cond)) { fails++; if (table_noise++ < 10) printf("  table: check failed at line %d: %s\n", __LINE__, #cond); } } while (0)
+#define TCHK(cond) do { if (!(cond)) { fails++; if (table_noise++ < 10) printf("  table: check failed (%s:%d)\n", __FILE__, __LINE__); } } while (0)
 
 static u64 table_rnd(u64 *s) { *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17; return *s; }
 
@@ -647,7 +648,7 @@ int kang_merge_selftest(void)
 
 /* ---- loading a log of distinguished points ---- */
 
-#define FCHK(cond) do { if (!(cond)) { fails++; printf("  log loading: check failed at line %d: %s\n", __LINE__, #cond); } } while (0)
+#define FCHK(cond) do { if (!(cond)) { fails++; printf("  log loading: check failed (%s:%d)\n", __FILE__, __LINE__); } } while (0)
 
 /* Writes the log of the campaign of `ks`: the header (of version 4 with `v4`), `n` records of distinct points, then `tail` bytes of a
  * record cut short. */
@@ -951,7 +952,7 @@ int kang_log_file_selftest(void)
 }
 
 #ifndef _WIN32
-#define LCHK(cond) do { if (!(cond)) { fails++; printf("  full disk: check failed at line %d: %s\n", __LINE__, #cond); } } while (0)
+#define LCHK(cond) do { if (!(cond)) { fails++; printf("  full disk: check failed (%s:%d)\n", __FILE__, __LINE__); } } while (0)
 
 /* A write that stops in the middle of a record (file size limit): `n` points go in, the first ones reach the file, the limit hides the
  * rest, lifting it and flushing completes the file. With `dps` the points enter as the workers insert them (the thread that fills a buffer
@@ -1088,7 +1089,7 @@ static int log_thread_checks(void)
         LCHK(pthread_create(&ta, NULL, log_feed_main, &a) == 0);       /* the 65th point fills the buffer: this thread writes it, and is stopped */
         LCHK(log_wait(&k.started, 5000));
         LCHK(pthread_create(&tb, NULL, log_feed_main, &b) == 0);
-        LCHK(log_wait(&b.done, 3000));                                 /* with the old code this thread waits for the lock held by the write */
+        LCHK(log_wait(&b.done, 3000));                                 /* its points go in while the write of the block is stuck */
         atomic_store(&k.go, 1);
         pthread_join(ta, NULL);
         pthread_join(tb, NULL);
@@ -1109,7 +1110,7 @@ static int log_thread_checks(void)
         LCHK(pthread_create(&ta, NULL, log_feed_main, &a) == 0);       /* the 65th point takes the first block out: written, and stopped */
         LCHK(log_wait(&k.started, 5000));
         LCHK(pthread_create(&tb, NULL, log_feed_main, &b) == 0);
-        LCHK(log_wait(&b.done, 3000));                                 /* with the old code the 129th point wrote the block under the lock */
+        LCHK(log_wait(&b.done, 3000));                                 /* the same: no block of the batch is written under the lock */
         atomic_store(&k.go, 1);
         pthread_join(ta, NULL);
         pthread_join(tb, NULL);
@@ -1211,7 +1212,7 @@ int kang_log_fault_selftest(void)
     /* 2. a file size limit that falls inside a record, once for each way in */
     fails += log_short_write_check(ks, "disk.bin", 100001, 2400, false);      /* other points than those of step 1, which are still in the table */
     fails += log_short_write_check(ks, "disk2.bin", 200001, 2400, true);
-    /* 3. not even the header fits: the creation reports it (it used to hand back a stream whose failed write nobody looked at), and the file
+    /* 3. not even the header fits: the creation reports it (no stream is handed back whose write failed), and the file
      * that is left, the beginning of a header, is replaced by the next start */
     u8 fp[32];
     kang_log_fp(ks, fp);

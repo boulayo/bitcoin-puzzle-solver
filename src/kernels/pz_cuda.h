@@ -67,8 +67,8 @@ inline uint pz_addf(uint a, uint b)
 #ifdef PZ_FMA_CARRY           /* the linear modules and the test module (modules.txt): the kernel the ALU pipe bounds */
 #define ADDC_CF(d, x)         asm volatile("madc.lo.u32 %0, %1, %2, 0;" : "=r"(d) : "r"(x), "r"(pz_zero))
 #define PZ_NORMALIZE_FMA 1    /* fe_normalize_fma: the selects of the normalization as predicated mad.lo (pz_common.cl) */
-#else                         /* the kangaroo modules keep the forms of 1.17.0: with the IMAD.X carries ptxas spilled kang64b (48 bytes) and
-                               * the step grew by 7 to 12 instructions, in a kernel that memory bounds */
+#else                         /* the kangaroo modules take the carry on the ALU pipe: with the IMAD.X carries ptxas spilled kang64b (48 bytes)
+                               * and the step grew by 7 to 12 instructions, in a kernel that memory bounds */
 #define ADDC_CF(d, x)         ADDC(d, (x) & 0u, 0u)
 #endif
 
