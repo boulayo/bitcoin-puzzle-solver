@@ -131,16 +131,17 @@ within minutes. That is how the program is made; it has not been tried on the re
 - `--peer HOST:PORT` gives a home the public address of the reachable one directly, when the table of BitTorrent, which
   needs outgoing UDP, is out of reach.
 
-**Which puzzle.** The two homes make about 2^(N/2 + 1) jumps between them on puzzle N; `pzsolve bench` gives the
-kangaroo steps a second of a machine (a step is a jump). The solved puzzles are 1 to 70 and every fifth from 75 to 135.
+**Which puzzle.** The two homes make about 2^((N + 1) / 2) jumps between them on puzzle N (twice the square root of its
+range); `pzsolve bench` gives the kangaroo steps a second of a machine (a step is a jump). The solved puzzles are 1 to 70
+and every fifth from 75 to 135.
 
 | N | Zero bits | Jumps | At 50 M jumps/s in all (two processors) | At 2 G jumps/s in all (two graphics cards) |
 |---|---|---|---|---|
-| 48 | 8 | 34 M | a second | a second |
-| 60 | 8 | 2.1 G | 43 seconds | a second |
-| 70 | 12 | 69 G | 23 minutes | 34 seconds |
-| 80 | 17 | 2.2 T | 12 hours | 18 minutes |
-| 90 | 22 | 70 T | 16 days | 10 hours |
+| 48 | 8 | 24 M | a second | a second |
+| 60 | 8 | 1.5 G | 30 seconds | a second |
+| 70 | 12 | 49 G | 16 minutes | 24 seconds |
+| 80 | 17 | 1.6 T | 9 hours | 13 minutes |
+| 90 | 22 | 50 T | 12 days | 7 hours |
 
 It is a search by chance: a third of that time and twice that time are both common. Take a puzzle that your two machines
 search for half an hour or more. The network of a solved puzzle N has `max(8, (N - 1) / 2 - 22)` zero bits, which leaves
