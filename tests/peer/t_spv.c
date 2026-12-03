@@ -85,7 +85,20 @@ static void test_main_chain(void)
     CHECK(chain_spv_defaults(NULL, &cph, cp) == 8 && cph == 338688 && cph % SPV_PERIOD == 0 && cph < 339085 && !memcmp(cp, ha, 32));
     CHECK(le32(a + 68) == 1421084073u && le32(a + 72) == 0x1819012fu);
     CHECK(spv_init(&ch, BTC_MAIN, cph, cp) && spv_add(&ch, cph, a, 1, NOW) && !spv_add(&ch, cph + 1, c, 1, NOW) && spv_tip_time(&ch) == 1421084073u);
+    CHECK(spv_work(&ch) > 1.88e20L && spv_work(&ch) < 1.90e20L);   /* a difficulty of 44 billion, times 2^32 */
     spv_free(&ch);
+    /* from that checkpoint, or a lower one, a chain of the main chain is one only with the work of the real one; from a later one of a
+     * network file, and on a test chain, with any */
+    chain_spv light;
+    const char *srv[1] = {"127.0.0.1:1"};
+    CHECK(chain_spv_init(&light, BTC_MAIN, 0, NULL, NULL, 0, NULL) && light.min_work == 95 && light.nservers == 8);
+    chain_spv_free(&light);
+    CHECK(chain_spv_init(&light, BTC_MAIN, 32256, cp, srv, 1, NULL) && light.min_work == 95);
+    chain_spv_free(&light);
+    CHECK(chain_spv_init(&light, BTC_MAIN, 971712, hc, srv, 1, NULL) && !light.min_work);
+    chain_spv_free(&light);
+    CHECK(chain_spv_init(&light, BTC_REGTEST, 0, NULL, srv, 1, NULL) && !light.min_work);
+    chain_spv_free(&light);
     uint8_t g[32];
     spv_genesis(BTC_MAIN, g);
     CHECK(g[31] == 0 && g[0] == 0x6f);
@@ -181,9 +194,9 @@ static void test_chain(void)
     CHECK(fp && fseek(fp, 49 + 80 * 20 + 3, SEEK_SET) == 0 && fputc(0x55, fp) != EOF && fclose(fp) == 0);
     CHECK(spv_init(&d, BTC_REGTEST, 100, cp) && !spv_load(&d, path, NOW) && d.n == 20);   /* the headers before the damage are valid */
     spv_free(&d);
-    /* a save adds to the file what the chain gained at its end and writes nothing of what is there: the damage stays, and a load still
-     * stops at it (before, the file was written whole at every new block, 51 MB on the main chain). After a branch that replaced headers
-     * of the file it is written whole; so is the file of a load that stopped early */
+    /* a save adds to the file what the chain gained at its end and writes nothing of what is there (51 MB on the main chain): the damage
+     * stays, and a load still stops at it. After a branch that replaced headers of the file it is written whole; so is the file of a load
+     * that stopped early */
     mine(spv_header(&c, 130), T0 + 600 * 31 + 7, BITS, 2000, x);
     CHECK(spv_add(&c, 131, x, 1, NOW) && spv_save(&c, path));
     CHECK((fp = fopen(path, "rb")) && fseek(fp, 0, SEEK_END) == 0 && ftell(fp) == 49 + 80 * 32 && fclose(fp) == 0);

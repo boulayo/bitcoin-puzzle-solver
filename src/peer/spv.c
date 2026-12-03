@@ -203,6 +203,13 @@ bool spv_tip(const spv_chain *c, uint64_t *height)
 
 uint32_t spv_tip_time(const spv_chain *c) { return c->n ? hdr_time(c->hdr + (c->n - 1) * SPV_HEADER) : 0; }
 
+long double spv_work(const spv_chain *c)
+{
+    long double w = 0;
+    for (size_t i = 0; i < c->n; i++) w += hdr_work(c->hdr + i * SPV_HEADER);
+    return w;
+}
+
 const uint8_t *spv_header(const spv_chain *c, uint64_t height)
 {
     return height >= c->base && height - c->base < c->n ? c->hdr + (size_t)(height - c->base) * SPV_HEADER : NULL;

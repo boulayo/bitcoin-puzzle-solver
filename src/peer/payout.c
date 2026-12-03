@@ -35,8 +35,6 @@ size_t payout_largest(payout_coin *coins, size_t n, size_t max, uint64_t least)
     return k;
 }
 
-uint64_t payout_worth(uint64_t feerate) { return 3 * btc_fee(BTC_P2PKH_IN_SIZE, feerate); }
-
 /* the output of F's cancel and its fee at a rate, for a cancel of n tiny coins */
 static uint64_t cancel_out(const payout_terms *t, size_t n, uint64_t rate, btc_out *out)
 {
@@ -56,13 +54,13 @@ static bool second_values(const payout_terms *t, uint64_t all, uint64_t v[3])
     if (!t->author_len || t->author_pct > 50 || all < fee) return false;
     const uint64_t left = all - fee, cut = left * t->author_pct / 100, half = (left - cut) / 2;   /* left: below 2^51 */
     v[t->first] = half, v[1 - t->first] = left - cut - half, v[2] = cut;
-    return half >= 546 && cut >= 546;
+    return half >= BTC_DUST && cut >= BTC_DUST;
 }
 
 uint64_t payout_tiny(const payout_terms *t)
 {
     btc_out out;
-    const uint64_t half = (t->feerate + 1) / 2, need = 2 * cancel_out(t, 1, t->low_feerate > half ? t->low_feerate : half, &out) + 546;
+    const uint64_t half = (t->feerate + 1) / 2, need = 2 * cancel_out(t, 1, t->low_feerate > half ? t->low_feerate : half, &out) + BTC_DUST;
     return need > PAYOUT_TINY_MIN ? need : PAYOUT_TINY_MIN;
 }
 
@@ -72,7 +70,7 @@ bool payout_first(const payout_terms *t, const payout_coin *coins, size_t n, btc
     const uint64_t tiny = payout_tiny(t);
     if (n > 64) n = 64;
     memcpy(take, coins, n * sizeof *coins);
-    const size_t worth = payout_largest(take, n, PAYOUT_MAX_COINS, payout_worth(t->feerate));
+    const size_t worth = payout_largest(take, n, PAYOUT_MAX_COINS, 3 * btc_fee(BTC_P2PKH_IN_SIZE, t->feerate));
     uint64_t total = 0;
     btc_tx_init(tx);
     for (size_t i = 0; i < worth; i++) {
@@ -135,7 +133,7 @@ bool payout_sweep(const payout_terms *t, const payout_coin *coins, size_t n, btc
     btc_tx_init(tx);
     for (size_t i = 0; ok && i < n; i++) all += coins[i].value, ok = btc_tx_add_in(tx, coins[i].txid, coins[i].vout, BTC_SEQUENCE_FINAL);
     const uint64_t fee = ok ? cancel_out(t, n, t->feerate, &out) : 0;
-    return ok && all >= fee + 546 && btc_tx_add_out(tx, all - fee, out.script, out.script_len);
+    return ok && all >= fee + BTC_DUST && btc_tx_add_out(tx, all - fee, out.script, out.script_len);
 }
 
 bool payout_digests(const btc_tx *tx, const uint8_t puzzle_spk[BTC_P2PKH_LEN], size_t n, uint8_t (*digests)[32])

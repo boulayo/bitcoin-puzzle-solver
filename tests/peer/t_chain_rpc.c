@@ -167,8 +167,8 @@ static void test_ready(void)
         {BTC_MAIN, "{\"chain\":\"main\",\"blocks\":870000,\"headers\":870002,\"initialblockdownload\":false,\"pruned\":false}", 0, "syncing"},
         {BTC_REGTEST, "{\"chain\":\"regtest\",\"blocks\":0,\"headers\":0,\"initialblockdownload\":true,\"pruned\":false}", 0, "syncing"},
         /* another chain: never */
-        {BTC_MAIN, "{\"chain\":\"test\",\"blocks\":5,\"headers\":5,\"initialblockdownload\":false,\"pruned\":false}", -1, "on the chain test"},
-        {BTC_REGTEST, "{\"chain\":\"main\",\"blocks\":5,\"headers\":5,\"initialblockdownload\":false,\"pruned\":false}", -1, "on the chain main"},
+        {BTC_MAIN, "{\"chain\":\"test\",\"blocks\":5,\"headers\":5,\"initialblockdownload\":false,\"pruned\":false}", -1, "on the chain test, not on main"},
+        {BTC_REGTEST, "{\"chain\":\"main\",\"blocks\":5,\"headers\":5,\"initialblockdownload\":false,\"pruned\":false}", -1, "on the chain main, not on regtest"},
         {BTC_SIGNET, "{\"chain\":\"testnet4\",\"blocks\":5,\"headers\":5,\"initialblockdownload\":false,\"pruned\":false}", -1, "testnet4"},
         /* a reply that is not one: as a node that does not answer */
         {BTC_MAIN, "{\"chain\":\"main\",\"blocks\":5}", 0, "does not answer"},

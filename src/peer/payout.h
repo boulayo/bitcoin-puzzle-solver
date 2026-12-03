@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* payout.h - the transactions of a pair that holds the key in two pieces (project 2.4, docs/NETWORK.md 8). Both homes build them on their
- * own from the same terms, so the same terms give the same bytes:
+/* payout.h - the transactions of a pair that holds the key in two pieces (docs/NETWORK.md 7.5, 8). Both homes build them on their own
+ * from the same terms, so the same terms give the same bytes:
  *   first:  the coins of the puzzle (at most 8) back to the puzzle address, less the fee and a tiny coin for party F;
  *   second: the prize of the first and F's tiny coin, which came from it: the share of the author of pzpeer, the rest half each to the
  *           payout addresses;
@@ -47,11 +47,10 @@ bool payout_author(unsigned version, payout_terms *t);
 int payout_by_value(const void *a, const void *b);
 /* Puts the coins largest first (ties by outpoint) and returns how many of the first `max` are worth at least `least`. */
 size_t payout_largest(payout_coin *coins, size_t n, size_t max, uint64_t least);
-/* The least a coin is worth for a first transaction to take it at a fee rate: 3 times the fee of its input. */
-uint64_t payout_worth(uint64_t feerate);
 
-/* The first transaction from the coins of the puzzle: the largest first (ties by outpoint), at most PAYOUT_MAX_COINS, without the coins worth
- * less than 3 times the fee of their input. False when what is taken does not pay the fee and the tiny coins. */
+/* The first transaction from the coins of the puzzle (n of them, at most 64, the coins of a session): the largest first (ties by outpoint),
+ * at most PAYOUT_MAX_COINS, without the coins worth less than 3 times the fee of their input. False when what is taken does not pay the
+ * fees of both transactions and the tiny coin. */
 bool payout_first(const payout_terms *t, const payout_coin *coins, size_t n, btc_tx *tx);
 /* The second transaction, from the first (payout_first, of the same terms) as it was confirmed: a legacy txid covers the signatures, and a
  * third party can still change the encoding of one before a miner takes it, so the second is built only from the first that is in a block. */

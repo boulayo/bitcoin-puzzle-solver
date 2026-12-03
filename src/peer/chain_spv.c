@@ -8,6 +8,7 @@
 #include "electrum.h"
 #include "sys.h"
 #include <pzcore/hash.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,13 @@
 
 #define RETRY_MS 600000            /* a server that did not answer is tried again after ten minutes */
 #define OP_MS 60000                /* the calls of one server in an operation, all together (op_ms 0) */
+/* The headers of the main chain from the built-in checkpoint to a block of today hold more than 2^95 hashes of work (those of blocks 840000
+ * to 969696 alone do). A header proves the work of its own target only, and from a checkpoint of 2015 a liar could mine a chain of its own
+ * in days, at the difficulty of 2015 and a quarter of it after each period (about 2^79 hashes): the first server to answer a home
+ * without headers would give it that chain, with the coins and the spends it likes. A chain with this much work leaves the real one in
+ * 2024 or later, where a block costs most of what one costs today. Below it a chain is not ready, and gives way to one with more work
+ * (sync_headers). */
+#define MAIN_WORK 95
 
 /* the outpoints a transaction spends, 36 bytes each as it holds them (in NULL: an empty place) */
 typedef struct spv_spends {
@@ -104,8 +112,17 @@ static bool tip_of(chain_spv *c, uint64_t *tip)
     return ok;
 }
 
-/* the headers from `at` up to the height the server announced; false as soon as some do not fit our chain */
-static bool fetch_headers(chain_spv *c, electrum *e, uint64_t at, uint64_t to)
+/* whether our headers hold less work than the chain must (min_work) */
+static bool too_light(chain_spv *c)
+{
+    pthread_mutex_lock(&c->mu);
+    const bool light = c->min_work && spv_work(&c->headers) < ldexpl(1, (int)c->min_work);
+    pthread_mutex_unlock(&c->mu);
+    return light;
+}
+
+/* the headers from `at` up to the height the server announced, into a chain (ours, or one of its own); false as soon as some do not fit it */
+static bool fetch_headers(chain_spv *c, spv_chain *into, electrum *e, uint64_t at, uint64_t to)
 {
     while (at <= to) {
         json_w w;
@@ -122,8 +139,8 @@ static bool fetch_headers(chain_spv *c, electrum *e, uint64_t at, uint64_t to)
         if (ok) {                                              /* all of them, or else the valid ones up to the first that is not */
             const uint64_t now = (uint64_t)time(NULL);
             pthread_mutex_lock(&c->mu);
-            ok = spv_add(&c->headers, at, h, count, now);
-            for (uint64_t i = 0; !ok && i < count && spv_add(&c->headers, at + i, h + i * SPV_HEADER, 1, now); i++) {}
+            ok = spv_add(into, at, h, count, now);
+            for (uint64_t i = 0; !ok && i < count && spv_add(into, at + i, h + i * SPV_HEADER, 1, now); i++) {}
             pthread_mutex_unlock(&c->mu);
         }
         free(h);
@@ -136,25 +153,53 @@ static bool fetch_headers(chain_spv *c, electrum *e, uint64_t at, uint64_t to)
 
 /* Brings our headers up to the server's, whose height goes to *announced. When its chain does not continue ours it may have left it some
  * blocks back: asked again from further back, where spv_add takes its branch only with more work. False when it announces blocks above
- * ours and, answering in time, gives none we keep: it lies, or is on another chain. */
+ * ours and, answering in time, gives none we keep: it lies, or is on another chain.
+ *
+ * Unless ours is the chain a liar gave first. So while ours holds less work than the chain must (too_light), a server that does not
+ * continue it (its last block is none of ours, or nothing it gives fits) is asked for its headers from the checkpoint, into a chain of
+ * their own, as far as its time goes, and the chain with more work is kept. A few periods of the real chain hold more work than a chain
+ * mined at the difficulty of 2015 and less: the real one takes the place of a forged one, and a forged one never that of a real one. */
 static bool sync_headers(chain_spv *c, electrum *e, uint64_t *announced)
 {
     json_doc d;
     const json_val *res;
+    uint8_t last[SPV_HEADER];
     uint64_t to = 0, tip, grown;
     if (!electrum_call(e, "blockchain.headers.subscribe", NULL, &d, &res)) return true;   /* no answer: the connection is closed */
-    const bool ok = json_u64(json_get(res, "height"), &to);
+    const char *hex = json_str(json_get(res, "hex"));
+    const bool ok = json_u64(json_get(res, "height"), &to), has_last = hex && strlen(hex) == 2 * SPV_HEADER && pz_unhex(hex, 2 * SPV_HEADER, last);
     json_free(&d);
     *announced = to;
     const bool had = tip_of(c, &tip);
-    if (!ok || (had && to <= tip)) return true;
-    if (!had) (void)fetch_headers(c, e, c->headers.base, to);
-    static const uint64_t BACK[] = {0, 10, 100, 1000};
-    for (size_t i = 0; had && i < sizeof BACK / sizeof *BACK; i++) {
-        const uint64_t at = tip - c->headers.base > BACK[i] ? tip + 1 - BACK[i] : c->headers.base + 1;
-        if (fetch_headers(c, e, at, to) || at == c->headers.base + 1) break;
+    if (!ok) return true;
+    if (had && to <= tip) {                                    /* nothing to fetch */
+        pthread_mutex_lock(&c->mu);
+        const uint8_t *ours = spv_header(&c->headers, to);
+        const bool same = has_last && ours && !memcmp(ours, last, SPV_HEADER);
+        pthread_mutex_unlock(&c->mu);
+        if (same || !too_light(c)) return true;
+    } else {
+        if (!had) (void)fetch_headers(c, &c->headers, e, c->headers.base, to);
+        static const uint64_t BACK[] = {0, 10, 100, 1000};
+        for (size_t i = 0; had && i < sizeof BACK / sizeof *BACK; i++) {
+            const uint64_t at = tip - c->headers.base > BACK[i] ? tip + 1 - BACK[i] : c->headers.base + 1;
+            if (fetch_headers(c, &c->headers, e, at, to) || at == c->headers.base + 1) break;
+        }
+        if (e->fd < 0 || e->budget < 0 || (tip_of(c, &grown) && (!had || grown > tip))) return true;
+        if (!had || !too_light(c)) return false;
     }
-    return e->fd < 0 || e->budget < 0 || (tip_of(c, &grown) && (!had || grown > tip));
+    spv_chain theirs;
+    (void)spv_init(&theirs, c->headers.chain, c->headers.base, c->headers.cp);
+    (void)fetch_headers(c, &theirs, e, theirs.base, to);
+    pthread_mutex_lock(&c->mu);
+    const bool more = spv_work(&theirs) > spv_work(&c->headers);
+    if (more) {
+        spv_free(&c->headers);
+        c->headers = theirs;
+        if (c->headers_path) (void)spv_save(&c->headers, c->headers_path);   /* whole: the file held the other chain */
+    } else spv_free(&theirs);
+    pthread_mutex_unlock(&c->mu);
+    return more;
 }
 
 /* ---- all the servers ---- */
@@ -280,22 +325,23 @@ typedef struct {
     unsigned listed;               /* a bit for each server that lists it */
 } found_coin;
 
+/* a coin as a server lists it: nothing of it is believed before prove */
 typedef struct {
     uint8_t txid[32];
     uint32_t vout;
-    uint64_t height, value;        /* the value the server claims */
-} listed;
+    uint64_t height, value;
+} claimed;
 
 static int by_claimed_value(const void *a, const void *b)
 {
-    const listed *x = a, *y = b;
+    const claimed *x = a, *y = b;
     return (x->value < y->value) - (x->value > y->value);
 }
 
 /* Whether the server proves the coin l of the script: the transaction that made it (its bytes hashed to its txid) pays the script and
  * is mature, and its Merkle branch leads to our header of its block. 1 with its value; 0 when it is no coin of the script that can be
  * spent; -1 when it is not proven (no transaction, no branch, a block above our headers or below the checkpoint) */
-static int prove(chain_spv *c, electrum *e, const uint8_t spk[BTC_P2PKH_LEN], const listed *l, uint64_t tip, uint64_t *value)
+static int prove(chain_spv *c, electrum *e, const uint8_t spk[BTC_P2PKH_LEN], const claimed *l, uint64_t tip, uint64_t *value)
 {
     uint8_t *raw;
     const uint8_t *ps;
@@ -332,7 +378,7 @@ static int gather(chain_spv *c, const uint8_t spk[BTC_P2PKH_LEN], found_coin *ou
         answered |= 1u << i;
         /* what the server lists, the largest first by what it says (proven below): dust sent to the address cannot push a prize out */
         const uint32_t cnt = res->type == JSON_ARRAY ? res->n : 0;
-        listed *l = cnt ? malloc(cnt * sizeof *l) : NULL;
+        claimed *l = cnt ? malloc(cnt * sizeof *l) : NULL;
         uint32_t m = 0;
         const json_val *it = res + 1;
         for (uint32_t k = 0; l && k < cnt; k++, it = json_next(it)) {
@@ -501,7 +547,7 @@ static uint64_t feerate(void *ctx)
         const json_val *res;
         if (!s.up[i]) continue;
         jw_init(&w);
-        jw_arr(&w), jw_u64(&w, 2), jw_end(&w);                 /* within 2 blocks (project 4.5) */
+        jw_arr(&w), jw_u64(&w, 2), jw_end(&w);                 /* within 2 blocks */
         if (!electrum_call(&s.e[i], "blockchain.estimatefee", &w, &d, &res)) continue;
         if (json_sats(res, &f[n]) && f[n] > 0) n++;            /* BTC per 1000 bytes: its satoshis are the rate; -1 means no estimate */
         json_free(&d);
@@ -525,16 +571,17 @@ int chain_spv_ready(chain_spv *c, char *why, size_t cap)
         before = tip;
         open_all(&s, c);
         close_all(&s);
-    } while (tip_of(c, &tip) && tip > before && tip < s.to);
+    } while (tip_of(c, &tip) && tip != before && tip < s.to);
     if (!s.nup) return snprintf(why, cap, "no Electrum server answers"), 0;
     if (!tip_of(c, &tip)) return snprintf(why, cap, "no server gave headers that start at the checkpoint"), 0;
     pthread_mutex_lock(&c->mu);
     const uint64_t t = spv_tip_time(&c->headers), now = (uint64_t)time(NULL);
     pthread_mutex_unlock(&c->mu);
-    const bool old = c->max_tip_age && now > t && now - t > c->max_tip_age;
-    if (old && tip < s.to)
+    const bool old = c->max_tip_age && now > t && now - t > c->max_tip_age, light = too_light(c);
+    if ((old || light) && tip < s.to)
         return snprintf(why, cap, "the block headers are still being fetched from the servers: block %llu of %llu", (unsigned long long)tip,
                         (unsigned long long)s.to), 0;
+    if (light) return snprintf(why, cap, "the block headers the servers give hold too little work to be the chain"), 0;
     if (old) return snprintf(why, cap, "the last block the servers give (%llu) is %llu minutes old", (unsigned long long)tip, (unsigned long long)((now - t) / 60)), 0;
     snprintf(why, cap, "block %llu, %d server%s", (unsigned long long)tip, s.nup, s.nup == 1 ? "" : "s");
     return 1;
@@ -559,7 +606,7 @@ bool chain_spv_init(chain_spv *c, btc_chain chain, uint64_t cp_height, const uin
 {
     const char *main_srv[CHAIN_SPV_SERVERS];
     uint8_t g[32], main_cp[32];
-    uint64_t main_height;
+    uint64_t main_height = 0;
     memset(c, 0, sizeof *c);
     if (chain == BTC_MAIN) {                                    /* what the caller leaves out */
         const int n = chain_spv_defaults(main_srv, &main_height, main_cp);
@@ -570,13 +617,14 @@ bool chain_spv_init(chain_spv *c, btc_chain chain, uint64_t cp_height, const uin
     if (!cp_hash) spv_genesis(chain, g);
     if (!spv_init(&c->headers, chain, cp_height, cp_hash ? cp_hash : g)) return false;
     c->chain = chain, c->nservers = nservers, c->headers_path = headers_path;
+    if (chain == BTC_MAIN && cp_height <= main_height) c->min_work = MAIN_WORK;
     /* six hours without a block: the servers are behind, or lie. The height, which every waiting session asks, from the servers every ten
      * seconds at most */
     if (chain != BTC_REGTEST) c->max_tip_age = 6 * 3600, c->tip_ms = 10000;
     for (int i = 0; i < nservers; i++) c->servers[i] = srv[i], c->conn[i].fd = -1;
     pthread_mutex_init(&c->mu, NULL);
     pthread_mutex_init(&c->io, NULL);
-    if (headers_path && !spv_load(&c->headers, headers_path, (uint64_t)time(NULL)) && c->headers.n == 0) spv_free(&c->headers);
+    if (headers_path) (void)spv_load(&c->headers, headers_path, (uint64_t)time(NULL));   /* what is valid of it */
     return true;
 }
 

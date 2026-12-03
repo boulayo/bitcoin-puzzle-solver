@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* chain_spv.h - the chain of a session (session_chain) without a node of one's own (docs/NETWORK.md 8.2): several Electrum servers, none
- * of them trusted. The headers they give are kept only with their proof of work (spv.h); a coin counts only with the transaction that
- * made it and its Merkle proof; a coin is spent only when a server shows the transaction that spends it, confirmed, with its proof: a spend
- * in a mempool counts for nothing (a server could show one that was never sent). What a lying server can still do is hide things: a delay,
- * never a wrong payment. */
+ * of them trusted. The headers they give are kept only with their proof of work (spv.h), and from the built-in checkpoint only as a chain
+ * with the work of the real one (min_work); a coin counts only with the transaction that made it and its Merkle proof; a coin is spent
+ * only when a server shows the transaction that spends it, confirmed, with its proof: a spend in a mempool counts for nothing (a server
+ * could show one that was never sent). What a lying server can still do is hide things: a delay, never a wrong payment. */
 #ifndef PZPEER_CHAIN_SPV_H
 #define PZPEER_CHAIN_SPV_H
 
@@ -33,6 +33,9 @@ typedef struct {
     struct spv_spends *spends;                /* the inputs of the transactions looked into for a spend (made at the first; io) */
     unsigned max_tip_age;                     /* a chain whose last block is older than this many seconds is not ready (0: any;
                                                * chain_spv_init sets six hours but on regtest) */
+    unsigned min_work;                        /* with less than 2^min_work hashes of work in its headers the chain is not ready, and
+                                               * gives way to a server's own from the checkpoint that holds more: headers a liar
+                                               * gave first (0: any; chain_spv_init sets it from the built-in checkpoint down) */
     uint64_t whole;                           /* for a sweep, the least value of a coin it takes, and coins is -1 when a server lists
                                                * one that no server proves (a sweep that left it would show the public key to whoever
                                                * takes it); 0 for sessions, which one lying server would stop so */

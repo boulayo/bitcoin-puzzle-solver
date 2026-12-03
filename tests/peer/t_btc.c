@@ -584,15 +584,17 @@ static void test_sign(void)
 }
 
 /* A transaction of more inputs than a btc_tx holds (a sweep): up to 16 it is, byte for byte, the one btc_sign_p2pkh signs input by input;
- * of 40, each signature verifies against the preimage built here from its bytes */
+ * of 40, and of 300 (their count takes three bytes), each signature verifies against the preimage built here from its bytes */
 static void test_sign_all(void)
 {
-    uint8_t key[32] = {0}, zero[32] = {0}, spk[BTC_P2PKH_LEN], op[40 * 36], b[BTC_TX_MAX_SIZE], pre[40 * 41 + 200], digest[32], *raw;
+    enum { MANY = 300 };
+    static uint8_t op[MANY * 36], pre[MANY * 41 + 200];
+    uint8_t key[32] = {0}, zero[32] = {0}, spk[BTC_P2PKH_LEN], b[BTC_TX_MAX_SIZE], digest[32], *raw;
     size_t len;
     btc_tx outs, tx;
     key[31] = 7;
     CHECK(btc_key_script(key, spk));
-    for (int i = 0; i < 40; i++) pz_sha256((const uint8_t *)&i, sizeof i, op + 36 * i), memcpy(op + 36 * i + 32, (const uint8_t[4]){(uint8_t)i}, 4);
+    for (int i = 0; i < MANY; i++) pz_sha256((const uint8_t *)&i, sizeof i, op + 36 * i), memcpy(op + 36 * i + 32, (const uint8_t[4]){(uint8_t)i, (uint8_t)(i >> 8)}, 4);
     btc_tx_init(&outs);
     CHECK(btc_tx_add_out(&outs, 123456, spk, sizeof spk) && btc_tx_add_out(&outs, 7890, spk, sizeof spk));
     for (size_t n = 1; n <= BTC_MAX_IN; n += 15) {
@@ -603,28 +605,34 @@ static void test_sign_all(void)
         CHECK((raw = btc_sign_all(&outs, op, n, key, &len)) && want && len == want && !memcmp(raw, b, len));
         free(raw);
     }
-    size_t nop;
-    uint8_t *ops = NULL;
-    CHECK((raw = btc_sign_all(&outs, op, 40, key, &len)) && (ops = btc_tx_outpoints(raw, len, &nop)) && nop == 40 && !memcmp(ops, op, sizeof op));
-    const uint8_t *in[40], *p = raw + 5;                      /* version, then 40 inputs: their count is one byte */
-    for (int k = 0; raw && k < 40; k++) in[k] = p, p += 36 + 1 + p[36] + 4;
-    for (int i = 0; raw && i < 40; i++) {
-        uint8_t *o = pre;
-        memcpy(o, raw, 5), o += 5;
-        for (int k = 0; k < 40; k++) {
-            memcpy(o, in[k], 36), o += 36;
-            *o++ = k == i ? BTC_P2PKH_LEN : 0;
-            if (k == i) memcpy(o, spk, BTC_P2PKH_LEN), o += BTC_P2PKH_LEN;
-            memcpy(o, in[k] + 37 + in[k][36], 4), o += 4;
+    for (size_t n = 40; n <= MANY; n += MANY - 40) {
+        const size_t head = n < 0xfd ? 5 : 7;                  /* the version and the count of the inputs */
+        size_t nop = 0;
+        uint8_t *ops = NULL;
+        CHECK((raw = btc_sign_all(&outs, op, n, key, &len)) && (ops = btc_tx_outpoints(raw, len, &nop)) && nop == n && !memcmp(ops, op, 36 * n));
+        CHECK(raw && len <= btc_vsize_p2pkh(n, outs.out, outs.n_out) && (n < 0xfd ? raw[4] == n : raw[4] == 0xfd && raw[5] == (n & 255) && raw[6] == n >> 8));
+        const uint8_t *in[MANY], *p = raw + head;
+        for (size_t k = 0; raw && k < n; k++) in[k] = p, p += 36 + 1 + p[36] + 4;
+        for (size_t i = 0; raw && i < n; i++) {
+            uint8_t *o = pre;
+            memcpy(o, raw, head), o += head;
+            for (size_t k = 0; k < n; k++) {
+                memcpy(o, in[k], 36), o += 36;
+                *o++ = k == i ? BTC_P2PKH_LEN : 0;
+                if (k == i) memcpy(o, spk, BTC_P2PKH_LEN), o += BTC_P2PKH_LEN;
+                memcpy(o, in[k] + 37 + in[k][36], 4), o += 4;
+            }
+            memcpy(o, p, (size_t)(raw + len - p)), o += raw + len - p;
+            memcpy(o, "\1\0\0\0", 4), o += 4;
+            pz_sha256d(pre, (size_t)(o - pre), digest);
+            const uint8_t *s = in[i] + 37, sl = s[0];
+            CHECK(in[i][36] == 1 + sl + 1 + 33 && s[sl] == 1 && s[sl + 1] == 33 && btc_ecdsa_verify(digest, s + 1, sl - 1u, s + sl + 2, 33));
         }
-        memcpy(o, p, (size_t)(raw + len - p)), o += raw + len - p;
-        memcpy(o, "\1\0\0\0", 4), o += 4;
-        pz_sha256d(pre, (size_t)(o - pre), digest);
-        const uint8_t *s = in[i] + 37, sl = s[0];
-        CHECK(in[i][36] == 1 + sl + 1 + 33 && s[sl] == 1 && s[sl + 1] == 33 && btc_ecdsa_verify(digest, s + 1, sl - 1u, s + sl + 2, 33));
+        free(ops), free(raw);
     }
-    free(ops), free(raw);
     CHECK(!btc_sign_all(&outs, op, 40, zero, &len) && !btc_sign_all(&outs, op, 0, key, &len));
+    CHECK_STR(btc_chain_name(BTC_MAIN), "main");
+    CHECK_STR(btc_chain_name(BTC_REGTEST), "regtest");
 }
 
 static void test_size(void)

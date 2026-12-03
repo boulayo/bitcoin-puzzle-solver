@@ -35,6 +35,8 @@ bool spv_add(spv_chain *c, uint64_t at, const uint8_t *hdrs, size_t count, uint6
 bool spv_tip(const spv_chain *c, uint64_t *height);
 /* The time of the tip, in seconds since 1970; 0 while the chain is empty. */
 uint32_t spv_tip_time(const spv_chain *c);
+/* The work the kept headers stand for, in hashes (about 2^256 / target each). */
+long double spv_work(const spv_chain *c);
 /* The header of a height, NULL when it is not kept. */
 const uint8_t *spv_header(const spv_chain *c, uint64_t height);
 /* Whether the transaction txid (internal order) is at position pos of the block at `height`: the branch (n hashes, internal order, from

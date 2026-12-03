@@ -8,7 +8,7 @@
 
 bool signer_start(signer *s, const char *path, const char *log)
 {
-    const char *const argv[] = {path, "session", NULL};
+    const char *const argv[] = {path, "sign", NULL};
     s->to = s->from = -1;
     s->proc = sys_spawn(argv, log, &s->to, &s->from);
     return s->proc != 0;
@@ -61,13 +61,13 @@ void signer_stop(signer *s)
     s->proc = 0, s->to = s->from = -1;
 }
 
-size_t signer_job(uint8_t out[SIGNER_JOB_MAX], int i, int first, const uint8_t eid[32], const uint8_t share[32], const uint8_t pub[2][33],
+size_t signer_job(uint8_t out[SIGNER_JOB_MAX], int i, int p1, const uint8_t id[32], const uint8_t piece[32], const uint8_t pub[2][33],
                   const uint8_t key[33], const uint8_t (*digests)[32], int ndigests)
 {
     uint8_t *p = out;
-    *p++ = 2, *p++ = (uint8_t)i, *p++ = (uint8_t)first;         /* 2: the version of the job and of the envelopes of pzsign */
-    memcpy(p, eid, 32), p += 32;
-    memcpy(p, share, 32), p += 32;
+    *p++ = 2, *p++ = (uint8_t)i, *p++ = (uint8_t)p1;            /* 2: the version of the job and of the envelopes of pzsign */
+    memcpy(p, id, 32), p += 32;
+    memcpy(p, piece, 32), p += 32;
     memcpy(p, pub[0], 33), p += 33;
     memcpy(p, pub[1], 33), p += 33;
     memcpy(p, key, 33), p += 33;

@@ -36,10 +36,10 @@ const char *sweep_tx(const session_chain *ch, const uint8_t sec[32], const payou
  * in the public mempool. Its interface is not documented by MARA: this is the one its own page and the programs of others use. */
 #define SWEEP_POOL "https://slipstream.mara.com/api/transactions"
 
-/* pzpeer sweep --to ADDRESS [--chain NAME] [--rpc ... | --electrum HOST:PORT ...] [--feerate SAT_PER_VBYTE] [--private | --pool URL]; the
- * key (64 hex digits) is read from the standard input, never from the command line, where the list of processes would show it. Without
- * --private or --pool the transaction is printed and NOT sent; with them it goes to that pool only, never to the public network. On the
- * main chain the named coins are those of the table of the program for the address of the key (an open puzzle). */
+/* pzpeer sweep --to ADDRESS [options] (pzpeer sweep --help lists them); the key (64 hex digits) is read from the standard input, never
+ * from the command line, where the list of processes would show it. Without --private or --pool the transaction is printed and NOT sent;
+ * with them it goes to that pool only, never to the public network. On the main chain the named coins are those of the table of the
+ * program for the address of the key (an open puzzle). */
 int sweep_main(int argc, char **argv);
 
 #endif

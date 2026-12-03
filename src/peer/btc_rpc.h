@@ -6,8 +6,8 @@
  * Each call returns false on failure and leaves the reason in c->err: the transport (no connection, a timeout, a reply cut short),
  * an HTTP status without a JSON-RPC error (401: wrong credentials), a reply that is not what the call returns, or the error bitcoind
  * gave, with its code and message. The node is the home's own and trusted for what it says about the chain (docs/NETWORK.md 8),
- * but every reply is still read as hostile input: a malformed one is refused, never read past its buffers. POSIX sockets; a client is
- * used by one thread at a time. */
+ * but every reply is still read as hostile input: a malformed one is refused, never read past its buffers. A client is used by one
+ * thread at a time. */
 #ifndef PZPEER_BTC_RPC_H
 #define PZPEER_BTC_RPC_H
 

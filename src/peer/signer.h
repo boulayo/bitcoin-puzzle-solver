@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* signer.h - one pzsign process for one signing session (docs/NETWORK.md 7.6): started with "session", spoken to with frames of a
- * 4-byte big-endian length and a type byte on its stdin and stdout. pzpeer relays the opaque messages (0x81 out, 0x02 in) to the partner. */
+/* signer.h - one pzsign process for one two-party signing (docs/NETWORK.md 7.6): started with "sign", spoken to with frames of a 4-byte
+ * big-endian length and a type byte on its stdin and stdout. pzpeer relays the opaque messages (0x81 out, 0x02 in) to the partner. */
 #ifndef PZPEER_SIGNER_H
 #define PZPEER_SIGNER_H
 
@@ -19,7 +19,7 @@ typedef struct {
     int to, from;                       /* its stdin and stdout */
 } signer;
 
-/* Starts `path session`; its stderr is appended to log, or is that of pzpeer when log is NULL. */
+/* Starts `path sign`; its stderr is appended to log, or is that of pzpeer when log is NULL. */
 bool signer_start(signer *s, const char *path, const char *log);
 bool signer_send(signer *s, uint8_t type, const uint8_t *payload, size_t len);
 /* Closes its input: at the end of its input pzsign gives its answer. */
@@ -31,14 +31,15 @@ bool signer_recv(signer *s, uint8_t *type, uint8_t **payload, size_t *len, int t
 void signer_kill(signer *s);
 /* Ends the process (killed if still running) and closes the pipes. */
 void signer_stop(signer *s);
+
 #define SIGNER_DIGESTS_MAX 64
 #define SIGNER_JOB_MAX (166 + 32 * SIGNER_DIGESTS_MAX)
 
-/* The job of a session (signer/README.md): party i, the party that gets the signatures first (and gives them to the other: S, where the
- * `first` of payout_terms is F), the session
- * id, the own piece, the two public pieces and the key (compressed), and 1 to SIGNER_DIGESTS_MAX digests. Written to out; returns its
- * length. It holds the secret piece: the caller wipes it (pz_secure_zero) once sent. The answer (0x82) is r || s of each digest. */
-size_t signer_job(uint8_t out[SIGNER_JOB_MAX], int i, int first, const uint8_t eid[32], const uint8_t share[32], const uint8_t pub[2][33],
+/* The job of a signing (signer/README.md): party i; p1, the party that gets the signatures first and gives them to the other (S of a
+ * session, the partner of the party `first` of payout_terms); the id of the signing; the own piece; the two public pieces and the key
+ * (compressed); 1 to SIGNER_DIGESTS_MAX digests. Written to out; returns its length. It holds the secret piece: the caller wipes it
+ * (pz_secure_zero) once sent. The answer (0x82) is r || s of each digest. */
+size_t signer_job(uint8_t out[SIGNER_JOB_MAX], int i, int p1, const uint8_t id[32], const uint8_t piece[32], const uint8_t pub[2][33],
                   const uint8_t key[33], const uint8_t (*digests)[32], int ndigests);
 
 #endif

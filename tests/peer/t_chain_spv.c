@@ -138,6 +138,20 @@ static void mine_block(void)
     pthread_mutex_unlock(&W.mu);
 }
 
+/* n headers of a chain of its own from block 0 of the world, a second apart: no transaction of it is ever asked for */
+static void long_chain(uint8_t (*h)[80], int n, uint8_t salt)
+{
+    memcpy(h[0], W.hdr[0], 80);
+    for (int i = 1; i < n; i++) {
+        const uint32_t t = W.t0 + (uint32_t)i, bits = 0x207fffffu;
+        memset(h[i], 0, 80);
+        h[i][0] = 2, h[i][36] = salt;
+        pz_sha256d(h[i - 1], 80, h[i] + 4);
+        for (int b = 0; b < 4; b++) h[i][68 + b] = (uint8_t)(t >> (8 * b)), h[i][72 + b] = (uint8_t)(bits >> (8 * b));
+        mine_header(h[i]);
+    }
+}
+
 /* ---- a server ---- */
 
 typedef struct {
@@ -151,6 +165,8 @@ typedef struct {
     int slow_scan_ms;              /* answers its histories and proofs this late: each in time, and as many as it is asked */
     int chunk;                     /* gives at most this many headers a call, as a server may (0: what is asked) */
     uint64_t fee;                  /* its estimate, satoshis per 1000 bytes */
+    const uint8_t (*chain)[80];    /* the headers it serves in place of those of the world (NULL: the world's), nchain of them */
+    int nchain;
 } lies;
 
 typedef struct {
@@ -161,6 +177,7 @@ typedef struct {
     atomic_bool stop;
     char addr[32];
     int broadcasts, gets;          /* the transactions it was sent, and asked for */
+    int header_calls;              /* the times it was asked for headers */
 } server;
 
 static bool tx_script(const wtx *t, size_t out, const uint8_t **spk, size_t *len)
@@ -228,32 +245,34 @@ static bool answer(server *s, const char *method, const json_val *p, char *out, 
     const char *a0 = json_str(json_at(p, 0));
     uint64_t u0 = 0, u1 = 0;
     (void)json_u64(json_at(p, 0), &u0), (void)json_u64(json_at(p, 1), &u1);
-    const int top = W.nb - 1 + (s->l.no_work ? 5 : 0);
+    const uint8_t (*hdr)[80] = s->l.chain ? s->l.chain : (const uint8_t (*)[80])W.hdr;
+    const int nb = s->l.chain ? s->l.nchain : W.nb, top = nb - 1 + (s->l.no_work ? 5 : 0);
     out[0] = 0;
     if (!strcmp(method, "server.version")) return snprintf(out, cap, "[\"test\", \"1.4\"]"), true;
     if (!strcmp(method, "blockchain.headers.subscribe")) {
         snprintf(out, cap, "{\"height\": %d, \"hex\": \"", top);
-        hexcat(out, W.hdr[W.nb - 1], 80);
+        hexcat(out, hdr[nb - 1], 80);
         return strcat(out, "\"}"), true;
     }
     if (!strcmp(method, "blockchain.block.headers")) {
         int n = 0;
-        snprintf(out, cap, "{\"hex\": \"");
-        for (uint64_t h = u0; h < u0 + u1 && (int)h <= top && (!s->l.chunk || n < s->l.chunk); h++, n++) {
+        char *o = out + snprintf(out, cap, "{\"hex\": \"");
+        s->header_calls++;
+        for (uint64_t h = u0; h < u0 + u1 && (int)h <= top && (!s->l.chunk || n < s->l.chunk); h++, n++, o += 160) {
             uint8_t fake[80] = {2};
-            if ((int)h < W.nb) hexcat(out, W.hdr[h], 80);
+            if ((int)h < nb) pz_hex_encode(hdr[h], 80, o);
             else {                                             /* linked to the real tip, with its time and target, and no work */
-                pz_sha256d(W.hdr[W.nb - 1], 80, fake + 4);
-                memcpy(fake + 68, W.hdr[W.nb - 1] + 68, 8);
-                fake[68] += (uint8_t)(h - (uint64_t)W.nb + 1);
+                pz_sha256d(hdr[nb - 1], 80, fake + 4);
+                memcpy(fake + 68, hdr[nb - 1] + 68, 8);
+                fake[68] += (uint8_t)(h - (uint64_t)nb + 1);
                 for (uint8_t hash[32];; fake[76]++) {          /* at this difficulty one hash in two would do: one that does not */
                     pz_sha256d(fake, 80, hash);
                     if (hash[31] >= 0x80) break;
                 }
-                hexcat(out, fake, 80);
+                pz_hex_encode(fake, 80, o);
             }
         }
-        return snprintf(out + strlen(out), cap - strlen(out), "\", \"count\": %d, \"max\": 2016}", n), n > 0;
+        return snprintf(o, cap - (size_t)(o - out), "\", \"count\": %d, \"max\": 2016}", n), n > 0;
     }
     if (!strcmp(method, "blockchain.transaction.get")) {
         const int i = a0 ? find_tx(a0) : -1;
@@ -461,6 +480,50 @@ int main(void)
     c.max_tip_age = 3600;                                      /* the last block is two days old */
     CHECK(chain_spv_ready(&c, why, sizeof why) == 0);
     chain_spv_free(&c);
+    /* Headers a liar gave first do not keep a home out. The chain must hold min_work (the main chain has it from its built-in checkpoint:
+     * a liar mines one of its own from a block of 2015 in days, and anyone on the path of a plain connection can be the first server).
+     * Here 2^11 hashes: the forged chain, 1010 blocks from the checkpoint, further back than the look for a branch goes, holds 2022; the
+     * real one, 1100 blocks, 2202. Below that work a chain gives way to a server's own from the checkpoint that holds more, and the
+     * file follows; with it, it is the chain, and ready */
+    {
+        enum { FORGED = 1011, REAL = 1101 };
+        static uint8_t forged[FORGED][80], real[REAL][80];
+        const char *path = PZ_TEST_DIR "/t_chain_spv_headers.bin", *both[2];
+        uint8_t cp[32];
+        uint64_t tip = 0;
+        server liar, truth, behind;
+        spv_chain kept;
+        long_chain(forged, FORGED, 1), long_chain(real, REAL, 2);
+        start(&liar, (lies){.chain = forged, .nchain = FORGED});
+        start(&truth, (lies){.chain = real, .nchain = REAL});
+        start(&behind, (lies){.chain = real, .nchain = 600});
+        pz_sha256d(W.hdr[0], 80, cp);
+        remove(path);
+        both[0] = liar.addr, both[1] = truth.addr;           /* the liar first: the real chain takes the place of its own */
+        CHECK(chain_spv_init(&c, BTC_REGTEST, 0, cp, both, 2, path) && !c.min_work);
+        c.timeout_ms = 3000, c.min_work = 11;
+        CHECK(chain_spv_ready(&c, why, sizeof why) == 1 && spv_tip(&c.headers, &tip) && tip == REAL - 1 && !memcmp(spv_header(&c.headers, 1), real[1], 80));
+        chain_spv_free(&c);
+        CHECK(spv_init(&kept, BTC_REGTEST, 0, cp) && spv_load(&kept, path, (uint64_t)time(NULL)) && kept.n == REAL && !memcmp(kept.hdr + 80, real[1], 80));
+        spv_free(&kept);
+        remove(path);
+        view(&c, &ch, &truth, &liar, NULL);                    /* the real chain first: it stays */
+        c.min_work = 11;
+        CHECK(chain_spv_ready(&c, why, sizeof why) == 1 && spv_tip(&c.headers, &tip) && tip == REAL - 1 && !memcmp(spv_header(&c.headers, 1), real[1], 80));
+        chain_spv_free(&c);
+        /* a first sync under way, the real chain still below the work: the liar's own, with less, does not take its place, and the liar
+         * is left alone; a server that is merely behind, its last block one of ours, is asked for no header */
+        view(&c, &ch, &truth, &liar, &behind);
+        c.min_work = 12;
+        CHECK(chain_spv_ready(&c, why, sizeof why) == 0 && strstr(why, "too little work") && spv_tip(&c.headers, &tip) && tip == REAL - 1 &&
+              !memcmp(spv_header(&c.headers, 1), real[1], 80) && c.conn[1].fd < 0 && c.conn[2].fd >= 0 && !behind.header_calls);
+        chain_spv_free(&c);
+        view(&c, &ch, &liar, NULL, NULL);                      /* the liar alone: its chain is kept, and is not the chain */
+        c.min_work = 11;
+        CHECK(chain_spv_ready(&c, why, sizeof why) == 0 && strstr(why, "too little work") && spv_tip(&c.headers, &tip) && tip == FORGED - 1);
+        chain_spv_free(&c);
+        stop(&liar), stop(&truth), stop(&behind);
+    }
     /* headers from block 2 on: the prize of block 1 is below, and no scan of the address shows it (no header proves its block), but as a
      * prize= coin, named by its txid, it is the chain's: its value from its transaction, unspent as no server proves a spend. The coin of
      * block 2, spent in block 3, is spent by proof; one that no server has is not known */

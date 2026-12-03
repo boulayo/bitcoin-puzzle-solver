@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Leonardo Boulay
 // pzsign - the two-party ECDSA signer of the shared kangaroo network (docs/NETWORK.md 7.6), on the two-party ECDSA of cb-mpc
-// (signer/vendor). pzpeer starts one `pzsign session` per signing and relays its messages to the partner's pzsign; signer/README.md
+// (signer/vendor). pzpeer starts one `pzsign sign` per signing and relays its messages to the partner's pzsign; signer/README.md
 // has the frames, the job and the steps. stdout carries only frames; everything for people goes to stderr.
 #include <chrono>
 #include <condition_variable>
@@ -58,7 +58,7 @@ static double seconds_since(std::chrono::steady_clock::time_point t0) {
 
 // ---- frames: a 4-byte big-endian length L (1 to MAX_FRAME), then L bytes, the type and the payload ----
 
-static FILE* frames_out;  // stdout as it was at the start: stdout itself then leads to stderr (session)
+static FILE* frames_out;  // stdout as it was at the start: stdout itself then leads to stderr (sign)
 
 static std::string read_frame(uint8_t& type, bytes& payload) {
   uint8_t h[5];
@@ -125,16 +125,16 @@ struct stdio_link : link_t {
   std::string get(bytes& e) override {
     uint8_t type = 0;
     const std::string w = read_frame(type, e);
-    return !w.empty() || type == F_FROM_PARTNER ? w : "frame of type " + strext::to_hex(type) + " during the session";
+    return !w.empty() || type == F_FROM_PARTNER ? w : "frame of type " + strext::to_hex(type) + " during the signing";
   }
 };
 
-// ---- the job: [VERSION][i][first][eid 32][share 32][pub0 33][pub1 33][key 33][digest 32]... (1 to MAX_DIGESTS digests) ----
+// ---- the job: [VERSION][i][p1][id 32][piece 32][pub0 33][pub1 33][key 33][digest 32]... (1 to MAX_DIGESTS digests) ----
 
 struct job_t {
-  int i, first;  // this party; the party that gets the signatures first (P1 of the protocol, which gives them to the other)
-  bytes eid;
-  bn_t share;
+  int i, p1;  // this party; the party that is P1 of the protocol: it gets the signatures, and gives them to the other, P2
+  bytes id;   // of this signing
+  bn_t piece;
   ecc_point_t pub[2], key;
   std::vector<bytes> digests;
 };
@@ -145,18 +145,18 @@ static ecc_point_t point(const uint8_t* p, const char* what) {
   return P;
 }
 
-// Parses the job and wipes its share from the payload, whatever happens.
+// Parses the job and wipes its piece from the payload, whatever happens.
 static job_t parse_job(bytes& p) {
   job_t j;
   const size_t n = p.size() >= JOB_FIXED ? (p.size() - JOB_FIXED) / 32 : 0;
   const bool ok = p.size() >= JOB_FIXED && p[0] == VERSION && p[1] <= 1 && p[2] <= 1 && (p.size() - JOB_FIXED) % 32 == 0 && n >= 1 &&
                   n <= MAX_DIGESTS;
-  if (ok) j.share = bn_t::from_bin(mem_t(&p[35], 32));
+  if (ok) j.piece = bn_t::from_bin(mem_t(&p[35], 32));
   if (p.size() >= 67) OPENSSL_cleanse(&p[35], 32);
   if (!ok) throw fail{"malformed job (" + std::to_string(p.size()) + " bytes)"};
-  if (j.share <= 0 || j.share >= curve().order().value()) throw fail{"job: the share is not a scalar in [1, n-1]"};
-  j.i = p[1], j.first = p[2];
-  j.eid.assign(&p[3], &p[35]);
+  if (j.piece <= 0 || j.piece >= curve().order().value()) throw fail{"job: the piece is not a scalar in [1, n-1]"};
+  j.i = p[1], j.p1 = p[2];
+  j.id.assign(&p[3], &p[35]);
   j.pub[0] = point(&p[67], "pub[0]"), j.pub[1] = point(&p[100], "pub[1]"), j.key = point(&p[133], "key");
   for (size_t k = 0; k < n; k++) j.digests.emplace_back(&p[JOB_FIXED + 32 * k], &p[JOB_FIXED + 32 * k + 32]);
   return j;
@@ -206,15 +206,15 @@ static void check(error_t rv, const link_t& l, const char* what) {
 // and gives them to P2, and each side verifies every signature against the key before it reports it.
 static bytes run(const job_t& j, link_t& l) {
   const auto& G = curve().generator();
-  if (j.share * G != j.pub[j.i]) throw fail{"the share does not match its public piece"};
+  if (j.piece * G != j.pub[j.i]) throw fail{"the piece does not match its public piece"};
   if (j.pub[0] + j.pub[1] != j.key) throw fail{"the public pieces do not add up to the key"};
-  const std::string id = "pznet1/" + strext::to_hex(mem_t(j.eid.data(), 32));
-  mpc::job_2p_t job(j.i == j.first ? mpc::party_t::p1 : mpc::party_t::p2, id + "/p1", id + "/p2", l);
+  const std::string id = "pznet1/" + strext::to_hex(mem_t(j.id.data(), 32));
+  mpc::job_2p_t job(j.i == j.p1 ? mpc::party_t::p1 : mpc::party_t::p2, id + "/p1", id + "/p2", l);
   const auto t0 = std::chrono::steady_clock::now();
 
   ecdsa2pc::key_t key;
   l.phase = IMPORT, l.digests = j.digests.size();
-  check(import_piece(job, j.share, j.key, key), l, "the import of the pieces");
+  check(import_piece(job, j.piece, j.key, key), l, "the import of the pieces");
   // ECDSA uses the digest only as a number mod n, and the library takes it already reduced (in its proofs and in its verification): the
   // same signatures as for the digests as they came
   std::vector<buf_t> reduced;
@@ -282,7 +282,7 @@ static void harden() {
 #endif
 }
 
-static int session() {
+static int sign() {
   harden();
 #ifdef _WIN32
   _setmode(_fileno(stdin), _O_BINARY);
@@ -308,7 +308,7 @@ static int session() {
   } catch (const fail& f) {
     fprintf(stderr, "pzsign[%d]: %s\n", me, f.why.c_str());
     write_frame(only_the_signatures ? F_UNPAID : F_ERROR, (const uint8_t*)f.why.data(), f.why.size());
-  } catch (const std::exception& e) {  // an assertion of the library: the session still ends with an error frame
+  } catch (const std::exception& e) {  // an assertion of the library: the signing still ends with an error frame
     const std::string why = std::string("internal error: ") + e.what();
     fprintf(stderr, "pzsign[%d]: %s\n", me, why.c_str());
     write_frame(only_the_signatures ? F_UNPAID : F_ERROR, (const uint8_t*)why.data(), why.size());
@@ -346,7 +346,7 @@ static void put_point(bytes& out, const ecc_point_t& P) {
   out.insert(out.end(), b.data(), b.data() + b.size());
 }
 
-// Both parties in one process, once with each of them first: a random key split in two pieces, three digests (the last one above the
+// Both parties in one process, once with each of them as P1: a random key split in two pieces, three digests (the last one above the
 // group order, to cover its reduction), and the same verified signatures on both sides.
 static int selftest() {
   const mod_t& q = curve().order();
@@ -354,16 +354,16 @@ static int selftest() {
   bn_t x[2], k;
   x[0] = bn_t::rand(q), x[1] = bn_t::rand(q);
   MODULO(q) k = x[0] + x[1];
-  bytes eid(32), digests(96, 0xff);
-  RAND_bytes(eid.data(), 32), RAND_bytes(digests.data(), 64);
+  bytes id(32), digests(96, 0xff);
+  RAND_bytes(id.data(), 32), RAND_bytes(digests.data(), 64);
   // OpenSSL keeps the algorithms it fetches in a cache that it fills at their first use, and the two parties below would fill it at
-  // the same time (on Windows that crashed now and then; a session is one party a process): the first use is here
-  (void)crypto::ro::hash_string(eid).bitlen(256);
-  for (int first = 0; first < 2; first++) {
+  // the same time (on Windows that crashed now and then; `pzsign sign` is one party a process): the first use is here
+  (void)crypto::ro::hash_string(id).bitlen(256);
+  for (int p1 = 0; p1 < 2; p1++) {
     job_t jobs[2];
     for (int i = 0; i < 2; i++) {
-      bytes p = {VERSION, uint8_t(i), uint8_t(first)};
-      p.insert(p.end(), eid.begin(), eid.end());
+      bytes p = {VERSION, uint8_t(i), uint8_t(p1)};
+      p.insert(p.end(), id.begin(), id.end());
       const buf_t s = x[i].to_bin(32);
       p.insert(p.end(), s.data(), s.data() + 32);
       put_point(p, x[0] * G), put_point(p, x[1] * G), put_point(p, k * G);
@@ -388,10 +388,10 @@ static int selftest() {
     party(0);
     other.join();
     if (!why[0].empty() || !why[1].empty() || rs[0] != rs[1] || rs[0].size() != digests.size() * 2) {
-      fprintf(stderr, "pzsign: selftest (party %d first): %s / %s\n", first, why[0].c_str(), why[1].c_str());
+      fprintf(stderr, "pzsign: selftest (party %d as P1): %s / %s\n", p1, why[0].c_str(), why[1].c_str());
       return 1;
     }
-    printf("party %d first: 3 signatures, the same on both sides, verified, in %.2f s\n", first, seconds_since(t0));
+    printf("party %d as P1: 3 signatures, the same on both sides, verified, in %.2f s\n", p1, seconds_since(t0));
   }
   printf("selftest OK\n");
   return 0;
@@ -400,21 +400,25 @@ static int selftest() {
 int main(int argc, char** argv) {
   const std::string cmd = argc == 2 ? argv[1] : "";
   try {
-    if (cmd == "session") return session();
+    if (cmd == "sign") return sign();
     if (cmd == "selftest") return selftest();
   } catch (const std::exception& e) {
     fprintf(stderr, "pzsign: internal error: %s\n", e.what());
     return 1;
   }
   if (cmd == "version") {
+    // the legal notice of `pzsolve version`, word for word (NOTICE: a version derived from this one has to keep it)
     printf("pzsign %s\n", PZ_VERSION);
     printf("Copyright (C) 2026 Leonardo Boulay\n");
-    printf("License AGPL-3.0-or-later: GNU Affero General Public License version 3 or later (LICENSE, NOTICE).\n");
-    printf("This is free software: you are free to change and redistribute it.\n");
-    printf("There is NO WARRANTY, to the extent permitted by law.\n");
+    printf("License: GNU AGPL version 3 or later, with the additional terms of the NOTICE\n");
+    printf("file (section 7 of the AGPL).\n");
+    printf("This is free software: you may use, study, change and share it under those\n");
+    printf("terms. There is NO WARRANTY.\n");
+    printf("Source code and NOTICE: https://github.com/boulayo/bitcoin-puzzle-solver\n");
     return 0;
   }
-  fputs("usage: pzsign session     a signing session, framed on stdin and stdout (signer/README.md)\n"
+  fputs("usage: pzsign sign        one signing with the partner's pzsign, in frames on\n"
+        "                          stdin and stdout (signer/README.md): pzpeer runs it\n"
         "       pzsign selftest    both parties in one process\n"
         "       pzsign version\n",
         stderr);

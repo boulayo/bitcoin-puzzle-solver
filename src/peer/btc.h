@@ -29,6 +29,7 @@
 #define BTC_P2PKH_LEN     25
 #define BTC_DER_MAX       72
 #define BTC_MAX_MONEY     2100000000000000ull   /* 21 million BTC in satoshis */
+#define BTC_DUST          546    /* satoshis: an output with less is not standard (the limit of P2PKH, the highest of the address forms) */
 #define BTC_SEQUENCE_FINAL 0xffffffffu
 #define BTC_COINBASE_MATURITY 100        /* the blocks a coinbase output waits before it can be spent */
 
@@ -68,6 +69,7 @@ bool btc_hash_from_hex(const char *s, uint8_t h[32]);
 /* the chains of the network file: chain=main, test, signet, regtest */
 typedef enum { BTC_MAIN, BTC_TEST, BTC_SIGNET, BTC_REGTEST } btc_chain;
 bool btc_chain_parse(const char *name, btc_chain *chain);
+const char *btc_chain_name(btc_chain chain);
 
 /* The scriptPubKey of a P2PKH, P2SH, P2WPKH, P2WSH or P2TR address of the chain: its length (22 to 34), or 0 for anything else, an
  * address of another chain included (testnet and signet share their forms; regtest has its own bech32 prefix, bcrt). */

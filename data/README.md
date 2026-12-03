@@ -29,7 +29,7 @@ of about 903 BTC.
 ## Caveats
 
 * The "solved / open" status is the one at the acquisition date: a puzzle may have been solved since. Before a long campaign
-  check the address with a block explorer. The program does not access the network.
+  check the address with a block explorer: pzsolve does not access the network.
 * A public key may appear on the blockchain in the future (when someone moves the funds): if you know a new one, pass it with
   `-k`. The program then chooses the suitable algorithm by itself.
 * There is no secret in the file: solved puzzles have had their public key out for years; open puzzles have only an address (and, for five,
@@ -61,12 +61,10 @@ without a public key): `n,txid,vout,sats`, the txid as explorers show it. Three 
 * an output of `12f34b58b04dfb0233ce889f674781c0e0c7ba95482cca469125af41a78d13b3` (block 785620, April 2023), one for each puzzle
   open then (`n - 76` from puzzle 121 on), `n · 0.09` BTC.
 
-They are history and never change. What others send to an address is not in it. A home without a node reads the chain from servers
-whose headers start at block 338688, before the first of these coins: their scans show every coin of a puzzle address, proven, as a
-node's does. The rows serve as a defence when every server of such a home hides the prize: they become the `prize=` lines of the
-networks written in the program (`pzpeer netcheck 140` lists them), which a session pays even when no scan lists them, and the coins
-`pzpeer sweep` looks up for the key of an address, each found by its txid, so that its transaction, which shows the public key, leaves
-none behind (docs/NETWORK.md 5, 8.2).
+They are history and never change; what others send to an address is not in the table. pzpeer uses the rows as the named coins of a
+puzzle address (docs/NETWORK.md 8): the `prize=` lines of the networks written in the program (`pzpeer netcheck 140` lists them), and
+the coins `pzpeer sweep` looks up for the key of an address. Each is found by its txid, so a session pays it and a sweep takes it
+even when no scan of the address lists it.
 
 The rows were acquired on 2026-11-26 for the 77 open puzzles, from the unspent coins of each address in the public APIs of
 **mempool.space** and **blockstream.info** (`/api/address/ADDRESS/utxo`), keeping the outputs of the three transactions: the two

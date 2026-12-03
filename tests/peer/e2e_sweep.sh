@@ -29,7 +29,7 @@ rpc wallet sendtoaddress "[\"$ADDR\", 0.7]" >/dev/null; rpc wallet sendtoaddress
 rpc generatetoaddress "[1, \"$MINE\"]" >/dev/null
 OUT=$(echo "$K" | build/pzpeer sweep --chain regtest --rpc "$PZ_REGTEST" --to "$MINE" --feerate 80) || { echo "E2E SWEEP FAILED: $OUT"; exit 1; }
 HEX=$(echo "$OUT" | grep -E '^[0-9a-f]{100,}$'); TXID=$(echo "$OUT" | awk '$1=="txid:"{print $2}')
-echo "$OUT" | sed -n 1,2p
+echo "$OUT" | sed -n 1,5p
 ACC=$(rpc testmempoolaccept "[[\"$HEX\"]]")
 echo "$ACC" | python3 -c "
 import json,sys
@@ -48,6 +48,15 @@ rpc generatetoaddress "[1, \"$MINE\"]" >/dev/null
 OUT=$(echo "$K" | build/pzpeer sweep --chain regtest --rpc "$PZ_REGTEST" --to "$MINE" --feerate 80) || { echo "E2E SWEEP FAILED (20 coins): $OUT"; exit 1; }
 HEX=$(echo "$OUT" | grep -E '^[0-9a-f]{100,}$')
 echo "$OUT" | sed -n 1p
-echo "$OUT" | grep -q "^coins: 18, 35100000 satoshis" && echo "$OUT" | grep -q "^2 coins worth less than their input at this rate are left" && rpc testmempoolaccept "[[\"$HEX\"]]" | grep -q '"allowed": true' \
+echo "$OUT" | grep -q "^coins:  18, 0.35100000 BTC" && echo "$OUT" | grep -q "^2 coins worth less than their input at this rate are left" && rpc testmempoolaccept "[[\"$HEX\"]]" | grep -q '"allowed": true' \
     || { echo "E2E SWEEP FAILED: 20 coins: $(echo "$OUT" | grep -E '^coins|left')"; exit 1; }
+# a fee rate that is no number of satoshis per virtual byte, or a slip of the hand, is refused before anything is asked
+for bad in 80000 5O 0 8.5; do
+    echo "$K" | build/pzpeer sweep --chain regtest --rpc "$PZ_REGTEST" --to "$MINE" --feerate "$bad" 2>&1 | grep -q "expected 1 to 10000" \
+        || { echo "E2E SWEEP FAILED: --feerate $bad taken"; exit 1; }
+done
+# no line of the terminal is wider than 80 columns, but the transaction itself
+WIDE=$( (echo "$OUT"; build/pzpeer sweep --help; echo "$K" | build/pzpeer sweep --chain regtest --rpc "$PZ_REGTEST" --to "$MINE" --feerate 80000 2>&1;
+         echo "$K" | build/pzpeer sweep --chain regtest --rpc "127.0.0.1:1:u:p" --to "$MINE" 2>&1) | grep -vE '^[0-9a-f]{100,}$' | awk 'length > 80')
+[ -z "$WIDE" ] || { echo "E2E SWEEP FAILED: lines wider than 80 columns:"; echo "$WIDE"; exit 1; }
 echo "E2E SWEEP PASSED"

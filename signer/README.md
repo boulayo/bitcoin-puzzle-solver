@@ -3,9 +3,10 @@
 # pzsign
 
 The two-party ECDSA signer of the shared kangaroo network ([NETWORK.md](../docs/NETWORK.md), section 7.6). When two homes find a
-coincidence, each holds an additive piece of the puzzle key, `k = x0 + x1`, and neither may learn the other's. pzpeer starts one
-`pzsign session` on each side; the two run the two-party ECDSA of [cb-mpc](vendor/README.md) (Coinbase's library, after Lindell 2017)
-through pzpeer, and both get the same standard ECDSA signatures of the transaction digests, with `k` never assembled anywhere.
+coincidence, each holds an additive piece of the puzzle key, `k = x0 + x1`, and neither may learn the other's. For each signing pzpeer
+starts one `pzsign sign` on each side; the two run the two-party ECDSA of [cb-mpc](vendor/README.md) (Coinbase's library, after
+Lindell 2017) through pzpeer, and both get the same standard ECDSA signatures of the transaction digests, with `k` never assembled
+anywhere.
 
 ```
 make signer          # build/pzsign: OpenSSL is fetched and built the first time (signer/openssl.sh), then cb-mpc and pzsign
@@ -19,11 +20,11 @@ It needs a C++17 compiler, `curl` and `perl` (for OpenSSL). One file, [pzsign.cp
 
 | Command | What it does |
 |---|---|
-| `pzsign session` | one signing session, framed on stdin and stdout |
-| `pzsign selftest` | both parties in one process, once with each of them first: a random key split in two, three digests, the same verified signatures on both sides |
+| `pzsign sign` | one signing, as one of its two parties, in frames on stdin and stdout |
+| `pzsign selftest` | both parties in one process, once with each of them as P1: a random key split in two, three digests, the same verified signatures on both sides |
 | `pzsign version` | version and license |
 
-## The session
+## A signing
 
 Frames on stdin and stdout: a 4-byte big-endian length L (1 to 1 MiB), then L bytes, a type byte and its payload. stdout carries only
 frames (pzsign keeps a copy of it for them and points stdout itself at stderr, so nothing a library prints can break one); logs go to
@@ -38,16 +39,15 @@ stderr.
 | 0x83 | pzsign → pzpeer | the reason it failed, text; last frame |
 | 0x84 | pzsign → pzpeer | the same, by P2 once it has given all its messages: the signatures of P1 did not come or do not verify. Nothing of P2's answers depends on that, so pzpeer does not count it as a failed signing |
 
-The job, binary: version (2), `i` (this party, 0 or 1), `first` (the party that gets the signatures first), the session id (32 bytes),
-the own piece (32), the public pieces of party 0 and party 1 and the key (33 each, compressed), then 1 to 64 digests of 32 bytes.
-Then:
+The job, binary: version (2), `i` (this party, 0 or 1), `p1` (the party that is P1 of the protocol: it gets the signatures, and gives
+them to the other, P2), the signing id (32 bytes), the own piece (32), the public pieces of party 0 and party 1 and the key (33 each,
+compressed), then 1 to 64 digests of 32 bytes. Then:
 
 1. **Checks.** The piece is a scalar in `[1, n-1]`, `piece·G = pub[i]` and `pub[0] + pub[1] = key`.
 2. **Import of the pieces**: the key generation of the library (`ecdsa2pc::dkg`) with the party's own piece in place of a random one.
-   Each party commits to its public piece and proves it knows the piece; the party `first` (P1 in the library) makes a fresh Paillier
-   key, encrypts its piece under it and proves the key and the encryption well formed. The pieces must give `key`. The name of P1
-   carries the session id, and every proof is bound to a session id the two parties make random together, so that no proof of one
-   session counts in another.
+   Each party commits to its public piece and proves it knows the piece; P1 makes a fresh Paillier key, encrypts its piece under it
+   and proves the key and the encryption well formed. The pieces must give `key`. The name of P1 carries the signing id, and every
+   proof is bound to an id the two parties make random together, so that no proof of one signing counts in another.
 3. **Signing**, all the digests in one run (`ecdsa2pc::sign_batch`). The digest is the legacy signature hash: it is signed as the number
    it is mod n (ECDSA uses nothing else of it), and the library takes it reduced. P1 gets the signatures, already with a low `s` and
    verified by the library.
@@ -55,14 +55,14 @@ Then:
    reports it, and refuses a high `s`.
 
 P1 has the signatures before P2, and P2 has them only if P1 sends them: pzpeer makes S, the party that broadcasts the second
-transaction, the party `first` (NETWORK.md 7.5, step 6). The library's signing makes P2 prove its last message well formed, so a P2
-that cheats gets nothing and learns nothing; there is no presignature and no state kept between sessions.
+transaction, the P1 of every signing (NETWORK.md 7.5, step 6). The library's signing makes P2 prove its last message well formed, so a
+P2 that cheats gets nothing and learns nothing; there is no presignature and no state kept between signings.
 
-Anything malformed (a frame, the job, a message, a frame of an unexpected type, the end of stdin) ends the session with 0x83, and so
+Anything malformed (a frame, the job, a message, a frame of an unexpected type, the end of stdin) ends the signing with 0x83, and so
 does a message of the partner larger than its phase allows (64 KiB in the import of the pieces, 16 KiB and 4.5 KiB a digest in the
 signing, 64 bytes a digest for the signatures), before the library reads it. pzsign sends the partner nothing when it fails: pzpeer ends
-the partner's input instead (S_SIGNED with no signatures). pzsign has no timeout: pzpeer stops it when the session is over. A session
-makes no core file and, on Linux, no other process of the user can attach to it or read its memory.
+the partner's input instead (S_SIGNED with no signatures). pzsign has no timeout: pzpeer stops it when the signing is over. The
+process makes no core file and, on Linux, no other process of the user can attach to it or read its memory.
 
 ## The envelope
 
@@ -83,12 +83,12 @@ Sizes, for two digests: P1 sends six messages (1.7 KB, 36 KB, 20 B, 36 B, 3.2 KB
 
 ## Tests
 
-`make signer-test` runs `pzsign selftest` and [test.py](test.py): two `pzsign session` processes with the test as their pzpeer, which
+`make signer-test` runs `pzsign selftest` and [test.py](test.py): two `pzsign sign` processes with the test as their pzpeer, which
 relays the messages of each to the other and changes, drops or replays them. It checks, with the curve of `tools/ref.py` (no code shared
-with pzsign), that both sides return the same signatures, valid for `key` and with a low `s`, with either party first; that a message
+with pzsign), that both sides return the same signatures, valid for `key` and with a low `s`, with either party as P1; that a message
 changed in its middle or its header, or dropped, leaves no signature anywhere but on P1, and on P1 only when it was the last one, the
-signatures themselves; that a partner with another digest, in another session, or replaying the messages of an earlier session, gets
-nothing; and that a piece that is not its public piece, pieces that do not add up to the key and malformed jobs are refused. The
+signatures themselves; that a partner with another digest, with another signing id, or replaying the messages of an earlier signing,
+gets nothing; and that a piece that is not its public piece, pieces that do not add up to the key and malformed jobs are refused. The
 pzpeer tests `t_pieces` and `t_session` run the real pzsign too, when `make signer` has built it.
 
 ## Licenses

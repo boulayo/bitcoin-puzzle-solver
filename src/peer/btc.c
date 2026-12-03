@@ -89,6 +89,8 @@ bool btc_chain_parse(const char *name, btc_chain *chain)
     return false;
 }
 
+const char *btc_chain_name(btc_chain chain) { return CHAINS[chain].name; }
+
 void btc_script_p2pkh(const uint8_t h160[20], uint8_t spk[BTC_P2PKH_LEN])
 {
     spk[0] = 0x76;   /* OP_DUP */

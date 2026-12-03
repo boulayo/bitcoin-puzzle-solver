@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Leonardo Boulay
-"""test.py - the tests of `pzsign session` (signer/README.md): two pzsign processes with this script as their pzpeer, which relays the
+"""test.py - the tests of `pzsign sign` (signer/README.md): two pzsign processes with this script as their pzpeer, which relays the
 messages of each to the other and changes, drops or replays them. Signatures are checked with the curve of tools/ref.py, which shares
 no code with pzsign.
 
@@ -36,18 +36,18 @@ def read_frame(f):
     return kind, f.read(n - 1)
 
 
-def job(i, first, eid, share, pubs, key, digests, version=2):
-    return bytes([version, i, first]) + eid + share.to_bytes(32, 'big') + b''.join(pubs) + key + b''.join(digests)
+def job(i, p1, sid, piece, pubs, key, digests, version=2):
+    return bytes([version, i, p1]) + sid + piece.to_bytes(32, 'big') + b''.join(pubs) + key + b''.join(digests)
 
 
-def setup(n=3, first=0):
-    """Two jobs for a random key k = x0 + x1, n digests (the last one 0xff..ff, above the group order) and the party that is first."""
+def setup(n=3, p1=0):
+    """Two jobs for a random key k = x0 + x1, n digests (the last one 0xff..ff, above the group order) and the party that is P1."""
     x = [secrets.randbelow(ref.N - 1) + 1 for _ in range(2)]
     k = (x[0] + x[1]) % ref.N
-    eid = secrets.token_bytes(32)
+    sid = secrets.token_bytes(32)
     digests = [secrets.token_bytes(32) for _ in range(n - 1)] + [b'\xff' * 32]
     pubs = [ref.pub33(v) for v in x]
-    jobs = [job(i, first, eid, x[i], pubs, ref.pub33(k), digests) for i in range(2)]
+    jobs = [job(i, p1, sid, x[i], pubs, ref.pub33(k), digests) for i in range(2)]
     return jobs, k, digests
 
 
@@ -61,12 +61,12 @@ def verifies(k, digest, rs):
     return pt is not None and pt[0] % ref.N == r
 
 
-def session(jobs, change=None, sides=(0, 1), script=None):
+def signing(jobs, change=None, sides=(0, 1), script=None):
     """Runs the parties of `sides` as pzsign processes; `script` stands for the other one: the list of envelopes it sends, one after each
     message it gets. change(side, index, envelope) returns the envelope to deliver; None drops it and ends the partner's input, as pzpeer
     does when the messages of a partner stop. Returns the answers [(kind, payload)]
     and the envelopes each side sent."""
-    procs = {s: subprocess.Popen(CMD + ['session'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) for s in sides}
+    procs = {s: subprocess.Popen(CMD + ['sign'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) for s in sides}
     answers, sent, lock = [None, None], [[], []], threading.Lock()
 
     def deliver(to, env):
@@ -131,15 +131,15 @@ def signed(answers, k, digests):
 
 
 def main():
-    print('both parties get the same valid signatures, with either of them first')
-    for first in (1, 0):                                  # the last one, with P1 on side 0, is the model of the tests below
-        jobs, k, digests = setup(first=first)
-        answers, sent = session(jobs)
-        check(signed(answers, k, digests) == [0, 1] and answers[0][1] == answers[1][1], f'party {first} first: {answers}')
+    print('both parties get the same valid signatures, with either of them as P1')
+    for p1 in (1, 0):                                     # the last one, with P1 on side 0, is the model of the tests below
+        jobs, k, digests = setup(p1=p1)
+        answers, sent = signing(jobs)
+        check(signed(answers, k, digests) == [0, 1] and answers[0][1] == answers[1][1], f'party {p1} as P1: {answers}')
     counts = [len(sent[0]), len(sent[1])]
-    print(f'  messages of a session: {counts[0]} from P1, {counts[1]} from P2')
+    print(f'  messages of a signing: {counts[0]} from P1, {counts[1]} from P2')
 
-    print('every message counts: changed in its middle, damaged in its header, or dropped, it leaves no signature but on P1')
+    print('a message changed, damaged in its header or dropped: no signature but on P1')
     for side in (0, 1):
         for index in range(counts[side]):
             for how in ('middle', 'header', 'drop'):
@@ -151,7 +151,7 @@ def main():
                     at = len(env) // 2 if how == 'middle' else secrets.randbelow(3)
                     return env[:at] + bytes([env[at] ^ 0x01]) + env[at + 1:]
                 jobs, k, digests = setup()
-                answers, _ = session(jobs, change)
+                answers, _ = signing(jobs, change)
                 got = signed(answers, k, digests)
                 last = side == 0 and index == counts[0] - 1     # the signatures themselves, which P1 already has
                 check(got == ([0] if last else []), f'message {index} of side {side}, {how}: signatures on {got}')
@@ -160,37 +160,36 @@ def main():
                 end = answers[1][0] if answers[1] else None
                 check(end == (UNPAID if done else ERROR), f'message {index} of side {side}, {how}: P2 ended with {end}')
 
-    print('a partner with another digest, or in another session, gets nothing')
+    print('a partner with another digest, or with another signing id, gets nothing')
     jobs, k, digests = setup()
-    other, _, _ = setup()
-    answers, _ = session([jobs[0], jobs[1][:-32] + secrets.token_bytes(32)])
+    answers, _ = signing([jobs[0], jobs[1][:-32] + secrets.token_bytes(32)])
     check(signed(answers, k, digests) == [], 'another digest')
-    answers, _ = session([jobs[0], jobs[1][:3] + secrets.token_bytes(32) + jobs[1][35:]])
-    check(signed(answers, k, digests) == [], 'another session id')
+    answers, _ = signing([jobs[0], jobs[1][:3] + secrets.token_bytes(32) + jobs[1][35:]])
+    check(signed(answers, k, digests) == [], 'another signing id')
 
-    print('a replayed session gets nothing: the messages of P2 from a session, given again to P1 in the same job')
+    print('the messages of P2 from an earlier signing, given again to P1: nothing')
     jobs, k, digests = setup()
-    answers, sent = session(jobs)
-    answers, _ = session(jobs, sides=(0,), script=list(sent[1]))
+    answers, sent = signing(jobs)
+    answers, _ = signing(jobs, sides=(0,), script=list(sent[1]))
     check(signed([answers[0], (ERROR, b'')], k, digests) == [], 'replay')
 
-    print('a message far larger than its phase allows is refused before the library reads it')
+    print('a message far larger than its phase allows: refused before the library')
     jobs, k, digests = setup()
-    answers, _ = session(jobs, lambda s, i, env: env[:3] + bytes((1 << 20) - 16) if (s, i) == (0, 0) else env)
+    answers, _ = signing(jobs, lambda s, i, env: env[:3] + bytes((1 << 20) - 16) if (s, i) == (0, 0) else env)
     check(signed(answers, k, digests) == [] and answers[1] is not None and b'bytes from the partner' in answers[1][1], f'large message: {answers[1]}')
 
-    print('a share that is not its piece, pieces that do not add up to the key, malformed jobs: refused')
+    print('a wrong piece, pieces that are not the key, malformed jobs: refused')
     jobs, k, digests = setup()
     j = jobs[0]
-    bad = [j[:35] + ((int.from_bytes(j[35:67], 'big') + 1) % ref.N).to_bytes(32, 'big') + j[67:],   # share + 1
+    bad = [j[:35] + ((int.from_bytes(j[35:67], 'big') + 1) % ref.N).to_bytes(32, 'big') + j[67:],   # piece + 1
            j[:100] + ref.pub33(5) + j[133:],                                                       # pub[1] another point
            j[:166], j + b'\x00', j[:166] + b'\x00' * 32 * 65, bytes([1]) + j[1:], j[:1] + b'\x02' + j[2:],
            j[:35] + b'\x00' * 32 + j[67:], j[:35] + ref.N.to_bytes(32, 'big') + j[67:], j[:67] + b'\x05' + j[68:], b'']
     for n, b in enumerate(bad):
-        p = subprocess.run(CMD + ['session'], input=frame(JOB, b), capture_output=True, timeout=60)
+        p = subprocess.run(CMD + ['sign'], input=frame(JOB, b), capture_output=True, timeout=60)
         f = read_frame(io.BytesIO(p.stdout))
         check(p.returncode == 1 and f is not None and f[0] == ERROR, f'bad job {n}: exit {p.returncode}, {f}')
-    p = subprocess.run(CMD + ['session'], input=frame(FROM_PARTNER, b'x'), capture_output=True, timeout=60)
+    p = subprocess.run(CMD + ['sign'], input=frame(FROM_PARTNER, b'x'), capture_output=True, timeout=60)
     check(p.returncode == 1 and read_frame(io.BytesIO(p.stdout))[0] == ERROR, 'a first frame that is not a job')
 
     print('test.py: all OK' if not failures else f'test.py: {failures} FAILED')

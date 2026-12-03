@@ -790,30 +790,27 @@ transaction back to the mempool while the second waits there too looks like a sp
 ### 7.6 pzsign
 
 pzsign runs the two-party ECDSA of cb-mpc, Coinbase's library (after Lindell 2017; MIT; a copy in `signer/vendor` with two changes
-for Windows). [signer/README.md](../signer/README.md) has its frames, its job and its envelope byte by byte; in short:
+for Windows). pzpeer starts one `pzsign sign` for each signing (`src/peer/signer.c`), gives it the job and relays its messages to the
+partner's pzsign (7.5, step 5). [signer/README.md](../signer/README.md) has its frames, its job and its envelope byte by byte, its
+steps and its tests. What a session rests on:
 
-| Type | Direction | Payload |
-|---|---|---|
-| 0x01 | pzpeer → pzsign | the job: party `i`, the party `first` that gets the signatures first, the signing id, the own piece, the two public pieces, the key, the digests |
-| 0x02 | pzpeer → pzsign | a message of the other party, opaque |
-| 0x81 | pzsign → pzpeer | a message for the other party, opaque |
-| 0x82 | pzsign → pzpeer | `r` and `s` of each digest, `s` low, verified against the key; last frame |
-| 0x83 | pzsign → pzpeer | the reason it failed; last frame |
-| 0x84 | pzsign → pzpeer | the same, from P2 once it gave all its messages: the signatures of P1 did not come or do not verify (not counted, 7.5) |
-
-The own piece of party 0 includes `base`; pzpeer computes both public pieces from the records (section 7.5). A session imports the two
-pieces through the key generation of the library (with each party's piece in place of a random one: the commitments, the proofs of
-knowledge of the pieces, a fresh Paillier key of `first` with the proofs that it and the encryption of its piece are well formed),
-the key must come out as the puzzle key, and then signs all the digests in one run. `first` (P1 in the library) gets the signatures and
-sends them to the other; each side verifies them before it gives them. The name of P1 carries the signing id, and every proof is bound
-to a session id that both sides make random together, so that no proof counts in another session. No presignature, no state between
-sessions, nothing on disk.
-
-- pzsign has no timeouts: pzpeer ends a process that does not answer, and kills it once its last frame came or did not come in time
-  (a pzsign that stopped reading would otherwise keep the relay of the partner's messages waiting for ever). Its pipes are not
-  inherited by any other program pzpeer starts, nor are dp.bin and the sockets.
-- The last message, the signatures, can be lost after `first` already has them: one side ends with 0x82 and the other with 0x83. This
-  is the case of the cancel lever of step 6 of section 7.5.
+- **The job** names the party (0 or 1), the party that is P1 of the protocol, the signing id, the own piece (that of party 0 includes
+  `base`), the two public pieces, which pzpeer computes from the records (7.5), the puzzle key and the digests. The pieces are checked
+  before anything else: each `x_i·G` equals its public piece, and the two add up to the puzzle key.
+- **A signing** imports the two pieces through the key generation of the library, with each party's piece in place of a random one
+  (the commitments, the proofs of knowledge of the pieces, a fresh Paillier key of P1 with the proofs that it and the encryption of its
+  piece are well formed); the key must come out as the puzzle key. Then it signs all the digests in one run. The name of P1 carries the
+  signing id, and every proof is bound to an id that both sides make random together, so that no proof counts in another signing. No
+  presignature, no state between signings, nothing on disk.
+- **P1 gets the signatures** from the protocol and sends them to P2. Each side verifies them against the puzzle key before it gives
+  them to pzpeer, which verifies each again with libsecp256k1 in the transaction (section 8). That last message can be lost after P1
+  has the signatures: P1 ends with them and P2 with an error. pzpeer makes S the P1 of every signing: this is the case of the cancel
+  lever of step 6 of section 7.5.
+- **The end** of a signing is one frame: the signatures (0x82); the reason of a failure (0x83), which pzpeer never relays; or 0x84,
+  from a P2 that gave all its messages and only lacks the signatures of P1, which pzpeer does not count as a failed signing (7.5).
+- **No timeouts**: pzpeer ends a process that does not answer, and kills it once its last frame came or did not come in time (a pzsign
+  that stopped reading would otherwise keep the relay of the partner's messages waiting for ever). Its pipes are not inherited by any
+  other program pzpeer starts, nor are dp.bin and the sockets.
 
 **The review of how pzsign uses the library** (by the author of pzsign, not an outside audit). What was read: `pzsign.cpp`, and in
 cb-mpc the two-party key generation and signing (`protocol/ecdsa_2p.cpp`, `protocol/ec_dkg.cpp`), the proofs they use about Paillier
@@ -831,15 +828,12 @@ cb-mpc the two-party key generation and signing (`protocol/ecdsa_2p.cpp`, `proto
   generated once (its `SECURE_USAGE.md`); with the published proof that the parameters are related as they must be, the one trust
   left is that nobody kept the factors: whoever did could cheat in that proof as F, which is what the limit of failed signings
   (section 7.5) bounds.
-- The pieces are checked before anything else: each `x_i·G` equals its public piece, and the two add up to the puzzle key.
-- A signature leaves pzsign only after it verifies against the puzzle key, and pzpeer verifies each again with libsecp256k1 in the
-  transaction (section 8).
 - The digests are given to the library reduced mod n: ECDSA uses nothing else of them, and the library's proofs and its own check need
   them so (the tests sign a digest above the order).
 - `signer/test.py` plays the partner that cheats: one byte changed in the middle or in the header of each message, in turn, or the
-  message dropped; the messages of an earlier session given again; another digest; another signing id; a piece that is not its public
-  piece; pieces that are not the key; malformed jobs. In every case no side gets a signature, but `first` when its own last message,
-  the signatures themselves, is the one damaged.
+  message dropped; the messages of an earlier signing given again; another digest; another signing id; a piece that is not its public
+  piece; pieces that are not the key; malformed jobs. In every case no side gets a signature, but P1 when its own last message, the
+  signatures themselves, is the one damaged.
 
 What this does not give: a proof that the library has no flaw. Its protocols have published specifications and proofs, and the library
 had two audits in 2024; an implementation can still differ from its proof, and finding that kind of flaw is the work of an outside
@@ -972,144 +966,158 @@ at the same time find each other's address there. No real router has been tried.
 
 ## 8. Transactions
 
-- Inputs: P2PKH only (the puzzle address and the tiny coins), legacy signature hash, `SIGHASH_ALL`, low `s`.
-- Outputs to any standard address of the chain of the network file.
+- Inputs: P2PKH only (the puzzle address and the tiny coins), legacy signature hash, `SIGHASH_ALL`, low `s`. The first transaction
+  of a pair takes at most 8 coins of the puzzle, the largest (each is a two-party signing), and leaves those worth less than 3 times
+  the fee of their input; the second has two, the prize and F's tiny coin; F's sweep of its tiny coins has at most 16; the sweep of a
+  key up to 675, the most a standard transaction (100 000 virtual bytes) holds.
+- Outputs to any standard address of the chain of the network file, none below the dust limit of P2PKH (546 satoshis, the highest of
+  the standard forms). The second transaction pays 10% to the author and the rest half each (7.5).
 - Amounts: the signature of a legacy input does not cover the value it spends, and a value too low would give the difference to the
   miners. Where a value comes from a source that is not trusted, it is verified from the previous transaction (its hash is its id):
   `btc_prevout` takes the raw bytes of the previous transaction, in either serialization, and gives the value and the script of the
   output only when the hash of those bytes is the txid. With the home's own node (8.1) the node itself is the verification.
-- Fees: in satoshis per 1000 virtual bytes, as `estimatesmartfee` gives them (BTC per kvB, read exactly, never through a double). Our
-  transactions are legacy, so their virtual size is their size; it is counted with every signature at its longest (71 bytes of DER
-  with a low `s`, and the hashtype), and the fee is rounded up: the rate paid is never below the one agreed.
-- What we build is standard: version 2, P2PKH inputs, every output above the dust limit of P2PKH (546 satoshis, the highest of the
-  standard forms), at most 16 inputs and 16 outputs; a sweep up to 675 inputs, the most a standard transaction (100 000 virtual bytes)
-  holds.
+- Fees: in satoshis per 1000 virtual bytes, as `estimatesmartfee` gives them (BTC per kvB, read exactly, never through a double), for
+  a confirmation within 2 blocks. Our transactions are legacy, so their virtual size is their size; it is counted with every signature
+  at its longest (71 bytes of DER with a low `s`, and the hashtype), and the fee is rounded up: the rate paid is never below the one
+  agreed.
+- Blocks: a spend counts once it is in a block, and the second transaction is built on the first after one confirmation (7.5). It is
+  assumed that miners do not rewrite tens of blocks.
 - The vectors of `tests/peer/t_btc.c` come from transactions of the main chain, pinned by their txids, and from
   `tests/peer/gen_btc_vectors.py`, an independent implementation in Python of the serialization, the legacy signature hash, RFC 6979 and
   DER (`python3 tests/peer/gen_btc_vectors.py > tests/peer/btc_vectors.h`).
-- The rules of the project document (section 4.5): at most 8 inputs, coins worth less than 3 times their fee are left; 10% to the author,
-  the rest half each.
 - `tests/peer/fuzz_peer.c` mutates JSON documents, raw transactions and HTTP replies and checks that the readers agree with each other
   (`make peer-fuzz`, under the sanitizers: `make BUILD=build_asan OPT="-O1 -fsanitize=address,undefined" peer-fuzz FUZZ_SECONDS=300`).
+
+**The coins of an address** are the same for a session, for the solo payout of a home and for `pzpeer sweep` (`session_coins`): the
+largest a scan of the address lists, and its named coins. The named coins are the `prize=txid:vout:sats` lines of the network file
+(at most 16; the txid as explorers show it; `sats` is not used, the value is the chain's); the networks written in the program have
+those of its table (`data/prizes.csv`), the three coins the creator put at the address of each open puzzle. A named coin the scan
+does not list is looked up alone, by its txid: the prize is found also when the scan of a node fails (8.1) or every server hides it
+(8.2). A session looks at 64 coins, 48 of them of the scan; two homes that see different coins build the first transaction from
+those both see (`S_COINS`, 7.5), and a coin only one of them sees is left to a later session. It is assumed that the creator of the
+puzzles, who has every key, does not move the coins: a session that finds the address empty ends, and the search with it (7.5).
+
+**A sweep** of a key found alone, by `pzpeer sweep` or by the solo payout of a home (7.5), takes every coin worth more than the fee
+of its own input, all in one transaction, up to the 675 inputs a standard one holds. Its transaction shows the public key, and
+whoever is first takes what it left. So it makes no transaction, and says why, when the chain did not answer about the address or
+about a named coin; and what it leaves on purpose it says: the coins worth less than their input, and the smallest when the address
+holds more than one transaction takes (it asks the chain for one coin more, to know). The fee is twice the estimate of the chain, 50
+to 1000 sat/vB (a pair starts at 20: it can pay again at a higher rate, while this transaction goes once, raced by whoever reads the
+key in it); `pzpeer sweep --feerate` gives another, 1 to 10 000 sat/vB.
 
 ### 8.1 The home's node
 
 `pzpeer run --rpc` is the home's own bitcoind, on the same machine or over a link the user trusts (the JSON-RPC is plain HTTP with basic
 authentication). It is trusted as a wallet trusts its node: it validated every block, and what it says of its own set of unspent outputs
-is the chain, values included. So the coins of the puzzle address are taken with their values from `scantxoutset`, which reads that set:
-a pruned node serves as well as a full one. (The puzzle coins are of 2015: a pruned node no longer has their blocks, nor the bytes of
-the transactions that made them, and those bytes would come from the same node anyway.) A node that is not trusted could hide coins,
-report spent ones, or give a value too low: a node of someone else is not supported, and 8.2 is the way without a node of one's own.
-Every reply is still read as hostile input: it is refused, never read past its buffers, when it is malformed.
-
-On the main chain:
+is the chain, values included. So the coins of an address are taken with their values from `scantxoutset`, which reads that set, and a
+pruned node serves as well as a full one. A node that is not trusted could hide coins, report spent ones, or give a value too low: a
+node of someone else is not supported, and 8.2 is the way without a node of one's own. Every reply is still read as hostile input: a
+malformed one is refused, never read past its buffers.
 
 - Credentials: `--rpc HOST:PORT --rpc-cookie FILE` takes them from the `.cookie` that bitcoind writes in its data directory when it has
   no `rpcpassword` (its default; `~/.bitcoin/.cookie` on the main chain, `~/.bitcoin/testnet3/.cookie`, `signet/`, `regtest/`), and no
   password goes on the command line, where the list of processes shows it. Only the user of bitcoind reads the file, unless bitcoind
   runs with `-rpccookieperms=group` (Bitcoin Core 28). bitcoind writes a new cookie each time it starts: the client reads the file
-  again when the node refuses it. `--rpc HOST:PORT:USER:PASSWORD` still works (the password is the rest of the text; `[::1]:8332`
-  for IPv6). `pzpeer run` checks the option when it starts and says where the node is; a node that is not running yet (no cookie)
-  only delays the sessions.
+  again when the node refuses it. With `--rpc HOST:PORT:USER:PASSWORD` the password is the rest of the text (`[::1]:8332` for IPv6),
+  and pzpeer blanks it in its own command line. `pzpeer run` checks the option when it starts and says where the node is; a node that
+  is not running yet (no cookie) only delays the sessions.
 - A node that is behind: a session starts only on a node of the chain of the network file (`chain` of `getblockchaininfo`, where
   `testnet4` counts as `test`), out of its initial download, with its blocks at most one behind the headers it knows
   (`chain_rpc_ready`). A node on another chain stops `pzpeer run` at its start; one still syncing only delays the sessions.
 - The scan reads the whole set of unspent outputs, minutes on the main chain, and the node runs one at a time: a session waits for the
   scan of another (the partner on the same node, a wallet) as long as a scan may take (30 minutes). A scan it gives up on is aborted:
   the node would go on with it, and refuse the next one meanwhile.
-- Thousands of tiny coins may be sent to a puzzle address. The scan keeps the largest it is asked for, 48 for a session and 675 for a
-  sweep (equal values by outpoint, the order of `payout_first`, so that both homes keep the same), not the first the node lists: it
-  lists them in the order of their txids, where the prize may come last.
+- Thousands of tiny coins may be sent to a puzzle address. Of what the scan lists the client keeps the largest it is asked for, 48 for
+  a session and 676 for a sweep, one more than it takes (equal values by outpoint, the order of `payout_first`, so that both homes
+  keep the same), not the first the node lists: it lists them in the order of their txids, where the prize may come last.
+- An address with more than about 45 000 coins makes the reply of the scan larger than the 16 MB of the JSON reader, and the scan fails:
+  it would cost an attacker about 0.3 BTC (the coins of 546 satoshis and their fees), much less than a prize. A session then pays the
+  named coins, each asked with `gettxout`: unspent, confirmed (mature for a coinbase), of the puzzle's script, with the node's value.
+  A sweep makes no transaction: the named coins alone would leave the rest.
 - When the node does not answer for a while, the height is the last it gave, never 0: a session counts blocks from a height, and F
   would cancel at once.
 - An output spent only in the node's mempool still counts as unspent (`gettxout` without the mempool, which reads the set of the
   chain; when the output is not there, `getmempoolentry` tells a transaction that waits there from a spend in a block): a spend counts
   once it is in a block (7.5, step 6).
 
-- A puzzle address with more than about 45 000 coins makes the reply of the scan larger than the 16 MB of the JSON reader: it would cost
-  an attacker about 0.3 BTC (the coins of 546 satoshis and their fees), much less than a prize. So the coins of a puzzle address are
-  always the scan and the named coins (`session_coins`, one function for the session, the solo payout of a home and `pzpeer sweep`):
-  the `prize=txid:vout:sats` of the network file (at most 16; the txid as explorers show it), each checked with `gettxout` without the
-  mempool: unspent, confirmed (mature for a coinbase), of the puzzle's script, with the node's value; `sats` is not used. The largest 48
-  coins of the scan, when it works, and the named ones not among them make the coins a home sees. Two homes that see different coins
-  build the first transaction from those both see (`S_COINS`, 7.5): a coin only one of them sees is left to a later session.
-- A sweep of a key found alone (`pzpeer sweep`, and the solo payout of a home, 7.5) takes every coin the node lists that is worth its
-  input, in one transaction, and says how many it leaves; when the scan fails it makes none (the named coins alone would leave the
-  rest). The fee is twice the estimate, from 50 sat/vB (a pair starts at 20: it can pay again at a higher rate, while this
-  transaction goes once, raced by whoever reads the key in it).
-- Fee rates are asked for a confirmation within 2 blocks (project 4.5), the higher of the two homes' taken (7.5).
-
 ### 8.2 Without a node of one's own
 
-`pzpeer run` without `--rpc` reads the chain from Electrum servers: the `electrum=host:port` lines of the network file and those of
-`--electrum HOST:PORT`, 8 at most; a network of the main chain with none of either uses a built-in list of eight public servers of
-different operators, and the block 338688 as its checkpoint: the first of the difficulty period in which the coins of the puzzles begin
-(the first in block 339085, January 2015). Every coin ever sent to a puzzle address is above it, and is proven like any other: the
-checkpoint never needs to move. The connections stay open from one question to the next (a session asks
-once a block while it waits for one, and the height every 15 seconds, which the servers are asked every 10 seconds at most for all the
-sessions); the servers are asked one after another, each with a minute for its calls of an operation, its headers included, and one that
-does not answer, or announces blocks it cannot show, is left alone for ten minutes. None is trusted: nothing a server says is
-believed without a proof, and what a lying server can still do is hide things, which is a delay and never a wrong payment: servers that
-show no coin at the puzzle address do not make the home take the prize for gone (7.5, step 3). The named coins, of the network file or
-of the program, are also looked up one by one (`blockchain.transaction.get` of the txid the file or the program names, its bytes hashed
-to it, and no server that proves the output spent), so servers that all hide one from their scans cannot make it look gone (nor can a
-checkpoint of a network file above it); a server that hides their spend only makes the first transaction spend a coin that is gone,
-which the network refuses. That is what the table of the program (`data/prizes.csv`) is for: the three coins the creator put at the
-address of each open puzzle, history that needs no renewal (a puzzle that is solved loses its rows). A session pays them even when every
-server hides them, and a sweep, whose transaction shows the public key, never leaves one behind for whoever reads it. Every other coin
-of the address the scans show, as a node's does: a home with a node and one without see the same coins.
+`pzpeer run` without `--rpc` reads the chain from Electrum servers (`chain_spv.c`, a second `session_chain` beside `chain_rpc.c`, on
+`electrum.c`, the client, and `spv.c`, the headers and the Merkle branches): those of `--electrum HOST:PORT` and the
+`electrum=host:port` lines of the network file, 8 at most; a network of the main chain with none of either uses a built-in list of
+eight public servers of different operators. The connection is plain TCP, one JSON object a line: as every answer is proven, TLS
+would add a dependency and no safety. The connections stay open from one question to the next (a session asks once a block while it
+waits for one, and the height every 15 seconds, which the servers are asked every 10 seconds at most for all the sessions); the
+servers are asked one after another, each with a minute for its calls of an operation, its headers included, and one that takes no
+connection, or announces blocks it cannot show, is left alone for ten minutes.
 
-A sweep of a key found alone, by `pzpeer sweep` or by the solo payout of a home (7.5), works without a node for any key: it takes the
-named coins and what the scan lists, all at once, every coin worth its input, up to the 675 inputs of a standard transaction. It never
-sweeps a part of the coins unknowingly, because the transaction shows the public key and whoever is fastest takes the rest. So it
-refuses, and says why, when no server gives the transaction of a named coin or none answers about the address (try again, or use
-`--rpc`), and, for `pzpeer sweep`, when a server lists a coin worth its input that none proves (below the checkpoint, or no branch from
-any server): the refusal names the server and the coin. Taken, a coin a server made up would make the transaction invalid after it
-showed the public key; left, a real one would go to whoever is first. Sessions leave such a coin out and refuse nothing for it, as one
-lying server would stop them; so does the solo payout, whose public key is known: what it leaves is the home's alone. A spend the
-servers hide makes the transaction invalid, never partial. What it leaves on purpose it says: the coins worth less than their input,
-and the smallest when the address holds more than one standard transaction takes (it asks the chain for one coin more, to know).
-`pzpeer sweep` keeps the headers in `DIR/headers.bin` (`--dir`, default `pzchain`, a folder of this user locked as a home's): fetched
-the first time, then only the new ones. `pzpeer netcheck N --chain` uses the same folder: it shows the coins of puzzle N as a home
-without a node sees them, the named ones one by one and the scan of the address, each proven, the check of a machine before a home
-runs on it without a node; `tests/peer/mainnet.sh` runs it on puzzles 140 and 71 with a sweep that sends nothing, by hand and in the
-weekly workflow `.github/workflows/mainnet.yml` on Linux, macOS and Windows.
+None is trusted: nothing a server says is believed without a proof, and what a lying server can still do is hide things, which is a
+delay and never a wrong payment. A node of one's own stays the stronger choice, as it also checks the rules that the proof of work
+alone does not (below).
 
-The connection is plain TCP, one JSON object a line; as every
-answer is proven, TLS would add a dependency and no safety. The code is `spv.c` (headers and Merkle branches), `electrum.c` (the
-client) and `chain_spv.c`, a second `session_chain` beside `chain_rpc.c`; a node of one's own stays the stronger choice, as it also
-checks the rules that the proof of work alone does not (below).
-
-1. **Headers.** They start from a checkpoint, `checkpoint=HEIGHT:HASH` of the network file (the hash as explorers show it; on
-   the main chain its height is a multiple of 2016, and a built-in one is used when the file has none; another chain may start from its first block). Every header
-   after it is asked of every server and checked: the hash of the one before, its proof of work below its target, on the main chain
-   the target of every 2016 blocks, its time above the median of the 11 before and no more than two hours ahead. Of a batch with an
-   invalid header the valid ones before it are kept. A branch replaces the kept one only with more work. The chain is kept in
-   `headers.bin` of the home's folder, 80 bytes a block, and is the clock of the session: the blocks F waits count on it, and no
-   server can make them come faster without the work. A save appends the new headers, and writes the file whole only after a branch
-   replaced headers it holds. From the built-in checkpoint the chain is about 640 000 headers, 51 MB on disk and in memory: a home
-   fetches them when it starts, before it joins the network, so that no session waits for them, in as many operations as bring
-   headers (2016 a request, a minute of each server an operation), and keeps on disk what each server brought (`pzpeer sweep` and
-   `netcheck --chain` in their own folder). A chain whose last block is more than six hours old is not ready (regtest: any), and a
-   session waits; while the headers are still coming it says so.
-2. **Coins.** `blockchain.scripthash.listunspent` of the puzzle address from each server, and the union of what they list. For each
-   coin, the transaction that made it (`blockchain.transaction.get`), whose hash must be its txid, and its Merkle branch
+1. **Headers.** They start from a checkpoint, `checkpoint=HEIGHT:HASH` of the network file (the hash as explorers show it; on the main
+   chain its height is a multiple of 2016; another chain may start from its first block). A network of the main chain without one
+   starts from block 338688, the first of the difficulty period in which the coins of the puzzles begin (the first in block 339085,
+   January 2015): every coin ever sent to a puzzle address is above it and is proven like any other, so it never needs to move. Every
+   header after the checkpoint is asked of every server and checked: the hash of the one before, its proof of work below its target,
+   on the main chain the target of every 2016 blocks, its time above the median of the 11 before and no more than two hours ahead. Of
+   a batch with an invalid header the valid ones before it are kept. A branch replaces the end of the kept chain only with more work;
+   it is looked for up to 1000 blocks back, and a server whose chain leaves the kept one further back is taken for one that lies
+   (but see 2). The kept chain is the clock of the session: the blocks F waits count on it, and no server can make them come faster
+   without the work.
+2. **The work of the whole chain.** A header proves the work of its own target, and the targets of 2015 are easy today: from the
+   built-in checkpoint a liar could mine a chain of its own in days (about 2^79 hashes), each period at a quarter of the difficulty
+   of the one before, and anyone on the path of a plain connection can be the first server to answer a home that has no headers. So
+   from that checkpoint, or a lower one, a chain is ready only with 2^95 hashes of work in its headers (`min_work`; the real one
+   passed that in 2024). And while the kept chain holds less, a server whose headers do not continue it (its last block is none of
+   ours, or nothing it gives fits) is asked for its own chain from the checkpoint, as far as its minute goes, and the one with more
+   work is kept, in memory and in the file: a few periods of the real chain outweigh a forged one, so the real chain takes the place
+   of a forged one, never the other way.
+3. **The file.** The chain is kept in `headers.bin` of the home's folder, 80 bytes a block: about 640 000 headers from the built-in
+   checkpoint, 51 MB on disk and in memory. A home fetches them when it starts, before it joins the network, so that no session waits
+   for them, in as many operations as bring headers (2016 a request, a minute of each server an operation), and saves what each
+   server brought. A save appends the new headers; it writes the file whole after a branch replaced headers it holds, or when the file
+   is not as the last save left it. Every header of the file is checked again when it is read, and what is valid of a damaged file is
+   kept. A chain whose last block is more than six hours old is not ready (regtest: any), and a session waits; while the headers are
+   still coming it says so.
+4. **Coins.** `blockchain.scripthash.listunspent` of the address from each server, and the union of what they list, the largest first.
+   For each coin, the transaction that made it (`blockchain.transaction.get`), whose hash must be its txid, and its Merkle branch
    (`blockchain.transaction.get_merkle`) to the header of its height in the kept chain: then it is confirmed, as deep as that header.
-3. **Spent** is proven too. A coin a server lists is dropped only when another shows the transaction that spends it, confirmed with
+   A home with a node and one without see the same coins.
+5. **Spent** is proven too. A coin a server lists is dropped only when another shows the transaction that spends it, confirmed with
    its branch. For the wait of F and the confirmations of our own transactions, an output is spent only when such a transaction is
    confirmed: a server that just stops listing the prize proves nothing, nor does one that shows a spend in its mempool (the partner
    could run it, and keep the transaction to itself). Every confirmed transaction of the history of the script from the block of the
    coin on is looked into, oldest first, as far as the server's minute goes, every input of it however many it has, and what each
    spends is kept for the next look: dust sent to the address cannot hide a spend, nor can the shape of the transaction that spends.
-4. **Our transactions** go to every server; the broadcast holds when a server then serves the transaction back.
-5. **Fee rate:** the lower median of `blockchain.estimatefee` of the servers that answer: servers that raise it win only as a majority.
+   Servers that show no coin at the puzzle address do not make the home take the prize for gone (7.5, step 3).
+6. **Named coins** are looked up by the txid the file or the program names: its bytes, hashed to it, give the value and the script,
+   and the coin counts unless a server proves it spent. So servers that all hide a named coin from their scans cannot make it look
+   gone, nor can a checkpoint of a network file above it; a server that hides its spend only makes the first transaction spend a coin
+   that is gone, which the network refuses.
+7. **Our transactions** go to every server; the broadcast holds when a server then serves the transaction back.
+8. **Fee rate:** the lower median of `blockchain.estimatefee` of the servers that answer: servers that raise it win only as a majority.
    None when no server gives one; then the floor of the caller is the rate (20 sat/vB for a pair, 50 for a sweep), as on a node
    without an estimate.
 
-What it does not check: that the transactions of a block are valid. A coin that does not exist needs a block with real work that
-holds an invalid transaction: on the main chain that costs a block's reward for each block, and it only makes the two homes sign a
-first transaction the network refuses. On testnet and signet only the proof of work against the header's own target is checked
-(their rules of minimum difficulty and of signed blocks are not): good for tests, not for money.
+**A sweep** (section 8) refuses when no server gives the transaction of a named coin, or none answers about the address: try again,
+or use `--rpc`. `pzpeer sweep` also refuses when a server lists a coin worth its input that none proves (below the checkpoint, or no
+branch from any server), and names the server and the coin: taken, a coin a server made up would make the transaction invalid after
+it showed the public key; left, a real one would go to whoever is first. Sessions leave such a coin out and refuse nothing for it,
+as one lying server would stop them; so does the solo payout, whose public key is known: what it leaves is the home's alone. A spend
+the servers hide makes the transaction invalid, never partial. `pzpeer sweep` keeps the headers in `DIR/headers.bin` (`--dir`,
+default `pzchain`, a folder of this user locked as a home's). `pzpeer netcheck N --chain` uses the same folder: it shows the coins of
+puzzle N as a home without a node sees them, the named ones one by one and the scan of the address, each proven, the check of a
+machine before a home runs on it without a node; `tests/peer/mainnet.sh` runs it on puzzles 140 and 71 with a sweep that sends
+nothing, by hand and in the weekly workflow `.github/workflows/mainnet.yml` on Linux, macOS and Windows.
+
+What it does not check: that the transactions of a block are valid. A coin that does not exist, or a spend that never happened, needs
+a block with real work that holds it. With the work the whole chain must hold, such a block leaves the real chain in 2024 or later,
+where it costs most of what a block costs today; an honest server then brings the real chain back, unless the false blocks are more
+than 1000. And it gains little: the homes sign a first transaction the network refuses, or take for paid a payout that is not in
+the chain. A `checkpoint=` above the built-in one has no such floor: its false blocks cost what blocks cost at the
+checkpoint. On testnet and signet only the proof of work against the header's own target is checked (their rules of minimum
+difficulty and of signed blocks are not): good for tests, not for money.
 
 `t_spv` checks the rules on real headers of the main chain; `t_chain_spv` runs the sessions' calls and the sweep of a key against
 servers that lie in each of these ways, its cases each with what it checks; `PZ_E2E_LIGHT=1 tests/peer/e2e_net.sh` pays a coincidence
