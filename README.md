@@ -44,7 +44,8 @@ on one linear scan take the same seed and a share each; `--limit` uses part of a
 [`docs/RENTED.md`](docs/RENTED.md): the key is encrypted the moment it is found.
 
 The archives hold two more programs: `pzpeer`, the daemon of the shared network, in which computers search one puzzle together
-and share the prize, and `pzsign`, the two-party signer it runs. They are described in [`docs/NETWORK.md`](docs/NETWORK.md).
+and share the prize, and `pzsign`, the two-party signer it runs. [`docs/PZPEER.md`](docs/PZPEER.md) is the guide to try pzpeer and
+then use it; [`docs/NETWORK.md`](docs/NETWORK.md) describes the network.
 
 > **Honest numbers.** The program is correct and fast, but the puzzles that are still open are computationally enormous.
 > `pzsolve puzzle 71` shows how long a search would take *on your machine*: puzzle 71 needs about 6·10^20 keys on average, which
@@ -178,6 +179,7 @@ The macOS and arm64 builds are built and tested by the CI on every push; the ful
 ## Documentation
 
 * [`docs/USAGE.md`](docs/USAGE.md): commands, all options, the campaign folder, GPUs, several computers, troubleshooting, Windows.
+* [`docs/PZPEER.md`](docs/PZPEER.md): the guide to pzpeer, from the first test on two computers to the payout and the pieces of the key.
 * [`docs/NETWORK.md`](docs/NETWORK.md): the shared network of pzpeer and pzsign.
 * [`docs/RENTED.md`](docs/RENTED.md): the checklist for a rented computer, from the checksum of the binary to the decryption of the key at home.
 * [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md): the algorithms, the running times and the theoretical limits.

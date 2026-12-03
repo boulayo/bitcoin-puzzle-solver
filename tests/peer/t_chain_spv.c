@@ -476,6 +476,17 @@ int main(void)
     CHECK(chain_spv_ready(&c, why, sizeof why) == 1 && ch.height(ch.ctx) == 4);
     CHECK(ch.coins(ch.ctx, pspk, coins, 8) == 1 && coins[0].value == 100000000 && !memcmp(coins[0].txid, fid, 32) && coins[0].vout == 0);
     CHECK(ch.confirmations(ch.ctx, fid, 0) == 4 && ch.confirmations(ch.ctx, f2id, 0) == -1 && ch.confirmations(ch.ctx, other, 0) == -2);
+    {   /* the transaction that spent a coin, whole, by the same proof; none for a coin that is unspent, unknown, or too long to give */
+        uint8_t by[BTC_TX_MAX_SIZE];
+        size_t bl = 0;
+        btc_tx sp;
+        bool spends = false;
+        CHECK(ch.spender(ch.ctx, f2id, 0, by, sizeof by, &bl) == 1 && btc_tx_parse(&sp, by, bl));
+        for (size_t i = 0; i < sp.n_in; i++) spends |= !memcmp(sp.in[i].prev_txid, f2id, 32) && sp.in[i].prev_vout == 0;
+        CHECK(spends);
+        CHECK(ch.spender(ch.ctx, fid, 0, by, sizeof by, &bl) == -1 && ch.spender(ch.ctx, other, 0, by, sizeof by, &bl) == -1 &&
+              ch.spender(ch.ctx, f2id, 0, by, 10, &bl) == -1);
+    }
     CHECK(ch.feerate(ch.ctx) == 3000);
     c.max_tip_age = 3600;                                      /* the last block is two days old */
     CHECK(chain_spv_ready(&c, why, sizeof why) == 0);

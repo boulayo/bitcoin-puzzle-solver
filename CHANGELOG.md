@@ -12,36 +12,53 @@ pzpeer and pzsign have not run on a public network yet:
 
 ### Added
 
-**pzpeer and pzsign, the shared network** ([`docs/NETWORK.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/NETWORK.md))
+**pzpeer and pzsign, the shared network** (the guide is
+[`docs/PZPEER.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/PZPEER.md), the description
+[`docs/NETWORK.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/NETWORK.md))
 
 - `pzpeer run` is a home: it runs pzsolve on the kangaroo walk that every home of a network shares, publishes each distinguished
   point (never its distance), keeps the points of others (5 GB of disk by default, `--store-gb`) and pays out its coincidences.
   Keep a copy of `home.seed`, in its folder: it is the secret of the home. `pzpeer node` is a node without pzsolve, which keeps
   points and relays (`tools/pzpeer-node.service`: a systemd unit for one).
 - The networks are in the program: `pzpeer run --puzzle N`, and without `--puzzle` the first open puzzle whose public key is
-  known (today 140). A network is the fingerprint of the lines that define it (`pzpeer netcheck N` prints them): nobody signs it
-  and nobody runs a server for it. `--network FILE` is for tests.
+  known (today 140). A network is the fingerprint of the values that define it (`pzpeer netcheck N` shows them): nobody signs
+  it and nobody runs a server for it. `--network FILE` is for tests.
 - The nodes find each other in the Mainline DHT of BitTorrent and listen on port 28140, which they ask the home router to open
   (`--no-portmap`). A point goes to the 5 nodes closest to it, which tell its owner when another home has the same one. A home
-  that nobody can dial takes part through the mailboxes and the relay of other nodes.
+  that nobody can dial takes part through the mailboxes and the relay of other nodes: after a quarter of an hour it says that
+  its port is shut, and that forwarding it on the router opens it.
 - A coincidence of two homes gives each one piece of the key and neither the key. They sign two transactions together with pzsign
-  (the two-party ECDSA of Coinbase's cb-mpc): the first sends the prize back to the puzzle address, with a tiny coin for one home;
-  the second pays 45 % to each home and 10 % to the author of pzpeer. If the partner holds the second back, the home of the tiny
-  coin spends it after 3 blocks, which voids it. A home whose pzsolve finds the key on its own sends the coins at once, 90 % to
-  itself and 10 % to the author. The first start shows these terms and asks to accept them, then asks the payout address
-  (`--accept-terms --payout ADDRESS` for a service).
+  (the two-party ECDSA of Coinbase's cb-mpc; pzpeer starts `pzsign sign` for each signature): the first sends the prize back to
+  the puzzle address, with a tiny coin for one home; the second pays 45 % to each home and 10 % to the author of pzpeer. If the
+  partner holds the second back, the home of the tiny coin spends it after 3 blocks, which voids it. A home whose pzsolve finds
+  the key on its own sends the coins at once, 90 % to itself and 10 % to the author, and while the chain does not take the
+  transaction sends the same one again every minute, for an hour. An address that holds only dust has no prize. The first start
+  shows these terms and asks to accept them, then asks the payout address (`--accept-terms --payout ADDRESS` for a service).
+- The two homes of a coincidence are a pair. Each step of its payout is a line on the terminal, `pair <8 digits>: ...`, and the
+  last one says `paid:`, `not paid:` or `cancelled:`; the file `pairs` of the home keeps its pairs. Once a pair is paid,
+  `pzpeer piece` prints this home's piece of the key as one line to publish (`--unpaid`: before that too, when whoever has both
+  pieces takes the whole prize), and `pzpeer key` gives the key from the lines of the two homes.
 - With or without a Bitcoin node of one's own. `--rpc` is one's own bitcoind, pruned or not. Without it pzpeer asks several
   Electrum servers and trusts none: a header counts with its proof of work (from block 338688 on: 51 MB at the first start), a
-  coin with its Merkle proof, a spend once it is in a block. A lying server can delay a payout, not misdirect it.
+  coin with its Merkle proof, a spend once it is in a block. The headers must hold 2^95 hashes of work in all, and until they
+  do a chain with more work replaces them: a chain forged from that block of 2015 costs far less. A lying server can delay a
+  payout, not misdirect it.
 - The shared linear search, for a puzzle whose public key is not known (`pzpeer run --puzzle 71`): a home scans a block of 2^44
   keys that nobody claimed and publishes its claim with the near misses that prove the scan; when it finds only claimed blocks,
   it scans again the one whose claims show the fewest proofs. Nothing is paid or split: a key found stays with its finder.
-- `pzpeer sweep --to ADDRESS` signs the transaction that moves every coin of a found key (the key on its standard input) and
-  sends nothing; with `--private` it goes to MARA's Slipstream, a mining pool that keeps it out of the public mempool.
+- `pzpeer sweep --to ADDRESS` signs the transaction that moves every coin of a found key (the key on its standard input),
+  prints it with its coins, amount and fee in BTC, and sends nothing; with `--private` it goes to MARA's Slipstream, a mining
+  pool that keeps it out of the public mempool. `--feerate` takes 1 to 10000 satoshis per virtual byte; `pzpeer sweep --help`
+  lists the options.
 - `pzpeer netcheck N --chain` shows the coins of puzzle N as a home without a node sees them, each one proven, and sends
   nothing: the check of a machine before a home runs on it.
-- The release archives hold the three programs (keep them in one folder), with `licenses/`, `NOTICE` and `docs/NETWORK.md`. From
-  the source: `make peer signer`.
+- `--allow-solved` takes the network of a solved puzzle, as a test with nothing to win: its distinguished points have
+  `max(8, (N - 1) / 2 - 22)` zero bits, which fits a few homes, and a pair ends with nothing to pay and two pieces that give the
+  key. `tests/peer/try_solved.sh N` is that test on one machine, with two homes.
+- Every line pzpeer prints fits a terminal of 80 columns, a long one wrapped under its text. `pzpeer --help` lists the options;
+  `pzpeer version` and `pzsign version` show the license.
+- The release archives hold the three programs (keep them in one folder), with `licenses/`, `NOTICE`, `docs/PZPEER.md` and
+  `docs/NETWORK.md`. From the source: `make peer signer`.
 
 **pzsolve**
 
@@ -64,8 +81,8 @@ pzpeer and pzsign have not run on a public network yet:
 - A key found by a linear search, for an address whose public key was not known, comes with a warning: in the public mempool
   its transaction shows the public key, from which a key this short is found in seconds. `pzpeer sweep` makes the transaction
   for a mining pool.
-
-<!-- entries of the current round go here -->
+- `PZ_TEST_HERD=tame` or `wild`, for tests: a new kangaroo campaign gets walkers of that herd only and keeps it. It finds no key
+  alone; two computers with one herd each, as two homes of pzpeer, find it only together.
 
 ### Changed
 
@@ -78,12 +95,20 @@ pzpeer and pzsign have not run on a public network yet:
   of the kangaroo is 14 to 16 % faster. BSGS with AVX-512 IFMA takes 10 % less time per window.
 - `decrypt-key` opens one `PZENC1:` line per run, the first of the text, and says so when there are more (1.23.4: up to 64).
 - `merge` writes what it merged, and a key it finds, to the log of the campaign.
-- The documents are in `docs/` (they were in `docs/en/`); `docs/TODO.md` lists what is still open.
+- Every text fits a terminal of 80 columns (it was 128): one function wraps them, a key or a path that does not fit has a line
+  of its own, and a terminal that does not say its width counts as 80. The helps are shorter. `list` has the columns NAME, N,
+  MODE, STATE, PROGRESS, SPEED, LEFT (50%) and UPDATED; `report.txt`, `info`, the panel and the tables of `bench` are narrower.
+- A GPU block of a linear search that the CPU scans again is logged as "the kernel left a block to the CPU (an exceptional
+  point, or more than N candidates)", not as a "numeric anomaly". `where` of a campaign that is not there says
+  `campaign 'X' not found in DIR`, as `info` does.
+- The documents are in `docs/` (they were in `docs/en/`); `docs/TODO.md` lists what is still open. The release archives also
+  hold `docs/RENTED.md`.
 - Simpler code, for who works on it: pzcore has the generator of the system (`pz_os_random`), the seed generator, the hex
   functions and the batch inversion of the lanes; `tests/t_kernels.c` is gone (`make test` checks `modules.txt`); the research
-  tools of abandoned work left `tools/research/`. CI also tests pzpeer and pzsign.
-
-<!-- entries of the current round go here -->
+  tools of abandoned work left `tools/research/`. CI also tests pzpeer and pzsign, and the workflow `mainnet.yml` runs each week
+  what needs the real networks: the Electrum servers (`tests/peer/mainnet.sh`) and two nodes that look for each other in the
+  table of BitTorrent (`tests/peer/meet_mainnet.sh`). `tools/release.sh` ends with the two pushes to run: the commit, then the
+  tag once CI has passed.
 
 ### Removed
 
@@ -102,8 +127,6 @@ pzpeer and pzsign have not run on a public network yet:
 - The messages that told what replaced the options removed in 1.23.0 (`--new`, `--resume`, `-H`, `--gpu-api` and the others):
   they are unknown options now, refused with exit status 2 as before.
 - The Italian documents (`docs/it/`).
-
-<!-- entries of the current round go here -->
 
 ### Fixed
 
@@ -124,8 +147,11 @@ pzpeer and pzsign have not run on a public network yet:
   scans it now); an OpenCL launch is rounded up to a multiple of 64 work-items (the last block of a range left the driver
   work-groups of 1), and a device whose compiler refused the inline assembly builds without it from then on. macOS on arm64:
   the SHA-256 instructions are no longer probed with a sysctl that macOS 11 lacks.
-
-<!-- entries of the current round go here -->
+- A GPU block that the CPU scans again, cut by a stop, counted all its keys in the speed: it counts those scanned.
+- A BSGS stopped while it builds its table reported the speed of the table as the speed of the search, and a time left made
+  from it: the reports give no speed and "Time left: unknown".
+- `near.txt`: a last line that a crash cut short is removed before the next session writes (the next line was joined to it).
+- `bench --variants` marked a launch length as "saved" when nothing was saved.
 
 ### Security
 
@@ -141,8 +167,6 @@ pzpeer and pzsign have not run on a public network yet:
   machine read the key and the seed and change `campaign.conf`. A folder that another user made is refused, and the folder must
   be on NTFS.
 - `dp.bin` of a kangaroo campaign, whose distances lead to the key, is made for the user alone (mode 0600), as `FOUND.txt` is.
-
-<!-- entries of the current round go here -->
 
 ## [1.23.4] — 2026-11-14
 

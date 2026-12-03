@@ -1,0 +1,350 @@
+# pzpeer: try it, then use it
+
+pzpeer joins the pzsolve of many computers in one search for the key of a Bitcoin puzzle. Each computer is a **home**:
+`pzpeer`, which runs `pzsolve` for the search and `pzsign` for the payout. There is no server: the homes find each other
+and keep each other's points. When a walk of one home meets a walk of another, a **coincidence**, each of the two holds
+one piece of the key and neither holds the key: they sign the payout together, 45 % of the prize to each and 10 % to the
+author of pzpeer. A home whose pzsolve finds the key alone sends 90 % to itself and 10 % to the author. The design, the
+protocol and what a home is protected against are in [NETWORK.md](NETWORK.md); this guide says what to type and what to
+expect.
+
+> The open puzzles are enormous, also for a network: a home that others can reach shows every 10 minutes the time within
+> which the network has half the chance of the key. And pzpeer has not run on a public network yet: start with the tests
+> of section 3, and see
+> [what is not tested for real](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/TODO.md).
+
+The commands are written as Linux and macOS take them, from the folder of the programs: `./pzpeer ...`. On Windows type
+`pzpeer ...` in cmd and `.\pzpeer ...` in PowerShell. Ctrl-C stops a home, which first gives a payout under way up to
+ten minutes to end; started again, it resumes its search.
+
+## 1. What you need
+
+- **The three programs in one folder**, as the archive has them: pzpeer starts the `pzsolve` and the `pzsign` beside it.
+- **A payout address**: any standard address of a wallet of yours (`1...`, `3...`, `bc1q...`, `bc1p...`).
+- **Disk and memory.** Up to 5 GB of disk for the points the home keeps for others (`--store-gb N` for another size);
+  their index takes 30 to 60 % of that in memory once the store is full, 2 GB at the default. Without a Bitcoin node of
+  your own, 51 MB more for the block headers (3.3).
+- **TCP port 28140, to be reachable.** A home always dials out, which is enough to search and to be paid. It is
+  *reachable* when other nodes can also connect to it, on TCP port 28140; only a reachable home keeps points for others,
+  and the network lives on those that do ([NETWORK.md 7.9](NETWORK.md#79-finding-and-reaching-the-others)). Behind a
+  home router:
+  - pzpeer asks the router to let the port in, by itself (`--no-portmap`: do not ask);
+  - if the router does not do it, forward the port by hand: in the settings of the router ("port forwarding"), TCP port
+    28140 from outside to the same port of this computer;
+  - where the provider shares one public address among its customers, nothing done at home helps: the home only dials
+    out.
+
+  A home with contacts, to which nobody connected for a quarter of an hour, says
+  `other nodes cannot connect to this one on TCP port 28140` (section 6). With `--verbose` a line `router:` says what
+  the router answered.
+- **The first start** shows the terms of the payout, the shares above, and asks to type `yes` to accept them, then asks
+  the payout address. Both answers are kept in the folder of the home (`pznet-p140` for puzzle 140; `--dir DIR` for
+  another) and are not asked again. The home also makes its `home.seed` there. **Keep a copy of `home.seed` off the
+  computer**: it is the identity of the home and the secret behind every point it publishes. A coincidence can come
+  months after a point was published, and only the home that still has its seed and its folder can sign that payout
+  (section 7).
+
+## 2. Check before you start
+
+```sh
+./pzpeer netcheck 140            # the network of puzzle 140
+./pzpeer netcheck 140 --chain    # and its coins, read without a node
+```
+
+The first prints the network as the program has it. Two computers are on the same network when they print the same
+fingerprint:
+
+```
+network      p140: puzzle 140, chain main
+range        80000000000000000000000000000000000 to
+             fffffffffffffffffffffffffffffffffff
+search       kangaroo, schema net-06, 25 zero bits
+fingerprint  76386661e0f548f6fd589c4aee6ee2ee6f6626cceb2381e273e4e67bf669e377
+prizes (txid:output:satoshis)
+08389f34c98c606322740c0be6a7125d9860bb8d5cb182c02f98461e5fa6cd15:139:14000000
+12f34b58b04dfb0233ce889f674781c0e0c7ba95482cca469125af41a78d13b3:64:1260000000
+5d45587cfd1d5b0fb826805541da7d94c61fe432259e68ee26f4a04544384164:88:126000000
+```
+
+The second is the check of a computer that will run a home without a Bitcoin node of its own. It reads the chain as such
+a home does, from public Electrum servers, and takes nothing they say without its proof. The first time it fetches the
+block headers since 2015 into `pzchain/headers.bin`, some 640 000 of them, 51 MB: minutes. Later runs fetch only the new
+blocks. Then it prints `chain: block N, 8 servers`, each of the three coins above with
+`unspent, N confirmations, proven`, and what a scan of the address finds. It sends nothing.
+`chain: no Electrum server answers` means that this computer does not reach the servers: they listen on TCP port 50001,
+which a firewall or the network may block. A Bitcoin node of your own is the other way (3.3).
+
+## 3. Try it
+
+Three tests, the smallest first. A test on a solved puzzle risks nothing: the address of a solved puzzle is empty, so
+nothing is signed and nothing is sent.
+
+### 3.1 One machine, a minute
+
+From a checkout of the source, with a C and a C++ compiler:
+
+```sh
+make all peer signer          # the first time it builds OpenSSL: minutes
+tests/peer/try_solved.sh      # puzzle 48; for another: try_solved.sh 58
+```
+
+On Windows the script is for Git Bash, with the programs of the archive:
+`PZ_BIN=/c/THEIR/FOLDER tests/peer/try_solved.sh`. It starts two homes in two folders of this machine, each given the
+address of the other, one with tame walkers only and one with wild ones (3.2). They meet, prove their pieces of the key
+to each other and find nothing to pay; then the script has each home print its piece, joins the two and checks the key
+against the table of the puzzles. It prints the terminal of each home, as in 3.2, and ends with `TRY SOLVED PASSED`. The
+two homes take some seconds on puzzle 48 and about a minute on puzzle 58, with one processor thread each. The chain
+comes from the public servers, as in section 2, whose `pzchain/headers.bin` the script copies when it is started in the
+same folder; with `PZ_RPC=HOST:PORT:USER:PASSWORD` in front, from a node of yours.
+
+### 3.2 Two computers, a solved puzzle
+
+The test to make before real use: two computers on two networks find each other with no address given, search, meet, and
+end with the two pieces of a key that is public anyway. On one computer with `tame`, on the other with `wild`:
+
+```sh
+PZ_TEST_HERD=tame ./pzpeer run --puzzle 70 --allow-solved
+```
+
+On Windows the variable is set first, on a line of its own: `set PZ_TEST_HERD=tame` in cmd, `$env:PZ_TEST_HERD="tame"`
+in PowerShell.
+
+**Why the variable.** A home has walkers of two kinds, tame and wild, and a key comes when a tame walk meets a wild one.
+`PZ_TEST_HERD`, which pzsolve reads and which is for tests, gives one home only tame walkers and the other only wild
+ones: neither finds the key alone, so the two must meet. Without it about one time in two a home finds the key alone
+first. That is a valid end too: the home says `pzsolve found the key on its own`, then
+`no coin worth a payout is at the puzzle address: nothing is sent`, and shows the key; stop the other one, which goes on
+searching. pzsolve keeps the herd its campaign was made with: to run the test again, or with the other herd, first
+delete the folder `pznet-p70` on both computers.
+
+**How the two find each other.** No address is needed. A reachable home announces its address under the key of its
+network in the table of BitTorrent (the Mainline DHT; only addresses pass there, and each is checked), and every home
+looks there, every two minutes while it has no contact: two homes started within minutes of each other find each other
+within minutes. That is how the program is made; it has not been tried on the real table yet.
+
+- **At least one of the two must be reachable** (section 1): the other dials it.
+- Two homes that both only dial out cannot work together by themselves: neither gets a contact, their points wait
+  (`network: no contact, looking for the others; N points of this home wait for them`, every 10 minutes) and nothing is
+  published. They need a third node of the same network that is reachable, such as
+  `./pzpeer node --puzzle 70 --allow-solved` on a rented server: it keeps their points, tells each of the coincidence
+  and relays their session, for which the clocks of the two computers must agree within a minute.
+- `--peer HOST:PORT` gives a home the public address of the reachable one directly, when the table of BitTorrent, which
+  needs outgoing UDP, is out of reach.
+
+**Which puzzle.** The two homes make about 2^(N/2 + 1) jumps between them on puzzle N; `pzsolve bench` gives the
+kangaroo steps a second of a machine (a step is a jump). The solved puzzles are 1 to 70 and every fifth from 75 to 135.
+
+| N | Zero bits | Jumps | At 50 M jumps/s in all (two processors) | At 2 G jumps/s in all (two graphics cards) |
+|---|---|---|---|---|
+| 48 | 8 | 34 M | a second | a second |
+| 60 | 8 | 2.1 G | 43 seconds | a second |
+| 70 | 12 | 69 G | 23 minutes | 34 seconds |
+| 80 | 17 | 2.2 T | 12 hours | 18 minutes |
+| 90 | 22 | 70 T | 16 days | 10 hours |
+
+It is a search by chance: a third of that time and twice that time are both common. Take a puzzle that your two machines
+search for half an hour or more. The network of a solved puzzle N has `max(8, (N - 1) / 2 - 22)` zero bits, which leaves
+a home a few million points at most in the whole search. On a search of minutes a home finds its points faster than it
+publishes them (it says so), the other home sees its walks late, and the session comes later than the walks met.
+
+**What the terminal shows**, after the lines of the terms, the payout address, the chain and the home seed (puzzle 48,
+where the walks meet in seconds):
+
+```
+[14:18:14] home 93d583e1 on network p48: 0 contacts, listening
+[14:18:14] puzzle 48 is solved: a test, with nothing to win
+[14:18:14] pzsolve started, its output in pznet-p48/pzsolve.out
+[14:18:15] network: 1 contact; 0 points of this home, 0 records held here as a
+           custodian; the time estimate comes with the next line, in 10 minutes
+[14:18:19] pair 44af4d9a: a coincidence with home 889d9958: the payout starts
+[14:18:19] pair 44af4d9a: the partner proved it holds the other piece of the key
+[14:18:20] pair 44af4d9a: no coin worth a payout is at the puzzle address:
+           nothing is paid
+[14:18:20] pair 44af4d9a: to publish this home's piece of its key, when and if
+           you want: pzpeer piece --puzzle 48 --dir pznet-p48
+[14:18:20] more coincidences come: they start no session, nothing is left to pay
+[14:18:22] nothing is at the puzzle address: pzsolve stops
+```
+
+`home 93d583e1` is the name of this home, `pair 44af4d9a` the name of the coincidence, the same on both computers.
+`nothing is paid` is the end of the test: the home stays on, keeping points; stop it with Ctrl-C. Then each of the two
+can publish its piece (section 5). Any other line: section 6.
+
+### 3.3 The chain: a node of your own, or none
+
+A home reads the Bitcoin chain for the coins at the puzzle address and for the blocks of its transactions.
+
+- **Without a node** (the default) it asks several public Electrum servers, a built-in list of eight
+  (`--electrum HOST:PORT` gives others), and trusts none of them: a header counts by its proof of work, a coin by its
+  Merkle proof, a spend once it is in a block. A server that lies can hide things, which delays a payout and never
+  misdirects one. The home fetches the block headers at its first start, into its own folder (the minutes of section 2),
+  and then says `chain, from Electrum servers: block N, 8 servers`. What this checks and what it does not:
+  [NETWORK.md 8.2](NETWORK.md#82-without-a-node-of-ones-own).
+- **With your own bitcoind**, pruned or not, on the same machine or over a link you trust: the stronger choice, as a
+  node checks every rule of the chain ([NETWORK.md 8.1](NETWORK.md#81-the-homes-node)). Give the `.cookie` file of its
+  data directory, or its `rpcuser` and `rpcpassword`; the home says `bitcoind: the node is at block N`. The same options
+  go with `--puzzle 70 --allow-solved` (3.2).
+
+  ```sh
+  ./pzpeer run --rpc 127.0.0.1:8332 --rpc-cookie ~/.bitcoin/.cookie
+  ./pzpeer run --rpc 127.0.0.1:8332:USER:PASSWORD
+  ```
+
+## 4. Real use
+
+```sh
+./pzpeer run                  # the first open puzzle with a public key: 140
+./pzpeer run --puzzle 145     # another one
+```
+
+The start is that of 3.2. Then, every 10 minutes, one line of the network; on a reachable home it gives the nodes, the
+points in all, the jumps a second with the share of this home, and the time to the key (here two test homes on one
+machine, on a puzzle of 75 bits):
+
+```
+[14:46:59] network: about 2 nodes, 1.43 M points in all, 39.3 M jumps/s (this
+           home 50%: 45% of the prize on average); half the chance within 48
+           minutes, 9 in 10 within 1.7 hours
+```
+
+Options worth knowing (`./pzpeer --help` has them all):
+
+| Option | |
+|---|---|
+| `--dir DIR` | the folder of the home (default `pznet-p140`, by the puzzle); one pzpeer a folder |
+| `--store-gb N` | disk for the points of others, in GB (default 5) |
+| `--listen PORT` | another TCP port than 28140; `--listen 0`: only dial out |
+| `--no-portmap` | do not ask the router for the port (it is forwarded by hand, or the computer has a public address) |
+| `-- OPTIONS` | what follows `--` goes to pzsolve: `-- -t 4 --no-gpu` (four threads, no graphics card), `-- --limit 50` |
+| `--debug FILE` | every message, step and answer of the chain, with its time and no secret: the file to read, or to send, when something goes wrong |
+
+**As a service.** A service has no terminal for the two questions of the first start: give
+`--payout ADDRESS --accept-terms`. The lines for cron and for the Windows task scheduler are in
+[NETWORK.md 10](NETWORK.md#10-a-test-network-on-one-machine). A node without pzsolve, which keeps points and relays
+sessions on a small machine that is always on, is `./pzpeer node`;
+[`tools/pzpeer-node.service`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/tools/pzpeer-node.service) is
+its systemd unit ([NETWORK.md, a node that stays on](NETWORK.md#a-node-that-stays-on)).
+
+**A payout.** Nothing is to be done but to leave the home running. This is a prize of 1 BTC on a test chain with a block
+a second; on Bitcoin each transaction waits for its block:
+
+```
+[14:20:57] pair 529c0755: a coincidence with home 18dc0e74: the payout starts
+[14:20:57] pair 529c0755: the partner proved it holds the other piece of the key
+[14:21:01] pair 529c0755: first transaction sent, the prize back to the puzzle
+           address:
+           b00a06d921f566156269c32058f9142aff7a4420a47e8bd1106726441c2b5747
+[14:21:03] pair 529c0755: first transaction confirmed
+[14:21:03] pair 529c0755: second transaction sent: 0.44994321 BTC to each home,
+           0.09998738 BTC (10%) to the author of pzpeer:
+           0ddf11847be21ac4345892d3694287c452011447dbbe707000c2d988c6a04635
+[14:21:04] pair 529c0755: paid: 0.44994321 BTC to the payout address of this
+           home
+[14:21:04] the prize is paid: pzsolve stops
+```
+
+The first transaction sends the prize back to the puzzle address with a tiny coin for one of the two homes; the second
+pays. If the partner holds the second back, the home of the tiny coin cancels it after 3 blocks (`cancelled:`) and the
+prize stays at the puzzle address. A session that does not pay (`not paid: REASON`) starts again 10 minutes later. After
+`paid` the home stays on, keeping points, and its pair pays out what comes to the address later
+([NETWORK.md 7.5](NETWORK.md#75-the-session-of-a-coincidence)).
+
+**A key found alone.** When the pzsolve of the home finds the key by itself, the home sends the coins at once, 90 % to
+its payout address and 10 % to the author: `pzsolve found the key on its own`, then `the coins of the puzzle are sent`,
+with the amounts and the id of the transaction, then `THE KEY OF THE PUZZLE`, which is also in `FOUND.txt` of the
+campaign. While the chain does not take the transaction it says
+`the coins of the puzzle are not sent: REASON. Another try in a minute`, for an hour, then shows the key: move the coins
+with it.
+
+**A puzzle without a public key** (`./pzpeer run --puzzle 71`) is searched key by key, and whoever tries the key sees it
+whole: nothing can be split, so there are no terms, no payout address and no chain. The network only keeps two homes
+from scanning the same keys: a home takes a block of 2^44 keys that nobody claimed, has pzsolve scan it, publishes its
+claim and takes the next. A key found is the finder's: the home stops and says where it is
+([NETWORK.md 11](NETWORK.md#11-the-shared-linear-search)).
+
+**`pzpeer sweep`** moves the coins of a key found by such a search. Do not use a wallet: in the public mempool the
+transaction shows the public key, and from it a key this short is found in seconds. `./pzpeer sweep --to ADDRESS` asks
+for the key (64 hex digits, zeros in front), signs one transaction with every coin of its address, prints it and sends
+nothing; with `--private` it gives it to the Slipstream pool of MARA, which mines it without showing it
+(`./pzpeer sweep --help`).
+
+## 5. Publishing the pieces of the key
+
+After a payout, or at the end of a test on a solved puzzle, each of the two homes still holds its piece of the key. Each
+can publish it, when and if it wants, with the command its terminal gave, which has the `--puzzle` (or `--network`) and
+the `--dir` of its run; the home may be running:
+
+```sh
+./pzpeer piece --puzzle 48
+```
+
+For each pair it prints one line of 149 characters, which an 80-column terminal shows on two,
+`pzpiece1:<public key of the puzzle>:<pair>:<piece>`:
+
+```
+pzpiece1:0291bee5cf4b14c291c650732faa166040e4c18a14731f9a930c1e87d3ec12debb:44af
+4d9a:000000000000000000000000000000000000000000000000000087b1ad9f6bc3
+```
+
+Paste it whole, on one line, where the others read it. To anyone but the partner the line gives nothing alone; to the
+partner, which holds the other piece, it gives the key; once both lines of a pair are public anyone has the key, and
+whoever is first takes what is at the address of the puzzle, or comes to it later
+([NETWORK.md 7.5](NETWORK.md#75-the-session-of-a-coincidence)). So `pzpeer piece` shows the piece of a pair only once
+its payout is in a block, and names the pairs it leaves out: with the piece of an unpaid pair the partner has the key
+and takes the whole prize alone. `--unpaid` shows them all the same. On a solved puzzle, which has nothing to protect,
+every pair is shown.
+
+**The key from two pieces**, for anyone, with no home. The two lines are arguments, or come on the standard input, among
+other text or not (`./pzpeer key < page.txt`):
+
+```
+$ ./pzpeer key LINE LINE
+private key hex: 0xade6d7ce3b9b
+WIF compressed:  KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgdtUGWxHzvDi28MfR
+address:         1DFYhaB2J9q1LLZJWKTnscPWos9VBqDHzv
+puzzle:          48
+```
+
+It says when the two lines are of different puzzles or pairs, when they hold the same piece, and when a digit is wrong.
+Without the program: the key is (a + b) mod n, with a and b the last field of the two lines and n the order of the curve
+secp256k1, FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141. Above, 87b1ad9f6bc3 + 26352a2ecfd8 =
+ade6d7ce3b9b.
+
+## 6. What the messages mean
+
+| Line (N, X, REASON: what varies) | What it means, and what to do |
+|---|---|
+| `the terms of the payout are not accepted yet`, `--payout ADDRESS is missing` | No terminal to ask on: start `pzpeer run` once in a terminal, or add `--accept-terms --payout ADDRESS` |
+| `... does not run. --pzsign PATH gives the signer` | pzsign is not beside pzpeer: put the three programs in one folder |
+| `... is the folder of a pzpeer that runs now` | One pzpeer a folder: stop the other one, or give `--dir DIR` (and `--listen PORT`) |
+| `chain: the block headers since block 338688 are fetched from the servers` | The first start without a node: wait some minutes |
+| `chain, from Electrum servers: REASON (a session waits for it)` | The chain is not ready (no server answers, headers still coming). The home searches; a payout waits. Check that TCP port 50001 goes out, or use `--rpc` |
+| `network: no contact, looking for the others` | Nobody found yet. Wait some minutes; then check that one home is reachable, or give `--peer HOST:PORT` |
+| `other nodes cannot connect to this one on TCP port 28140` | The home searches and gets paid, but keeps no points for others: forward the port (section 1) |
+| `N points of this home are not published yet` | The home finds points faster than it publishes them. Nothing to do; in a test, take a larger puzzle |
+| `pair X: a coincidence with home ...: the payout starts` | Two walks met: leave the home running, up to `pair X: paid: N BTC to the payout address of this home` |
+| `pair X: not paid: REASON` | This session did not pay; the pair starts again in 10 minutes, for about a day. The reason says what failed |
+| `pair X: cancelled: the partner held the second transaction back` | This home took its tiny coin back; the prize is at the puzzle address, and the pair starts again |
+| `pair X: no coin worth a payout is at the puzzle address: nothing is paid` | The end of a test on a solved puzzle |
+| `the prize has been taken: pzsolve stops` | Another pair was paid, or someone has the key: nothing is left to search. Stop the home when you like |
+| `pzsolve ended with status N: REASON` | The search stopped and the home only keeps points: read the reason (and `pzsolve.out`), fix it, start the home again |
+
+## 7. The files of a home
+
+All in the folder of the home, which only its user may open (pzpeer refuses it otherwise). A home is one folder on one
+computer: to move it, stop it and move the whole folder.
+
+| File | What it is | Back up |
+|---|---|---|
+| `home.seed` | the secret of the home: its identity, the starts of its walks, the keys of its tiny coins | yes, off the computer, at the first start |
+| `campaigns/` | the campaign of pzsolve: its `dp.bin` holds the distances of the points of the home, from which its pieces come | yes, now and then: a coincidence with a point that is not there cannot be paid |
+| `pairs` | the pairs whose partner proved its piece, with their payouts: `pzpeer piece` reads it | yes, after a coincidence; do not delete it |
+| `failed-signings` | the count of the signings and payouts that failed, which the home limits | with the seed |
+| `dpbits.txt` | the zero bits of the points of pzsolve | with `campaigns/` |
+| `terms`, `payout` | the terms accepted and the payout address (check it after the first start) | no |
+| `headers.bin` | the block headers, without a node | no: fetched again |
+| `node/` | the contacts and the points kept for others | no |
+| `start.key`, `lock`, `pzsolve.out`, `pzsign.out` | made at each start; what pzsolve and pzsign say | no |
+
+A home of a linear search has `home.seed`, `block` (the block under way), `own_claims.bin` (the blocks it scanned) and
+`campaigns/`, where a found key is. More: [NETWORK.md 10](NETWORK.md#10-a-test-network-on-one-machine).

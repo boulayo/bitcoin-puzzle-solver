@@ -10,8 +10,8 @@
 # One home has only tame walkers and the other only wild ones (PZ_TEST_HERD, which pzsolve reads), so that their walks meet each other
 # before one of them finds the key alone. A home that does find it alone looks up the coins, sends nothing and shows the key, which is
 # checked too, and a new try starts, up to 3.
-# The zero bits of the network of a small puzzle are 8, and pzsolve finds points by the hundred thousand a second: a home publishes
-# the first of them only, so the two meet early or late by chance, and a larger N takes much longer.
+# A puzzle this small is searched in seconds, and pzsolve finds its points faster than a home publishes them: the two meet early or
+# late by chance. A puzzle the machines search for an hour is the test of two real computers (docs/NETWORK.md 10).
 # Usage: [PZ_RPC=H:P:USER:PASSWORD] [PZ_BIN=FOLDER] [PZ_E2E_PORT=BASE] tests/peer/try_solved.sh [N]
 #   PZ_BIN: where pzsolve, pzpeer and pzsign are (default build).
 #   PZ_CHAIN=regtest: the same puzzle on that chain, from a network file made here, for a machine that cannot reach the main chain;
@@ -29,9 +29,10 @@ DIR=$(mktemp -d "${TMPDIR:-/tmp}/pzsolved.XXXXXX") || fail "no folder for the ho
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$DIR"' EXIT
 NET=(--puzzle "$N"); PAY=1BitcoinEaterAddressDontSendf59kuE
 if [ -n "${PZ_CHAIN:-}" ]; then                               # the network of the puzzle on another chain
-    PUB=$("$BIN/pzsolve$EXE" puzzle "$N" 2>/dev/null | awk '$1 == "public" && $2 == "key" { print $3 }')
-    printf 'net=p%d\npuzzle=%d\npubkey=%s\nrange=%x:%x\njumpseed=%064d\nschema=net-06\ndpbits=8\nchain=%s\n' \
-        "$N" "$N" "$PUB" $((1 << (N - 1))) $(((1 << N) - 1)) 0 "$PZ_CHAIN" > "$DIR/net.txt"
+    PUB=$("$BIN/pzsolve$EXE" puzzle "$N" 2>/dev/null | grep -oE '0[23][0-9a-f]{64}' | head -1)
+    DP=$(((N - 1) / 2 - 22)); [ $DP -ge 8 ] || DP=8          # the zero bits pzpeer gives the network of a solved puzzle
+    printf 'net=p%d\npuzzle=%d\npubkey=%s\nrange=%x:%x\njumpseed=%064d\nschema=net-06\ndpbits=%d\nchain=%s\n' \
+        "$N" "$N" "$PUB" $((1 << (N - 1))) $(((1 << N) - 1)) 0 $DP "$PZ_CHAIN" > "$DIR/net.txt"
     NET=(--network "$DIR/net.txt"); PAY=mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn
 fi
 CHAIN=()
@@ -72,7 +73,7 @@ for try in 1 2 3; do
         grep -q "^private key hex: 0x$KEY\$" "$T/key" && grep -q "^puzzle: *$N\$" "$T/key" || fail "the key of the pieces is not 0x$KEY, of puzzle $N"
         # one piece alone, twice: no key
         grep -h '^pzpiece1:' "$T/a.piece" "$T/a.piece" | "$BIN/pzpeer$EXE" key > /dev/null 2>&1 && fail "pzpeer key made a key from the pieces of one home"
-        echo "TRY SOLVED PASSED: puzzle $N, two homes, a session with nothing to pay, and its key 0x$KEY from their two pieces"
+        echo "TRY SOLVED PASSED: puzzle $N, nothing to pay, the key 0x$KEY from the two pieces"
         exit 0
     fi
     for h in a b; do                                           # the chain did not answer: its reason, as the home gave it

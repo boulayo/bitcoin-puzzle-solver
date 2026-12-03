@@ -99,7 +99,7 @@ be exhausted. Puzzle 256 stops at `n − 1` (the group order): keys beyond it do
   pzsolve with them, with `-r`, `-k` and `--dp-bits` from the network file. The jumps come from the public seed, so that every
   computer walks the same graph, and the distinguished points are exactly those of `--dp-bits`. The start key is the secret of the
   starting points and stays in memory: `campaign.conf` keeps only its id, and the campaign resumes only with the same key. `-s`,
-  `-m` and `--part` are not given with them.
+  `-m` and `--part` are not given with them. The guide to that network is [PZPEER.md](PZPEER.md).
 
 A value that cannot be used stops the command with a message such as `--limit: invalid value '100' (expected an integer between 1 and
 99)`, and an unknown option with `unrecognized option '--foo'`, the usage line and `(see 'pzsolve help hunt')`.
