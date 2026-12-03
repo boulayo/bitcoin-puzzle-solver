@@ -423,6 +423,8 @@ static void check_options_for_campaign(const opts_t *o, const campaign_cfg *c, c
     if (o->node && c->mode != MODE_KANGAROO) pz_die("--node is only used with the kangaroo (the linear search has --part)");
     if (o->near && c->mode != MODE_LINEAR)
         pz_die("--near is only used with the linear search (-m linear): the kangaroo and BSGS do not try every key");
+    if (o->dp_bits >= 0 && c->mode != MODE_KANGAROO) pz_die("--dp-bits is only used with the kangaroo (this campaign is %s)", mode_name(c->mode));
+    if (o->bsgs_entries && c->mode != MODE_BSGS) pz_die("--bsgs-entries is only used with BSGS (this campaign is %s)", mode_name(c->mode));
     if (fresh && c->mode == MODE_BSGS) run_bsgs_check(c, &r->sys, !o->no_cpu, mem_bytes(o->mem_gib), o->table, NULL);
 }
 

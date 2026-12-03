@@ -5,8 +5,8 @@
 # main chain (default 48) with --allow-solved. They search its key from its public key, meet, prove their pieces of the key to each
 # other, look up the coins of its address, find none worth a payout and pay nothing. Then each prints its piece (pzpeer piece), the
 # two pieces give the key (pzpeer key), and the key is the one of the table (pzsolve puzzle N). Nothing is sent to the chain.
-# The chain is read from the public Electrum servers of the program (the first start fetches the block headers, minutes; a copy of
-# pzchain/headers.bin, which pzpeer netcheck --chain leaves, is taken when it is there), or, with PZ_RPC, from a bitcoind.
+# The chain is read from the public Electrum servers of the program (the first start fetches the block headers, minutes, unless
+# pzpeer netcheck --chain left them in pzchain/ of the folder the script starts in), or, with PZ_RPC, from a bitcoind.
 # One home has only tame walkers and the other only wild ones (PZ_TEST_HERD, which pzsolve reads), so that their walks meet each other
 # before one of them finds the key alone. A home that does find it alone looks up the coins, sends nothing and shows the key, which is
 # checked too, and a new try starts, up to 3.
@@ -44,7 +44,6 @@ for try in 1 2 3; do
     T="$DIR/try$try"; i=0
     for h in a b; do
         mkdir -p "$T/$h" && chmod 700 "$T/$h"
-        [ ${#CHAIN[@]} = 0 ] && [ -f pzchain/headers.bin ] && cp pzchain/headers.bin "$T/$h/headers.bin"
         [ $h = a ] && herd=tame || herd=wild
         # the two find each other at this address; --solo-wait: a home that finds the key alone stays half a minute for the other
         PZ_TEST_HERD=$herd "$BIN/pzpeer$EXE" run "${NET[@]}" --allow-solved --dir "$T/$h" --payout $PAY --accept-terms ${CHAIN[@]+"${CHAIN[@]}"} \

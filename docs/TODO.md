@@ -71,16 +71,11 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 - **Sessions: what they do not handle yet is in [NETWORK.md](NETWORK.md#75-the-session-of-a-coincidence), section 7.5**: the
   state of a session is in memory, a first transaction whose id a third party changes, two sessions on the same coins, and two
   cases in which a home with a node reads a payout wrongly.
-- **Two pairs of the same two homes can have their sessions at once.** A home starts them one at a time, but it takes the hello
-  of the partner for another pair meanwhile: when each home starts a different one, both run on the same coins, and one gives
-  up. The check of the start (`partner_busy`) on a hello too would close it.
 - **A session proves before it asks the chain.** A home whose chain is not ready (headers still being fetched, a node that is
   down) gets the proof of the partner, gives its own, and fails: one of the tries of the pair, and the next is 10 minutes later.
-- **A home learns that the prize is gone in a session only, and forgets it at a restart.** Nothing else looks at the puzzle
-  address: pzsolve searches until then, and again after a restart. A partner that knows takes no session and does not say why:
-  the pair ends "not paid" on the other home, which tries again for a day.
-- **The block headers are fetched once a folder.** `pzpeer netcheck --chain` and `pzpeer sweep` keep them in `pzchain/`, a home
-  in its own folder: a user who checks and then starts a home waits for the 51 MB twice. A home could take a copy.
+- **The prize is watched by its named coins only** (the `prize=` lines of the network file, the table of the program for its
+  networks): a home of a network without them learns that the prize is gone in a session, as before, and a home of the
+  shared linear search, which has no chain, never does. A home that saw the prize gone searches again only after a restart.
 - **The light chain while its headers hold less than 2^95 hashes of work** (the first fetch). A forged chain with more work than
   an honest server brings in its minute stays, as that server starts from the checkpoint at each operation; and a lying server
   that answers alone and keeps giving cheap headers keeps `ready` in its loop, which does not return.
@@ -118,8 +113,6 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 
 ### pzsolve
 
-- **Options of another method are ignored without a word**: `--dp-bits` and `--bsgs-entries` with a linear search,
-  `--bsgs-entries` with the kangaroo, `--dp-bits` with BSGS. Refusing them, as `--near` and `--node` are, would close it.
 - **The files an encrypting campaign deletes are not overwritten** ([USAGE.md](USAGE.md), section 11.5): a disk may keep them.
 - **Only addresses of a compressed public key** are searched (P2PKH and P2WPKH).
 - **The shares of a `--part` split are fixed**: a fast computer does not take over from a slow one. The shared linear search
@@ -137,8 +130,6 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 - **libsecp256k1.** `lib/secp256k1` is 0.7.1; 0.8.0 is out, with no security fix and a verification up to 11 % faster.
 - **cb-mpc.** The copy is commit `0b71670` (2026-10-05), after the four fixes of the two-party signing of July and August 2026.
   At every update, `import_piece` of `signer/pzsign.cpp` must be compared again with the `dkg` of the library, which it follows.
-- **The protections of the compiler** (stack protector, `_FORTIFY_SOURCE`) come from the defaults of the distribution only:
-  `pzpeer.exe` and `pzsign.exe` have none. To write in the `Makefile` for pzpeer and pzsign.
 
 ## 5. Ideas, with the expected gain
 

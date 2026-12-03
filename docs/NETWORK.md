@@ -833,9 +833,19 @@ the point, and it finds the same counts of failed signings and of payouts, which
 table alerted, or whose partner proved its distance, and whose session did not pay starts again 10 minutes after it ends, up to 144
 times (a session may wait for blocks for a day); then its slot is given back, and an alert that comes again starts it afresh, within
 the limits above. Two walks that met give a coincidence at every later point of their path, each a pair of the same two homes: their
-sessions run one at a time (a pair whose partner is in a session waits for its end, unless the partner's hello comes for it), as each
-would build its first transaction from the same coins. Once the prize is paid, taken, or there is nothing to pay, the pairs that wait
-give their slots back; those that paid, or signed a second transaction, go on.
+sessions run one at a time, as each would build its first transaction from the same coins. A pair whose partner is in a session waits
+for its end, and a hello for another pair of that partner is refused meanwhile; when each home started a different pair, and both
+still wait for their channel, the pair with the smaller id goes on, which the two homes work out alike. Once the prize is paid, taken,
+or there is nothing to pay, the pairs that wait give their slots back; those that paid, or signed a second transaction, go on.
+
+**The watch of the prize.** A home asks its chain for the named coins of the prize (the `prize=` lines of the network file, the table
+of the program for its networks) when it starts and then every hour, so that it does not search for a prize that others took: a pair it
+has no part in, or whoever has the key. The prize is gone when each named coin is spent in a block and no coin worth a payout is at the
+puzzle address. A node of one's own says both. Servers may hide a coin, so through them each named coin must be proven spent by the
+transaction that spends it, and so must what that transaction paid back to the address (the first transaction of a pair does, and a
+cancel leaves the prize there), 8 times over at most; what they do not prove leaves the home searching. Then pzsolve stops, or is not
+started, and the home stays on as a custodian. A network without named coins, and a solved puzzle, are not watched; a home that saw the
+prize gone looks again only after a restart.
 
 `tests/peer/t_session.c` runs both homes against each other with the real pzsign, on a chain in memory that checks every input or on a
 bitcoind in regtest; each of its cases says what it checks.
@@ -1139,11 +1149,12 @@ alone does not (below).
    of a forged one, never the other way.
 3. **The file.** The chain is kept in `headers.bin` of the home's folder, 80 bytes a block: about 640 000 headers from the built-in
    checkpoint, 51 MB on disk and in memory. A home fetches them when it starts, before it joins the network, so that no session waits
-   for them, in as many operations as bring headers (2016 a request, a minute of each server an operation), and saves what each
-   server brought. A save appends the new headers; it writes the file whole after a branch replaced headers it holds, or when the file
-   is not as the last save left it. Every header of the file is checked again when it is read, and what is valid of a damaged file is
-   kept. A chain whose last block is more than six hours old is not ready (regtest: any), and a session waits; while the headers are
-   still coming it says so.
+   for them, in as many operations as bring headers (2016 a request, a minute of each server an operation), and saves what each server
+   brought. A home without a file of its own first reads the one that `pzpeer netcheck --chain` or `pzpeer sweep` left in `pzchain/` of
+   the folder it is started in, checked as its own is, and fetches only what is missing. A save appends the new headers; it writes the
+   file whole after a branch replaced headers it holds, or when the file is not as the last save left it. Every header of the file is
+   checked again when it is read, and what is valid of a damaged file is kept. A chain whose last block is more than six hours old is
+   not ready (regtest: any), and a session waits; while the headers are still coming it says so.
 4. **Coins.** `blockchain.scripthash.listunspent` of the address from each server, and the union of what they list, the largest first.
    For each coin, the transaction that made it (`blockchain.transaction.get`), whose hash must be its txid, and its Merkle branch
    (`blockchain.transaction.get_merkle`) to the header of its height in the kept chain: then it is confirmed, as deep as that header.

@@ -33,7 +33,8 @@ two home networks, and a payout on the main chain, did not:
   the puzzle address, with a tiny coin for one home; the second pays 45 % to each home and 10 % to the author of pzpeer. If the
   partner holds the second back, the home of the tiny coin spends it after 3 blocks, which voids it. A home whose pzsolve finds
   the key on its own sends the coins at once, 90 % to itself and 10 % to the author, and while the chain does not take the
-  transaction sends the same one again every minute, for an hour. An address that holds only dust has no prize. The first start
+  transaction sends the same one again every minute, for an hour. An address that holds only dust has no prize. A home looks
+  at the coins of the prize when it starts and every hour, and stops its search once others took them. The first start
   shows these terms and asks to accept them, then asks the payout address (`--accept-terms --payout ADDRESS` for a service).
 - The two homes of a coincidence are a pair. Each step of its payout is a line on the terminal, `pair <8 digits>: ...`, and the
   last one says `paid:`, `not paid:` or `cancelled:`; the file `pairs` of the home keeps its pairs. Once a pair is paid,
@@ -105,6 +106,8 @@ two home networks, and a payout on the main chain, did not:
 - A GPU block of a linear search that the CPU scans again is logged as "the kernel left a block to the CPU (an exceptional
   point, or more than N candidates)", not as a "numeric anomaly". `where` of a campaign that is not there says
   `campaign 'X' not found in DIR`, as `info` does.
+- `--dp-bits` with a search that is not the kangaroo, and `--bsgs-entries` with one that is not BSGS, are refused: they were
+  ignored without a word.
 - The documents are in `docs/` (they were in `docs/en/`); `docs/TODO.md` lists what is still open. The release archives also
   hold `docs/RENTED.md`.
 - Simpler code, for who works on it: pzcore has the generator of the system (`pz_os_random`), the seed generator, the hex

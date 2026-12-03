@@ -34,6 +34,9 @@ $(SECP_LIB): $(SECP_OBJ)
 ifeq ($(WIN),1)
 PEER_SYS   := sys sys_win
 PEER_LIBS   = $(LIBLDLIBS) -lws2_32 -liphlpapi -ladvapi32
+# MinGW-w64 turns on no protection by itself, as the compilers of the Linux distributions and of macOS do: the guard of the stack and the
+# checked functions of the C library, for the two programs that read what the network sends
+HARDEN     := -fstack-protector-strong -D_FORTIFY_SOURCE=2
 else
 PEER_SYS   := sys sys_posix
 PEER_LIBS   = $(LIBLDLIBS)
@@ -42,7 +45,7 @@ PEER_SRC   := $(PEER_SYS) dbg json btc btc_rpc spv electrum netfile noise keys r
 PEER_OBJ   := $(addprefix $(BUILD)/peer/,$(addsuffix .o,$(PEER_SRC)))
 PEER_DATA  := $(BUILD)/peer/puzzles_data.o  # the table of the puzzles of pzsolve: the networks written in the program (netfile_puzzle)
 PEER_LIBOBJ := $(filter-out $(BUILD)/peer/main.o,$(PEER_OBJ)) $(PEER_DATA)
-PEER_FLAGS  = $(LIBFLAGS) -Isrc/peer -I$(SECP_DIR)/include -DSECP256K1_STATIC
+PEER_FLAGS  = $(LIBFLAGS) $(HARDEN) -Isrc/peer -I$(SECP_DIR)/include -DSECP256K1_STATIC
 PEER       := $(BUILD)/pzpeer$(EXE)
 PEERTESTS  := t_sys t_json t_btc t_spv t_chain_spv t_noise t_record t_net t_store t_bt t_portmap t_dht t_pieces t_payout t_netfile t_block
 # the tests whose stand-ins for bitcoind and pzsign are written for POSIX (sockets used directly, shell scripts): Linux and macOS
@@ -96,7 +99,7 @@ SIGNER      := $(BUILD)/pzsign$(EXE)
 CBMPC       := signer/vendor/cb-mpc
 OSSL        := $(BUILD)/openssl
 CBMPC_OBJ   := $(patsubst $(CBMPC)/src/%.cpp,$(BUILD)/cbmpc/%.o,$(wildcard $(CBMPC)/src/cbmpc/*/*.cpp))
-SIGNER_CXXFLAGS = $(DEPLOY) -std=c++17 -O2 $(SIGNER_SAN) -fno-operator-names -Wno-attributes -Wno-parentheses -DNDEBUG -DNO_DEPRECATED_OPENSSL -MMD -MP \
+SIGNER_CXXFLAGS = $(DEPLOY) -std=c++17 -O2 $(HARDEN) $(SIGNER_SAN) -fno-operator-names -Wno-attributes -Wno-parentheses -DNDEBUG -DNO_DEPRECATED_OPENSSL -MMD -MP \
               $(if $(filter 1,$(X86)),-mpclmul -maes -msse4.1) $(if $(filter 1,$(ARM64)),-march=armv8-a+crypto) \
               -include $(CBMPC)/include/cbmpc/core/precompiled.h -I$(CBMPC)/vendors -I$(CBMPC)/include -I$(CBMPC)/include-internal -I$(OSSL)/include
 ifeq ($(WIN),1)

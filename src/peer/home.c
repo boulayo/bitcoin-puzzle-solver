@@ -23,6 +23,7 @@
 #include "sys.h"
 #include "netfile.h"
 #include "json.h"
+#include <pzcore/hash.h>
 #include <pzcore/seal.h>
 #include <math.h>
 #include <pthread.h>
@@ -46,6 +47,7 @@
 #define FEERATE_MIN 20000          /* the fee rates of a payout, in satoshis per 1000 virtual bytes: 20 */
 #define FEERATE_MAX 1000000        /* to 1000 satoshis a virtual byte */
 #define STATUS_S 600               /* the status line of the network, every 10 minutes */
+#define PRIZE_S 3600               /* the puzzle address is looked at this often, for a prize that others took */
 #define C_MEAN 1.18                /* the mean cost of the walk of net-06 in units of sqrt(W): KANG_C_NET of pzsolve (src/kangaroo.h) */
 #define DP_CHANGES 64              /* changes of the zero bits of its points a home remembers (dpbits.txt) */
 
@@ -383,6 +385,58 @@ static void resend_seconds(home *h)
     if (!n || !home_chain(h, &rpc, &crpc, &ch, why, sizeof why)) return;
     for (int i = 0; i < n; i++) (void)ch.broadcast(ch.ctx, raw[i], len[i]);
     btc_rpc_done(&rpc);
+}
+
+/* Whether a named coin left the puzzle address for good, by servers that may hide a coin: it is spent in a block, and so is what its
+ * spender paid back to the address, 8 times over at most (the first transaction of a pair gives the prize back, and a cancel leaves it
+ * there). False when it is there, or when the servers prove neither. */
+static bool coin_taken(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *named)
+{
+    static uint8_t raw[BTC_TX_MAX_SIZE];                       /* the main loop only */
+    uint8_t id[32];
+    uint32_t vout = named->vout;
+    memcpy(id, named->txid, 32);
+    for (int k = 0; k < 8; k++) {
+        payout_coin c;
+        btc_tx by;
+        size_t n;
+        int back = 0;
+        if (ch->coin(ch->ctx, id, vout, spk, &c) || ch->spender(ch->ctx, id, vout, raw, sizeof raw, &n) != 1 || !btc_tx_parse(&by, raw, n))
+            return false;
+        for (uint32_t i = 0; i < by.n_out; i++)
+            if (by.out[i].script_len == BTC_P2PKH_LEN && !memcmp(by.out[i].script, spk, BTC_P2PKH_LEN)) vout = i, back++;
+        if (!back) return true;
+        if (back > 1 || !btc_tx_txid(&by, id)) return false;
+    }
+    return false;
+}
+
+/* The prize, asked of the chain at the start of a home and then every hour (the main loop): it is gone when the named coins are spent in
+ * a block and no coin worth a payout is at the puzzle address. A node lists every coin of the address; servers may hide one, so through
+ * them each named coin must be taken for good (coin_taken). The address is scanned only then (a node takes minutes for it), for what a
+ * first transaction gave back or came since. A network without named coins, and a solved puzzle, have no prize to watch. */
+static void prize_watch(home *h)
+{
+    payout_coin coins[SESSION_COINS_MAX];
+    uint8_t h160[20], spk[BTC_P2PKH_LEN];
+    btc_rpc rpc;
+    chain_rpc crpc;
+    session_chain ch;
+    char why[300];
+    if (h->nf.solved || !h->nnamed || !home_chain(h, &rpc, &crpc, &ch, why, sizeof why)) return;
+    pz_hash160(h->nf.pubkey33, 33, h160);
+    btc_script_p2pkh(h160, spk);
+    bool gone = ch.ready(ch.ctx, why, sizeof why) == 1;
+    for (int i = 0; gone && i < h->nnamed; i++)
+        gone = ch.light ? coin_taken(&ch, spk, &h->named[i]) : ch.confirmations(ch.ctx, h->named[i].txid, h->named[i].vout) == -1;
+    if (gone) {
+        const int n = ch.scan(ch.ctx, spk, coins, SESSION_COINS_MAX);
+        gone = n >= 0 && !payout_largest(coins, (size_t)n, 1, 3 * btc_fee(BTC_P2PKH_IN_SIZE, FEERATE_MIN));
+    }
+    btc_rpc_done(&rpc);
+    pthread_mutex_lock(&h->mu);
+    h->prize_gone |= gone;
+    pthread_mutex_unlock(&h->mu);
 }
 
 /* pzsolve found the key on its own (its FOUND.txt names it, unless the campaign encrypts it): the coins of the puzzle to the payout
@@ -789,12 +843,12 @@ static session_slot *slot_of(home *h, const record *mine, const record *theirs, 
     return NULL;
 }
 
-/* whether another pair with the same partner has its session under way (mu held) */
-static bool partner_busy(const home *h, const session_slot *s)
+/* the session under way of another pair with the same partner, if any (mu held) */
+static const session_slot *partner_session(const home *h, const session_slot *s)
 {
     for (int i = 0; i < MAX_SESSIONS; i++)
-        if (&h->s[i] != s && h->s[i].running && !memcmp(h->s[i].theirs.owner, s->theirs.owner, 32)) return true;
-    return false;
+        if (&h->s[i] != s && h->s[i].running && !memcmp(h->s[i].theirs.owner, s->theirs.owner, 32)) return &h->s[i];
+    return NULL;
 }
 
 static void start_session(home *h, session_slot *s)
@@ -830,7 +884,7 @@ static void on_alert(void *user, const record *mine, const record *theirs, bool 
     /* An alert that comes again (a restart, a mailbox) changes nothing. Two walks that met give a coincidence at every later point of
      * their path: the pairs with one partner have their sessions one at a time (the main loop starts the next), as each would move
      * the same coins */
-    if (s && fresh && partner_busy(h, s)) s->retry_at = mono_s();
+    if (s && fresh && partner_session(h, s)) s->retry_at = mono_s();
     else if (s && fresh) start_session(h, s);
     pthread_mutex_unlock(&h->mu);
 }
@@ -861,8 +915,12 @@ static void on_session(void *user, net_conn *c, const uint8_t *msg, size_t len)
         }
         if (!busy && open < HELLO_SESSIONS) s = slot_of(h, &b, &a, true, &fresh);
     }
-    /* a session that runs takes the connection only while it waits for one */
-    if (!s || s->have_conn || (s->running && !s->waiting)) {
+    /* A session that runs takes the connection only while it waits for one. While this home has the session of another pair with the
+     * partner under way, the hello is refused: unless that one still waits for its channel and this pair has the smaller id, when each
+     * home started a different pair. Both order them the same way, so one of the two goes on */
+    const session_slot *o = s ? partner_session(h, s) : NULL;
+    if (!s || s->have_conn || (s->running && !s->waiting) || (o && !(o->waiting && memcmp(s->eid, o->eid, 32) < 0))) {
+        if (s && fresh) s->used = false;                        /* the slot this hello made */
         pthread_mutex_unlock(&h->mu);
         net_close(c);
         return;
@@ -1046,7 +1104,9 @@ static bool light_chain(home *h, const home_cfg *cfg, char *err, size_t cap)
     if (!chain_spv_init(&h->spv, h->chain, has_cp ? cph : 0, has_cp ? cp : NULL, list, n, h->hdrpath))
         return snprintf(err, cap, "the checkpoint of the network file is not a block of the chain to start from"), false;
     /* the first start fetches some 640 000 headers, minutes: now, before the network starts, so that no session waits for them */
+    /* a home without headers of its own takes those that netcheck or sweep left in their folder, checked as its own are */
     uint64_t from = h->spv.headers.base;
+    if (!spv_tip(&h->spv.headers, &from)) (void)spv_load(&h->spv.headers, SWEEP_DIR "/headers.bin", (uint64_t)time(NULL));
     const bool kept = spv_tip(&h->spv.headers, &from);
     if (h->spv.max_tip_age && (uint64_t)time(NULL) > spv_tip_time(&h->spv.headers) + h->spv.max_tip_age)
         home_say("chain: the block headers since block %llu are fetched from the servers%s", (unsigned long long)from,
@@ -1124,8 +1184,10 @@ int home_run(const home_cfg *cfg, const netfile *nf)
     if (rc) home_err("%s", err);
     if (!rc) home_say("home %s on network %s: %d contact%s, %s", idhex, h->nf.net, nc, nc == 1 ? "" : "s", cfg->listen_port ? "listening" : "not listening");
     if (!rc && h->nf.solved) home_say("puzzle %d is solved: a test, with nothing to win", h->nf.solved);
+    if (!rc && !h->prize_paid) prize_watch(h);
     if (!rc && h->prize_paid) home_say("the prize of this network is paid: pzsolve is not started");
-    if (!rc && !h->prize_paid && !start_pzsolve(h, err, sizeof err)) rc = 1, home_err("%s", err);
+    else if (!rc && h->prize_gone) home_say("no prize is at the puzzle address: pzsolve is not started");
+    else if (!rc && !start_pzsolve(h, err, sizeof err)) rc = 1, home_err("%s", err);
     /* the feed: the new points of dp.bin to the table, every half second */
     dpfeed df = {0};
     uint64_t published = 0, found = 0;
@@ -1138,7 +1200,7 @@ int home_run(const home_cfg *cfg, const netfile *nf)
     int64_t solo_at = 0;
     char fpath[1300];
     snprintf(fpath, sizeof fpath, "%.1100s/campaigns/net-%.31s/FOUND.txt", h->dir, h->nf.net);
-    int64_t next_status = mono_s() + STATUS_S;
+    int64_t next_status = mono_s() + STATUS_S, next_prize = mono_s() + PRIZE_S;
     int pause = 500;                                            /* short while dp.bin has more to read */
     while (!rc && !g_stop) {
         sys_sleep_ms(pause);
@@ -1160,6 +1222,7 @@ int home_run(const home_cfg *cfg, const netfile *nf)
             if (h->dpr) setvbuf(h->dpr, NULL, _IONBF, 0);
             pthread_mutex_unlock(&h->mu);
         }
+        if (h->pzsolve && mono_s() >= next_prize) prize_watch(h), next_prize = mono_s() + PRIZE_S;
         pthread_mutex_lock(&h->mu);
         const bool paid_now = h->prize_paid, gone = h->prize_gone;
         pthread_mutex_unlock(&h->mu);
@@ -1231,7 +1294,7 @@ int home_run(const home_cfg *cfg, const netfile *nf)
             const bool waits = s->used && !s->running && s->retry_at;
             /* nothing is left to pay but by the pairs that paid, or signed their second transaction: the others give their slots back */
             if (waits && (h->prize_paid || h->prize_gone) && !s->paid.paid_at && !s->paid.second_len) s->used = false;
-            else if (waits && mono_s() >= s->retry_at && !partner_busy(h, s)) s->retry_at = 0, start_session(h, s);
+            else if (waits && mono_s() >= s->retry_at && !partner_session(h, s)) s->retry_at = 0, start_session(h, s);
             busy |= s->running;
         }
         pthread_mutex_unlock(&h->mu);

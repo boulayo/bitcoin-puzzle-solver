@@ -86,7 +86,8 @@ be exhausted. Puzzle 256 stops at `n − 1` (the group order): keys beyond it do
 * `--mem` is in GiB (`--mem 0.25` is 256 MiB). Without it the kangaroo takes 40 % of the free RAM for the table of distinguished
   points (at least 256 MiB, at most 64 GiB) and BSGS chooses a table that fits in 70 % of it.
 * `--dp-bits B` (kangaroo, 0 to 60) sets how rare the distinguished points are, one point in 2^B; 0, the default, lets the program
-  choose from the range, the walkers and the memory.
+  choose from the range, the walkers and the memory. A search that is not the kangaroo refuses it, as one that is not BSGS refuses
+  `--bsgs-entries`.
 * `--chunk-bits B` (linear search, 20 to 40) sets the size of the blocks of the visiting order, 2^B keys. The default makes them as
   large as the range allows while each share keeps 16 of them, at most 2^36 keys. Smaller blocks slow down the CPU and above all
   the GPUs, since a launch cannot cross a block: with blocks of 2^24 keys a GPU loses about a fifth of its speed.

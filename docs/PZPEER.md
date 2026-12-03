@@ -94,8 +94,8 @@ address of the other, one with tame walkers only and one with wild ones (3.2). T
 to each other and find nothing to pay; then the script has each home print its piece, joins the two and checks the key
 against the table of the puzzles. It prints the terminal of each home, as in 3.2, and ends with `TRY SOLVED PASSED`. The
 two homes take some seconds on puzzle 48 and about a minute on puzzle 58, with one processor thread each. The chain
-comes from the public servers, as in section 2, whose `pzchain/headers.bin` the script copies when it is started in the
-same folder; with `PZ_RPC=HOST:PORT:USER:PASSWORD` in front, from a node of yours.
+comes from the public servers, as in section 2 (a home started in the same folder takes the block headers that check left
+in `pzchain/`, and fetches only the new ones); with `PZ_RPC=HOST:PORT:USER:PASSWORD` in front, from a node of yours.
 
 ### 3.2 Two computers, a solved puzzle
 
@@ -329,6 +329,7 @@ ade6d7ce3b9b.
 | `pair X: cancelled: the partner held the second transaction back` | This home took its tiny coin back; the prize is at the puzzle address, and the pair starts again |
 | `pair X: no coin worth a payout is at the puzzle address: nothing is paid` | The end of a test on a solved puzzle |
 | `the prize has been taken: pzsolve stops` | Another pair was paid, or someone has the key: nothing is left to search. Stop the home when you like |
+| `no prize is at the puzzle address: pzsolve is not started` | The same, seen on the chain when the home started. On a network of yours: start the home once the coin of the prize is in a block |
 | `pzsolve ended with status N: REASON` | The search stopped and the home only keeps points: read the reason (and `pzsolve.out`), fix it, start the home again |
 
 ## 7. The files of a home

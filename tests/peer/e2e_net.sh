@@ -122,6 +122,14 @@ import json,sys; t=json.load(sys.stdin); print(next(d["vout"] for d in t["detail
         done
         grep -h '^pzpiece1:' "$T/$1.piece" "$T/$2.piece" | $RUN "$BIN/pzpeer$EXE" key | tr -d '\r' > "$T/key"; sed 's/^/   /' "$T/key"
         grep -q "^private key hex: $K\$" "$T/key" || { echo "E2E NET FAILED: the pieces of the two homes do not give the key $K (logs in $T)"; trap - EXIT; exit 1; }
+        # a home that starts now reads on the chain that the prize is gone, and does not search
+        $RUN "$BIN/pzpeer$EXE" run --network "$T/net.txt" --dir "$T/late" --payout "${PAY[$1]}" "${CHAIN[@]}" "${MEET[@]}" --listen $((PORT + 5)) --no-portmap \
+            --accept-terms --pzsolve "$BIN/pzsolve$EXE" --pzsign "$BIN/pzsign$EXE" > "$T/late.log" 2>&1 &
+        LATE=$!
+        for wait in $(seq 60); do flat "$T/late.log" | grep -q "pzsolve is not started\|pzsolve started" && break; sleep 1; done
+        kill $LATE 2>/dev/null
+        flat "$T/late.log" | grep -q "no prize is at the puzzle address: pzsolve is not started" ||
+            { echo "E2E NET FAILED: a home started after the payout does not see that the prize is gone (logs in $T)"; trap - EXIT; exit 1; }
         echo "E2E NET PASSED (try $try)"; exit 0
     fi
     if cat "$T"/[abc].log | tr -s '\r\n ' '   ' | grep -q "found the key on its own"; then
