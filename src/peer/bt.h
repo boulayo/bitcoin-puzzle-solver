@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* bt.h - finding the first nodes of a network with no server of its own (docs/en/NETWORK.md 7.9): the nodes announce themselves in the
+/* bt.h - finding the first nodes of a network with no server of its own (docs/NETWORK.md 7.9): the nodes announce themselves in the
  * distributed table of BitTorrent (Mainline DHT, BEP 5) under a key made from the fingerprint of the network, and look each other up
  * there. Only addresses pass through it, and none is trusted: each is a candidate that the table of pzpeer then dials and checks
  * (Noise, the node ID). UDP over IPv4, as that table is. */

@@ -46,7 +46,7 @@ tools/release.sh       release script: checks, bumps VERSION, verifies, tags
 tools/package_release.sh  builds the Linux and Windows packages locally (the workflow packs the programs of every platform with it)
 tools/verify.sh        the full verification run by the release script
 tools/check_binary.sh  the two checks of a binary that is about to be shipped: the glibc ceiling of the Linux one, the DLLs of the Windows one
-tools/check_docs.sh    the two user guides in step (sections, options, environment variables) and the links of every document
+tools/check_docs.sh    the links of every document
 tools/ci_apt_install.sh  installs the packages of the workflows (MinGW-w64, QEMU) with a time limit per try and retries
 .github/workflows/     ci.yml (every push and pull request) and release.yml (the release)
 GitHub Releases        the binaries of every published version, with SHA256SUMS
@@ -56,8 +56,7 @@ The repository does not keep binaries in git. The binaries of each version are r
 
 Every archive holds the three programs: `pzsolve`, `pzpeer` and `pzsign` (kept in one folder: pzpeer runs the two others), with
 `licenses/` for the code that pzpeer and pzsign hold besides the project's (libsecp256k1, cb-mpc, OpenSSL: `signer/openssl-LICENSE.txt`
-is the license of the OpenSSL version that `signer/openssl.sh` builds) and the user documents, `docs/en/NETWORK.md` and the Italian
-guide to pzpeer among them.
+is the license of the OpenSSL version that `signer/openssl.sh` builds) and the user documents, `docs/NETWORK.md` among them.
 
 The Makefile always builds with `-g`, so that the binaries in `build/` can be used with gdb, Valgrind and the sanitizers. The programs
 in the release archives are stripped copies: `tools/package_release.sh` (both when it builds, and for `--pack DIR OS ARCH`, which the
@@ -119,8 +118,7 @@ status is not zero when anything failed. On a 4-core machine `verify.sh quick` t
 other. The checks:
 
 0. a re-check of the puzzle database with the independent implementation (`tools/gen_puzzles.py --check`), and the documents
-   (`tools/check_docs.sh`: the Italian guide has the sections, options and environment variables of the English one, every relative
-   link resolves);
+   (`tools/check_docs.sh`: every relative link resolves);
 1. a build from scratch and `make test` (unit tests + built-in self-test), the examples and tests of the library, also unoptimized (`-O0`) and as C++;
 2. the binary and the paths that need a particular machine: `tools/check_binary.sh` on the Linux binary (no glibc symbol newer than 2.34); the AVX-512 IFMA
    engine (executed by the CPU if it can, under Intel SDE when `PZ_SDE` is set, else with the emulation of `tools/ifma_emul.h`); the CUDA path with a

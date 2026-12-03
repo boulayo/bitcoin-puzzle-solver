@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The endomorphism of secp256k1 against an interval of exponents (docs/en/RESEARCH.md section 8.14).
+"""The endomorphism of secp256k1 against an interval of exponents (docs/RESEARCH.md section 8.14).
 
 phi(x, y) = (beta x, y) is multiplication by lambda, a cube root of 1 mod n: a point P of exponent e gives lambda e mod n at the
 cost of one field product. The classes {+-P, +-phi(P), +-phi^2(P)} have 6 elements, and a collision of a walker of exponent

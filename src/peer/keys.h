@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* keys.h - the keys of a home, all derived from its 32-byte seed for one network (docs/en/NETWORK.md 4): HKDF-SHA256 with the salt "pznet1"
+/* keys.h - the keys of a home, all derived from its 32-byte seed for one network (docs/NETWORK.md 4): HKDF-SHA256 with the salt "pznet1"
  * and an info that names the use and binds the fingerprint F of the network file. */
 #ifndef PZPEER_KEYS_H
 #define PZPEER_KEYS_H
@@ -11,7 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define NODE_ID_ZERO_BITS 16       /* leading zero bits of a node ID on a real network (docs/en/NETWORK.md 7.1); tests use fewer */
+#define NODE_ID_ZERO_BITS 16       /* leading zero bits of a node ID on a real network (docs/NETWORK.md 7.1); tests use fewer */
 
 typedef struct {
     uint8_t sec[32];               /* the secret of the identity: BIP340 key and Noise static key */

@@ -11,7 +11,7 @@ nvdisasm lists every kernel of the file). The tools come from NVIDIA's pip wheel
 see tools/README.md) and the CUDA 12 repository package cuda-nvdisasm-12-0.
 
 A FILE that is not found is taken from src/kernels: tools/research/sass_count.py --nvrtc ... --ptxas ... -DHALF=256 pz_linear.cl. Used for
-docs/en/RESEARCH.md section 8.6, whose kernels (tools/research/sass/) the git history keeps."""
+docs/RESEARCH.md section 8.6, whose kernels (tools/research/sass/) the git history keeps."""
 import collections, ctypes, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

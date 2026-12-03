@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* pieces.h - the two pieces of the key that a coincidence gives (docs/en/NETWORK.md 7.5, step 2). Two records on the same x, of different
+/* pieces.h - the two pieces of the key that a coincidence gives (docs/NETWORK.md 7.5, step 2). Two records on the same x, of different
  * owners and types: t0*x + d0 = t1*x + d1, so the key base + x is x0 + x1 with
  *     x0 = base - d0/D,  x1 = d1/D,  D = t0 - t1 (1 or 2 in absolute value), mod n,
  * party 0 being the owner with the smaller identity. Each home computes its piece from its own distance only; the public piece of either

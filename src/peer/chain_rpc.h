@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* chain_rpc.h - the chain of a session (session_chain) on the home's own bitcoind, through its JSON-RPC: the coins of an address, the
- * broadcast, the confirmations of an output, the height and the fee rate. The node is trusted (docs/en/NETWORK.md 8): it validated
+ * broadcast, the confirmations of an output, the height and the fee rate. The node is trusted (docs/NETWORK.md 8): it validated
  * every block, and what it says of its own set of unspent outputs is the chain, values included; a pruned node serves as well as a
  * full one. */
 #ifndef PZPEER_CHAIN_RPC_H

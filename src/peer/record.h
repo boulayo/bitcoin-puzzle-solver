@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* record.h - the record of a distinguished point (docs/en/NETWORK.md 7.2): its type, the zero bits of the walk that found it, the point and
+/* record.h - the record of a distinguished point (docs/NETWORK.md 7.2): its type, the zero bits of the walk that found it, the point and
  * its owner; and the proof that the owner knows the distance of the point. The point is R = t*Q' + d*G with Q' = P - base*G, t in {0, +1,
  * -1}, R the representative with even y. A record carries no signature: a custodian takes a record only from its owner, over a channel
  * that authenticated it, and nothing comes of a record without the owner's proof of possession. */
@@ -57,7 +57,7 @@ bool record_check(const secp256k1_context *ctx, const record_net *net, const rec
 /* d*G = R - t*Q', the point whose scalar the owner knows; false at infinity (d = 0) or for an x off the curve. */
 bool record_dpoint(const secp256k1_context *ctx, const record_net *net, const record *r, secp256k1_pubkey *out);
 
-/* The proof of possession (docs/en/NETWORK.md 7.2): a BIP340 signature by the scalar d of R - t*Q', over the record, the identity of the asker
+/* The proof of possession (docs/NETWORK.md 7.2): a BIP340 signature by the scalar d of R - t*Q', over the record, the identity of the asker
  * and a nonce of the asker. d32 is d mod n, big-endian, with R = t*Q' + d*G for the even-y R of the record. */
 bool record_prove(const secp256k1_context *ctx, const record_net *net, const record *r, const uint8_t d32[32], const uint8_t asker[32],
                   const uint8_t nonce[32], uint8_t sig[64]);

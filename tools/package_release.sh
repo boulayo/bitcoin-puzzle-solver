@@ -16,7 +16,7 @@
 #   SHA256SUMS                                licenses/ (those of libsecp256k1, cb-mpc and OpenSSL, which pzpeer and pzsign hold)
 #                                             and BUILD-INFO.txt
 #
-# The user documents are docs/en/USAGE.md, docs/en/ALGORITHMS.md, docs/en/NETWORK.md, docs/it and docs/img (the DOCS list of this
+# The user documents are docs/USAGE.md, docs/ALGORITHMS.md, docs/NETWORK.md and docs/img (the DOCS list of this
 # script). The ones for developers (RESEARCH, ARCHITECTURE, RELEASING, CONTRIBUTING, tools/) stay in the repository, and the shipped
 # files link to them by their github.com address.
 #
@@ -35,13 +35,13 @@ cd "$(dirname "$0")/.."
 OUT=${OUT:-dist-release}
 # the version in the names of the archives is the one the binaries report: PZ_VERSION when it is set (the release workflow sets it for
 # --pack), otherwise the one the Makefile gives a build of this checkout (VERSION for the commit tagged vVERSION or outside git,
-# VERSION-test.COMMIT for any other commit: a test build; docs/en/RELEASING.md), which the builds below are then given
+# VERSION-test.COMMIT for any other commit: a test build; docs/RELEASING.md), which the builds below are then given
 VERSION=${PZ_VERSION:-$(make -s print-version 2>/dev/null || tr -d '[:space:]' < VERSION)}
 WINCC=${WINCC:-x86_64-w64-mingw32-gcc-posix}
 WINCXX=${WINCXX:-x86_64-w64-mingw32-g++-posix}
 JOBS=${JOBS:-$( (nproc || sysctl -n hw.ncpu || echo 2) 2>/dev/null | head -1)}
 export COPYFILE_DISABLE=1          # macOS tar: no ._* AppleDouble files in the archives
-DOCS=(docs/en/USAGE.md docs/en/ALGORITHMS.md docs/en/NETWORK.md docs/it docs/img)
+DOCS=(docs/USAGE.md docs/ALGORITHMS.md docs/NETWORK.md docs/img)
 PROGRAMS=(pzsolve pzpeer pzsign)
 # the licenses of the code that pzpeer and pzsign hold besides the project's: its name in licenses/, then the file
 LICENSES=(libsecp256k1.txt lib/secp256k1/COPYING cb-mpc.md signer/vendor/cb-mpc/LICENSE.md OpenSSL.txt signer/openssl-LICENSE.txt)

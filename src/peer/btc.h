@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* btc.h - Bitcoin transactions as pzpeer builds and checks them (docs/en/NETWORK.md 8): serialization, txid, the legacy signature hash,
+/* btc.h - Bitcoin transactions as pzpeer builds and checks them (docs/NETWORK.md 8): serialization, txid, the legacy signature hash,
  * the scripts of the standard addresses, DER signatures, signing and verification of P2PKH inputs, and the check of a previous output
  * against the raw bytes of its transaction.
  *
@@ -109,7 +109,7 @@ bool btc_txid(const uint8_t *raw, size_t len, uint8_t txid[32]);
  * then the output number, little-endian), malloc'd, their number in *n. NULL when raw is not a transaction. */
 uint8_t *btc_tx_outpoints(const uint8_t *raw, size_t len, size_t *n);
 
-/* The amount check (docs/en/NETWORK.md 8). raw is the transaction that created the output txid:vout, as some server sent it: it is
+/* The amount check (docs/NETWORK.md 8). raw is the transaction that created the output txid:vout, as some server sent it: it is
  * accepted only when its hash is txid, which makes the value and the script it holds those of the chain. The value goes to *value
  * and the scriptPubKey to *spk (a pointer into raw) and *spk_len. */
 bool btc_prevout(const uint8_t *raw, size_t len, const uint8_t txid[32], uint32_t vout, uint64_t *value, const uint8_t **spk,

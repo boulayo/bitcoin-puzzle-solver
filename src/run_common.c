@@ -287,7 +287,7 @@ void run_claim_hit(void *user, const pz_u256 *index)
     if (run_scan_candidate(h->r, index, h->source) && !(off.w[1] | off.w[2] | off.w[3]) && off.w[0] < h->c->nkeys) h->near++;
 }
 
-/* The seed as the reports show it: a shared walk's is its start key, which stays in memory (docs/en/NETWORK.md 6). */
+/* The seed as the reports show it: a shared walk's is its start key, which stays in memory (docs/NETWORK.md 6). */
 static void seed_text(const campaign_cfg *c, char out[65])
 {
     if (c->net) snprintf(out, 65, "(start key: not written)");

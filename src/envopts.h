@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* envopts.h - the environment variables the program reads, taken once at start-up into a plain structure. No other file calls getenv:
- * the code reads g_env. The variables and their meaning are in docs/en/USAGE.md (section 7.10); where each one is used is listed in
- * docs/en/ARCHITECTURE.md. */
+ * the code reads g_env. The variables and their meaning are in docs/USAGE.md (section 7.10); where each one is used is listed in
+ * docs/ARCHITECTURE.md. */
 #ifndef PZ_ENVOPTS_H
 #define PZ_ENVOPTS_H
 

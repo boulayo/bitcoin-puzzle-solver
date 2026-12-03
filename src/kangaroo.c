@@ -183,7 +183,7 @@ static void table_thin(kang_state *ks)
     }
     atomic_store_explicit(&ks->count_mirror, kept, memory_order_relaxed);
     atomic_store_explicit(&ks->thin_mirror, ks->thin_level, memory_order_relaxed);
-    /* by design where memory sets dp_bits (KANG_DP_MEM_MARGIN, docs/en/ALGORITHMS.md 4.4): not a warning */
+    /* by design where memory sets dp_bits (KANG_DP_MEM_MARGIN, docs/ALGORITHMS.md 4.4): not a warning */
     pz_log(PZ_LOG_INFO, "distinguished-point table full (RAM limit): halving the density of stored points (level %u). Expected when memory sets "
            "dp-bits (about one run in five with a --mem of a power of two in GiB, more often with other limits): the search goes on with a "
            "slightly later collision; a larger --mem helps only if the RAM is there", ks->thin_level);
@@ -264,13 +264,13 @@ bool kang_insert_dps(kang_state *ks, const dp_rec *recs, int n, bool *dup_out)
 
 /* ---------------- setup ---------------- */
 
-/* The species of walkers (docs/en/ALGORITHMS.md, sections 8.8 and 8.10): tame walkers near 0 in the four residues mod 12 that are
+/* The species of walkers (docs/ALGORITHMS.md, sections 8.8 and 8.10): tame walkers near 0 in the four residues mod 12 that are
  * multiples of 3, wild ones on Q in three residues 4 apart, wild ones on 3Q in one residue, every zone split into bands with their own
  * shares, optimized in the exact coverage model (tools/research/kbands.py), from tools/research/kang_schema3.txt by tools/research/kspec_table.py. */
 static const kang_species KSPEC3[] = {
 #include "kang_spec3.inc"
 };
-/* The species of a network campaign, net-06 (docs/en/NETWORK.md 6 and the project document, 2.3): tame walkers on all twelve residues in
+/* The species of a network campaign, net-06 (docs/NETWORK.md 6 and the project document, 2.3): tame walkers on all twelve residues in
  * [-0.6, 0.6] W, wild ones on Q on all twelve residues in [-1.1, 0.1] W, no wild ones on 3Q. Wider zones cost about 11 % more steps than
  * schema 3, and in exchange a partner who meets one of these walkers learns too little about its start to steal its share cheaply. From
  * tools/research/kang_net6.txt by tools/research/kspec_table.py. */
@@ -415,7 +415,7 @@ static int pick_dp_bits(kang_state *ks, u64 max_entries)
     if (dp < 2) dp = 2;
     if (dp > 60) dp = 60;
     /* the value pzpeer gives, whatever this home's walkers and memory would pick: the points of dp.bin are the records of the network. It
-     * may change from one run to the next (pzpeer's dpbits.txt says from which record of dp.bin, docs/en/NETWORK.md 6) */
+     * may change from one run to the next (pzpeer's dpbits.txt says from which record of dp.bin, docs/NETWORK.md 6) */
     if (ks->net) return (int)r->cfg.dp_bits;
     if (r->cfg.dp_bits) {
         /* a walker reaches a distinguished point every 2^dp steps: after the collision every walker still has to get
@@ -437,7 +437,7 @@ static int pick_dp_bits(kang_state *ks, u64 max_entries)
  * to a multiple of KANG_MOD, in integer arithmetic (identical on every architecture). Without drift a walker stays within about
  * sqrt(n) jumps of its start (n ~ sqrt(W)/K steps each), so two walks can cross only if their starts are that close: the number
  * of such pairs is about (mean / W^(3/4)) * K^1.5, hence the mean of W^(3/4)/16: K^1.5/16 pairs, and each walk covers a
- * fraction 1/(16 sqrt(K)) of W (docs/en/ALGORITHMS.md 8.10). Sets jump_tag; returns the mean jump, for the log. */
+ * fraction 1/(16 sqrt(K)) of W (docs/ALGORITHMS.md 8.10). Sets jump_tag; returns the mean jump, for the log. */
 static long double make_jump_table(kang_state *ks)
 {
     run_ctx *r = ks->r;
@@ -703,7 +703,7 @@ static const kang_species *start_band(const kang_state *ks, const kang_worker *w
     return &ks->spec[ks->grp_band[ks->grp_first[g] + lo]];
 }
 
-/* The generator of one start of a network campaign. Its starts are the secret shares of the home (docs/en/NETWORK.md 6), and the
+/* The generator of one start of a network campaign. Its starts are the secret shares of the home (docs/NETWORK.md 6), and the
  * outputs of xoshiro would give its state away: so every start draws from a generator of its own, seeded with HMAC-SHA256 of the start key
  * (the campaign seed, never written anywhere) with the session and the number of the start. Knowing one start tells nothing about another. */
 static void net_start_rng(kang_state *ks, u64 rng[4])

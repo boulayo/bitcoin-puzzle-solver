@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Leonardo Boulay
-# The shared linear search on one machine (docs/en/NETWORK.md 11): a custodian node and two homes (pzpeer run on a network with an address,
+# The shared linear search on one machine (docs/NETWORK.md 11): a custodian node and two homes (pzpeer run on a network with an address,
 # each with its pzsolve) over two blocks of 2^34 keys, the key of the test in block 1. Home a starts on block 0 and home b on block 1 (the
 # file "block" of a home is the block it resumes). It passes when home b finds the key, in FOUND.txt, and home a ends block 0: claimed,
 # with its claim held by the node, or, about one time in ten at this size, with fewer proof keys than a claim needs (then not claimed,

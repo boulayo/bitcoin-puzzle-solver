@@ -1,8 +1,7 @@
 # The shared kangaroo network: implementation
 
-This is the technical companion of the project document ([PROGETTO_RETE.md](../it/PROGETTO_RETE.md), in Italian; the decisions still
-open are in [DA_FARE.md](../it/DA_FARE.md)). It says how the code is organized, what each module does, and the exact formats between
-modules. It is written for whoever works on the code; the project document explains the reasons and states the assumptions.
+It says how the code is organized, what each module does, and the exact formats between modules. It is written for whoever works on
+the code.
 
 Status: under construction on the branch `rete-condivisa`. Section 9 lists what works and what does not yet.
 
@@ -743,7 +742,7 @@ transaction back to the mempool while the second waits there too looks like a sp
 ### 7.6 pzsign
 
 pzsign runs the two-party ECDSA of cb-mpc, Coinbase's library (after Lindell 2017; MIT; a copy in `signer/vendor` with two changes
-for Windows). [signer/README.md](../../signer/README.md) has its frames, its job and its envelope byte by byte; in short:
+for Windows). [signer/README.md](../signer/README.md) has its frames, its job and its envelope byte by byte; in short:
 
 | Type | Direction | Payload |
 |---|---|---|
@@ -1117,7 +1116,7 @@ What a Bitcoin node does is the model.
   such as a NAS: the port is open to everyone, and a fault of pzpeer would give whoever used it what pzpeer can reach.
 - **How.** `pzpeer node --network FILE`: no pzsolve, a custodian and a relay only; its identity is `DIR/node.seed`, made at the first
   start (as a Bitcoin node keeps its keys in its data folder, never on the command line). As its own user that sees only its folder:
-  [`tools/pzpeer-node.service`](../../tools/pzpeer-node.service) is the systemd unit, with the protections of the unit of Bitcoin Core
+  [`tools/pzpeer-node.service`](../tools/pzpeer-node.service) is the systemd unit, with the protections of the unit of Bitcoin Core
   (`systemd-analyze security` rates it 1.3, where 10 is a service with none).
 - **The port.** Only TCP 28140: a rented server has it open already; at home it is opened by hand on the router toward that machine,
   so the request to the router is off (`--no-portmap`). The node shows the others its address and port, as every node of the table

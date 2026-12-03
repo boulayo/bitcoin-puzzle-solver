@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* dht_relay.c - the relay (docs/en/NETWORK.md 7.7): a node that listens joins the connections of two homes that cannot dial each other;
+/* dht_relay.c - the relay (docs/NETWORK.md 7.7): a node that listens joins the connections of two homes that cannot dial each other;
  * the channel of a session, dialled, the partner's own connection, or through the relay of the slot of time. */
 #include "dht_priv.h"
 #include <inttypes.h>

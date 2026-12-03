@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* home.h - the daemon of a home (pzpeer run, docs/en/NETWORK.md 7): the home seed and the keys, pzsolve on the network with the start key,
+/* home.h - the daemon of a home (pzpeer run, docs/NETWORK.md 7): the home seed and the keys, pzsolve on the network with the start key,
  * the points of its dp.bin published, a node of the table that keeps the records of others, and a session for every useful coincidence,
  * paid through a bitcoind of its own or, without one, through Electrum servers whose answers are checked (chain_spv.h). */
 #ifndef PZPEER_HOME_H

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* seed.h - a fresh secret seed of 256 bits: the home seed of the shared network (docs/en/NETWORK.md 4.1) and the seeds of pzsolve's
+/* seed.h - a fresh secret seed of 256 bits: the home seed of the shared network (docs/NETWORK.md 4.1) and the seeds of pzsolve's
  * campaigns.
  *
  * Three inputs, in the order they are read, hashed together:

@@ -2,7 +2,7 @@
 /* kangaroo_priv.h - internals of the symmetric Gaudry-Schost kangaroo shared
  * by the CPU workers, the GPU workers and the self-test.
  *
- * Algorithm (see docs/en/ALGORITHMS.md, sections 4.1, 8.8 and 8.10):
+ * Algorithm (see docs/ALGORITHMS.md, sections 4.1, 8.8 and 8.10):
  *   Exponents are relative to base = start: the unknown x = key - base lies in [0, W). Walkers move on equivalence classes
  *   {P, -P} (canonical representative = even y). Every walker is E = c*x + u with c = 0 (tame), 1 (wild on Q) or 3 (wild on 3Q),
  *   its start u in a fixed residue class mod 12 and every jump a multiple of 12, so the residue of a walker never changes. The
@@ -29,13 +29,13 @@
 /* Steps, in units of sqrt(W), whose distinguished points the table must hold at 80 % load when memory sets dp_bits; the table starts with
  * room for them too. The search costs 1.06 sqrt(W) on average and goes beyond 1.3 sqrt(W) about once in three: then the table thins
  * itself (table_thin) and a collision is seen with the delay of dp_bits + 1, the one a margin twice as large would have had from the start.
- * Each bit less halves the delay of the distinguished points (about 1 to 2 K 2^dp / sqrt(W) steps, docs/en/RESEARCH.md 8.7). The margin
+ * Each bit less halves the delay of the distinguished points (about 1 to 2 K 2^dp / sqrt(W) steps, docs/RESEARCH.md 8.7). The margin
  * of 4 of the versions before the thinning cost one or two bits wherever memory decides: on puzzles 135 and 140 with 2^20 to 2^22
  * walkers (GPUs) and 8 to 64 GiB of RAM, up to 29 % more steps (8 % at 32 GiB). The file of distinguished points is 2 to 4 times larger. */
 #define KANG_DP_MEM_MARGIN 1.3L
 /* The overhead rule of dp_bits: the largest dp with K 2^dp / sqrt(W) at most this (so between half of it and it). After the collision that
  * solves, the walker that arrived second still has to reach a distinguished point, 2^dp steps on average while the whole herd walks: the
- * search costs about 0.95 K 2^dp more steps (docs/en/RESEARCH.md 8.13), 0.35 % of sqrt(W) on average with 0.005 (0.7 % with the 0.01 of the
+ * search costs about 0.95 K 2^dp more steps (docs/RESEARCH.md 8.13), 0.35 % of sqrt(W) on average with 0.005 (0.7 % with the 0.01 of the
  * versions up to 1.15.1). Each halving costs twice the table and twice dp.bin; where memory sets dp_bits the rule changes nothing. */
 #define KANG_DP_OVERHEAD 0.005L
 
@@ -163,7 +163,7 @@ typedef struct kang_state {
     _Atomic u64 dups, restarts, rejected, dropped;
     u64 loaded;
     u64 epoch;
-    /* The table of species (schema 3, or net-06 for a network campaign, docs/en/NETWORK.md 6) and its groups: the bands with the same
+    /* The table of species (schema 3, or net-06 for a network campaign, docs/NETWORK.md 6) and its groups: the bands with the same
      * coefficient and residue form a group, numbered in the order of their first band. A walker belongs to a group for life, and each start
      * draws a band of its group by the shares: grp_band lists the bands of group g from grp_first[g] (grp_n[g] of them), grp_cum their shares
      * summed up to and including each one. */
@@ -217,7 +217,7 @@ typedef struct kang_worker {
     void (*vsync)(struct kang_worker *);   /* copies the vector coordinates back to x / y */
 } kang_worker;
 
-/* The herd across stops (docs/en/ALGORITHMS.md 4.7): when a run stops, every walker's distance, sign and group go to herd.bin in the
+/* The herd across stops (docs/ALGORITHMS.md 4.7): when a run stops, every walker's distance, sign and group go to herd.bin in the
  * campaign folder, and the next run takes them back: its point is d*G + sigma*c*Q', and it walks on from there. Without it a stop throws
  * away every walker's steps since its last distinguished point, K * 2^dp steps on average, which with many walkers and many zero bits is
  * most of the work. The file tells the jump table it was made with and the --node of its computer: walkers of another table or another

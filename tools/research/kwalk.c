@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* kwalk.c - abstract model of the kangaroo of schema 3 as the program runs it, with the decomposition of its cost
- * (docs/en/RESEARCH.md section 8.12). Points are integer exponents E = c*x + d, no curve. As in src/kangaroo.c: the group
+ * (docs/RESEARCH.md section 8.12). Points are integer exponents E = c*x + d, no curve. As in src/kangaroo.c: the group
  * (coefficient, residue) of a walker is fixed by the cumulated shares, every start draws a band of the group by its share,
  * the jumps are uniform in [2/3, 4/3] of the mean and rounded up to a multiple of the modulus, the 2-cycle rule and the
  * checkpoint exit of longer cycles, a distinguished point when a hash of the class has dp low zero bits, a restart of the

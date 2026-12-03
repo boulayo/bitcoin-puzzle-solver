@@ -14,7 +14,7 @@ complement under the other polarity of the same predicate count once): the scrip
 loads and stores by purpose (from their offsets in the stack frame, which the kernel lays out as X, Y, TP, FL, the tags, CM, LD), the history
 store, the jump-table loads (served by L1 and L2: the table is 21 KiB), and the instructions of the turn on the two integer pipes and the
 rest; then the round overhead outside that loop (the check of the product, fe_inv as executed for a warp: inv_path) per
-step. Used for docs/en/RESEARCH.md section 5 (after 1.19.2). The tools: see tools/research/README.md (sass_count.py)."""
+step. Used for docs/RESEARCH.md section 5 (after 1.19.2). The tools: see tools/research/README.md (sass_count.py)."""
 import collections, importlib.util, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

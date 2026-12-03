@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Bands for the kangaroo species (docs/en/ALGORITHMS.md section 8.10): each starting zone is split into bands with a share of its own,
+"""Bands for the kangaroo species (docs/ALGORITHMS.md section 8.10): each starting zone is split into bands with a share of its own,
 optimized in the exact coverage model of tools/research/kspecies.py. The bands of scheme 3 (tools/research/kang_schema3.txt) come from:
 
     python3 tools/research/kbands.py '{"M":12,"W":384,"spec":[[0,[0,3,6,9],-0.08,0.08,8],[1,[3,7,11],-1.2,0.2,14],[3,[9],-3.4,0.4,19]],

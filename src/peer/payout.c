@@ -7,7 +7,7 @@
 
 #define REPLACEABLE 0xfffffffdu    /* the sequence of an input whose transaction may be replaced (BIP 125) */
 
-/* the terms by version (payout.h, docs/en/NETWORK.md 7.5) */
+/* the terms by version (payout.h, docs/NETWORK.md 7.5) */
 static const struct {
     unsigned pct;
     const char *address;

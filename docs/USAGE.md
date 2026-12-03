@@ -128,7 +128,7 @@ applies: `-m kangaroo` or `-m bsgs` stops with `puzzle 71 has no known public ke
 large for BSGS ends with `: use -m kangaroo`.
 
 The BSGS table takes about 5.7 bytes per baby step (cells of 4 bytes, 70 % of them in use); `--bsgs-entries` counts baby steps, not
-bytes. Tables of other versions: [`RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/RELEASING.md#compatibility-of-the-files-between-versions), compatibility table.
+bytes. Tables of other versions: [`RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RELEASING.md#compatibility-of-the-files-between-versions), compatibility table.
 
 ## 5. The folder of a campaign
 
@@ -216,7 +216,7 @@ folder list every worker one by one at all times.
   the range* (formulas in [`ALGORITHMS.md`](ALGORITHMS.md) section 11).
 * In BSGS, while the table is being built, the panel shows phase 1 of 2 and how many giant steps will follow.
 * When the key is found the panel ends with `KEY FOUND`, and a box below it gives the key (`key (hex): 0x…`) and the path of `FOUND.txt`.
-  Under the box, a few lines congratulate the finder and give the donation addresses of the [README](../../README.md#support-the-project).
+  Under the box, a few lines congratulate the finder and give the donation addresses of the [README](../README.md#support-the-project).
 * **Before you spend a key found by a linear search** (a puzzle whose public key was not known): do not use a wallet. A transaction
   that waits in the public mempool shows the public key, and programs watch for it: from the public key a key this short is found in
   seconds, and your transaction is replaced with theirs. The box says so when it applies. Give the transaction straight to a mining pool
@@ -303,7 +303,7 @@ finds how many CPU threads and which GPUs pay off.
 ### 7.5 `bench` and the GPUs
 
 For every GPU `bench` prints, besides the linear search and the kangaroo (with the memory used), the copy bandwidth, the throughput of 32-bit
-integer instructions and the L2 cache, and for NVIDIA the two ceilings of the kangaroo they give: how to read them is in [`RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/RESEARCH.md) section 8.4.
+integer instructions and the L2 cache, and for NVIDIA the two ceilings of the kangaroo they give: how to read them is in [`RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RESEARCH.md) section 8.4.
 
 `bench --gpu-only` skips the CPU tests. `bench --retune` ignores the saved choice of the kernel variants
 (`gpu_tune.txt`) and measures it again: useful after a driver update.
@@ -424,7 +424,7 @@ not one of those allowed) is reported once, as `NAME=TEXT ignored (...)`, and th
 | `TERM=dumb` | the terminal cannot move the cursor: no panel (`--ui log`) |
 
 The variables for tests and diagnostics (`PZ_KANG_ROUND`, `PZ_BSGS_SCALAR`, `PZ_TEST_*`, `PZ_ASSUME_IFMA`, `PZ_EXPECT_SHANI`
-and those of the simulated CUDA driver) are described in [`ARCHITECTURE.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/ARCHITECTURE.md) section 5b.
+and those of the simulated CUDA driver) are described in [`ARCHITECTURE.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/ARCHITECTURE.md) section 5b.
 
 ## 8. Performance tips
 

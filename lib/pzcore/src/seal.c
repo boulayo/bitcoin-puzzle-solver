@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* seal.c - ECIES on secp256k1 for a 32-byte secret (see seal.h and docs/en/ALGORITHMS.md). */
+/* seal.c - ECIES on secp256k1 for a 32-byte secret (see seal.h and docs/ALGORITHMS.md). */
 #include <pzcore/seal.h>
 #include <pzcore/hash.h>
 #include <pzcore/address.h>

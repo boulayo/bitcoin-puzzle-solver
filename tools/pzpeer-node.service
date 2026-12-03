@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Leonardo Boulay
-# pzpeer-node.service - a node of the shared network that stays on (docs/en/NETWORK.md 10), run by systemd as the service of a Bitcoin
+# pzpeer-node.service - a node of the shared network that stays on (docs/NETWORK.md 10), run by systemd as the service of a Bitcoin
 # node is: its own user, which sees only its own folder; the rest of the system read-only, no home folders, no devices, no new
 # privileges. Copy it to /etc/systemd/system/, put pzpeer in /usr/local/bin and the network file in /etc/pzpeer/network.txt, then
 #   systemctl enable --now pzpeer-node

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* store.h - the custodian (docs/en/NETWORK.md 7.3): the records a node keeps for the network, and the alert pairs it keeps as a mailbox.
+/* store.h - the custodian (docs/NETWORK.md 7.3): the records a node keeps for the network, and the alert pairs it keeps as a mailbox.
  *
  * Records live in an append-only file, a 40-byte header ("PZSTORE2" and the fingerprint F of the network) and 38-byte entries one after
  * the other: the type, the zero bits, x and the number of the owner, whose identity is the entry of that number in a second file beside it
@@ -72,13 +72,13 @@ bool store_pair_ok(const secp256k1_context *ctx, const record_net *net, const re
  * (MBOX): out[0] and out[1]. The place of a in it. */
 int pair_order(const record *a, const record *b, record out[2]);
 /* SHA256("pznet1/pair" || the names of the two records in that order): the name of a pair, whichever order it came in; also the nonce
- * of the proof an owner sends for a pair (docs/en/NETWORK.md 7.3). */
+ * of the proof an owner sends for a pair (docs/NETWORK.md 7.3). */
 void pair_hash(const record *a, const record *b, uint8_t h[32]);
 
 /* The mailbox: alert pairs kept for their owners, in memory, at most cap in all and per_owner of one owner (of the owner that has
  * too many, else of all, the oldest pair at the x that has the most goes: a flood at one point pushes out its own). Two owners at one
  * point with the same types are one pair, whatever the zero bits of their records. A pair is kept in the order of its owners
- * (pair_order), whatever order it came in, with the proof of possession of each owner that sent one (docs/en/NETWORK.md 7.3: over the
+ * (pair_order), whatever order it came in, with the proof of possession of each owner that sent one (docs/NETWORK.md 7.3: over the
  * pair, for the other owner). The mailbox keeps what it is given: the caller checks pairs and proofs. */
 typedef struct mbox mbox;
 

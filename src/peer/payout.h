@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* payout.h - the transactions of a pair that holds the key in two pieces (project 2.4, docs/en/NETWORK.md 8). Both homes build them on their
+/* payout.h - the transactions of a pair that holds the key in two pieces (project 2.4, docs/NETWORK.md 8). Both homes build them on their
  * own from the same terms, so the same terms give the same bytes:
  *   first:  the coins of the puzzle (at most 8) back to the puzzle address, less the fee and a tiny coin for party F;
  *   second: the prize of the first and F's tiny coin, which came from it: the share of the author of pzpeer, the rest half each to the

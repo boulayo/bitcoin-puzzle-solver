@@ -20,7 +20,7 @@
 # The actions are named by the hash of their commit, with the tag in a comment (here and in release.yml): a tag can be moved to other
 # code, a hash cannot. A new version is a new hash, from git ls-remote --tags https://github.com/actions/NAME.
 #
-# pzpeer, the daemon of the shared network (docs/en/NETWORK.md), is built and tested after pzsolve in the same jobs: its unit tests on
+# pzpeer, the daemon of the shared network (docs/NETWORK.md), is built and tested after pzsolve in the same jobs: its unit tests on
 # Linux (with pzsign on the gcc job, where the tests of the two-party signing run too), the Windows program and its
 # tests built with pzsolve.exe and run on the real Windows machine, and the build and the tests on macOS. pzsign.exe is cross-compiled in the Windows build job (signer/README.md: cb-mpc, and OpenSSL built from its
 # release the first time, some minutes).
@@ -30,10 +30,9 @@
 # uploads the whole log as an artifact.
 #
 # The CUDA code needs no toolkit here: the PTX modules are committed, the build only embeds them. That they are the ones the kernels
-# generate is not checked here either (tools/gen_ptx.py --check needs NVRTC from pip, see docs/en/RELEASING.md).
+# generate is not checked here either (tools/gen_ptx.py --check needs NVRTC from pip, see docs/RELEASING.md).
 #
-# The docs job runs tools/check_docs.sh (the Italian guide has the sections, options and environment variables of the English one, and
-# every relative link of the documents resolves). The workflow does not start for a push that changes only documents (paths-ignore,
+# The docs job runs tools/check_docs.sh (every relative link of the documents resolves). The workflow does not start for a push that changes only documents (paths-ignore,
 # below), so that check runs with the next push that builds, and before every release in tools/verify.sh.
 name: CI
 
@@ -58,7 +57,7 @@ defaults:
 
 jobs:
   docs:
-    name: documents (the two guides in step, links)
+    name: documents (links)
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:

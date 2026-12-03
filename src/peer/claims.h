@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* claims.h - a file of claims of the blocks of a shared linear search (docs/en/NETWORK.md 11): what a custodian keeps of the blocks whose
+/* claims.h - a file of claims of the blocks of a shared linear search (docs/NETWORK.md 11): what a custodian keeps of the blocks whose
  * key it is a custodian of (claims.bin, checked by the node before they come here), and what a home keeps of its own (own_claims.bin). A
  * few owners a block, and another owner only with a proof key the claims held lack: the proof keys of a block are the same for whoever
  * scans it, so a claim copied under a new identity, which costs no scan, brings none. */

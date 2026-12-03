@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* main.c - pzpeer, the daemon of the shared kangaroo network (docs/en/NETWORK.md). */
+/* main.c - pzpeer, the daemon of the shared kangaroo network (docs/NETWORK.md). */
 #include "btc.h"
 #include "chain_spv.h"
 #include "dbg.h"

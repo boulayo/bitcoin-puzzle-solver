@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# src/peer/peer.mk - pzpeer, the daemon of the shared kangaroo network (docs/en/NETWORK.md), included by the Makefile.
+# src/peer/peer.mk - pzpeer, the daemon of the shared kangaroo network (docs/NETWORK.md), included by the Makefile.
 # pzsolve itself does not change: it stays libc only. pzpeer links pzcore and the copy of libsecp256k1 in lib/secp256k1 (MIT, the library
 # of Bitcoin Core, version in lib/secp256k1/VERSION), which gives it the constant-time operations on secret keys that pzcore does not
 # promise: BIP340 signatures, ECDH and ECDSA.
@@ -29,7 +29,7 @@ $(SECP_LIB): $(SECP_OBJ)
 	rm -f $@
 	$(AR) rcs $@ $^
 
-# The modules of pzpeer, in the order of the layers (docs/en/NETWORK.md 2): main is the daemon and its commands.
+# The modules of pzpeer, in the order of the layers (docs/NETWORK.md 2): main is the daemon and its commands.
 # sys.h has one implementation per system (sys_posix.c, sys_win.c) and sys.c for what the two share
 ifeq ($(WIN),1)
 PEER_SYS   := sys sys_win
@@ -70,7 +70,7 @@ $(BUILD)/peer/t_btc$(EXE): tests/peer/btc_vectors.h
 peer: $(PEER)
 
 # The mutation fuzzer of the readers of hostile input (tests/peer/fuzz_peer.c), for FUZZ_SECONDS. It includes btc_rpc.c for the reader of
-# the HTTP replies, so it links the other modules without btc_rpc.o. Best under the sanitizers (docs/en/NETWORK.md 8).
+# the HTTP replies, so it links the other modules without btc_rpc.o. Best under the sanitizers (docs/NETWORK.md 8).
 FUZZ_SECONDS ?= 60
 FUZZ_OBJ    = $(filter-out $(BUILD)/peer/btc_rpc.o,$(PEER_LIBOBJ))
 $(BUILD)/peer/fuzz_peer$(EXE): tests/peer/fuzz_peer.c src/peer/btc_rpc.c tests/peer/peertest.h tests/peer/btc_vectors.h $(FUZZ_OBJ) $(LIB) $(SECP_LIB) | $(BUILD)/peer

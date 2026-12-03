@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* dht_alert.c - the alerts of a coincidence (docs/en/NETWORK.md 7.3): those of this node and the proofs of possession they wait for, the
+/* dht_alert.c - the alerts of a coincidence (docs/NETWORK.md 7.3): those of this node and the proofs of possession they wait for, the
  * proof it sends to the other owner, the mailboxes. */
 #include "dht_priv.h"
 #include <pzcore/hash.h>
@@ -192,7 +192,7 @@ int ask_proof(dht *d, const dht_contact *c, const record *r)
 }
 
 /* This node's proof of possession for the other owner of an alert, over the pair: the pair's name is the nonce, so the proof can wait in
- * a mailbox, and it binds the other owner as the asker, so it proves nothing to anyone else (docs/en/NETWORK.md 7.3). In an ALERT to
+ * a mailbox, and it binds the other owner as the asker, so it proves nothing to anyone else (docs/NETWORK.md 7.3). In an ALERT to
  * the other owner at its contact c when it was found, and to its mailboxes, where it finds it when it does not listen: this is how
  * the other owner hears of the pair. Whether the other owner or one of its mailboxes took it: a post that reached nobody is no post. */
 static bool post_proof(dht *d, const own_alert *e, const dht_contact *c)

@@ -1,7 +1,7 @@
 # Changelog
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/).
-Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/RELEASING.md)).
+Each release is tagged `vX.Y.Z` (see [`docs/RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RELEASING.md)).
 
 ## [1.24.0] — unreleased
 
@@ -12,7 +12,7 @@ Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com
   `tests/peer/mainnet.sh` runs it on puzzles 140 and 71 with a sweep that sends nothing, and the workflow `mainnet.yml` runs that on
   Linux, macOS and Windows, by hand and once a week (its result depends on servers this project does not run, so it is apart from CI).
 - The release archives hold pzpeer and pzsign besides pzsolve (keep the three in one folder), with `licenses/` for the code they hold
-  (libsecp256k1, cb-mpc, OpenSSL), `NOTICE` and `docs/en/NETWORK.md`; the release workflow builds and checks all three on its five
+  (libsecp256k1, cb-mpc, OpenSSL), `NOTICE` and `docs/NETWORK.md`; the release workflow builds and checks all three on its five
   platforms (the versions they report, the self-tests of pzsolve and pzsign, the glibc ceiling and the DLLs, the Windows package run on
   Windows).
 - `hunt --seed-file FILE`: the seed from the first line of a file, taken as `-s` takes its value, and with `-` from the standard input
@@ -26,12 +26,12 @@ Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com
   those keys and that of the session are held against the Chernoff bound: below 10^-9, which a correct worker practically never
   reaches, the worker misses keys. An error line says so, the GPU is left out or the CPU threads stop, and its keys are scanned again:
   the 2^38 of the window, or, when only the session gives it away, every key the campaign marked as scanned in this session. The
-  kangaroo and BSGS have no near misses: the canary is the linear search's (docs/en/ALGORITHMS.md 2.4). After a condemnation the state
+  kangaroo and BSGS have no near misses: the canary is the linear search's (docs/ALGORITHMS.md 2.4). After a condemnation the state
   is saved at once, with its copy, the progress no longer counts the keys given back, and the log has a line only for a condemnation.
 - CI: the unit tests of pzpeer under ASAN, UBSAN and TSAN with the real pzsign, its fuzzer, the self-test of pzsolve under ASAN and that
   of pzsign under TSAN (`SIGNER_SAN`); and Bitcoin Core in regtest (checked by its hash), with the session, the whole network with a
   node and with the light chain, `pzpeer sweep` and the linear search.
-- pzpeer: the shared linear search (docs/en/NETWORK.md 11), for a puzzle whose public key is not known. Its network is in the program
+- pzpeer: the shared linear search (docs/NETWORK.md 11), for a puzzle whose public key is not known. Its network is in the program
   (`pzpeer run --puzzle 71`: its address, blocks of 2^44 keys), or a file gives `address=` and `blockbits=`. The home picks a block
   nobody claimed, has `pzsolve hunt --near` scan it, and publishes the claim of the block with its proof keys to the 5 custodians of the
   block, which keep it and answer who asks (`CLAIM`, `CLAIM_GET`); when every block it looks at is claimed, it scans a claimed one again.
@@ -84,11 +84,11 @@ Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com
   pair from paying.
 - pzpeer: a home that finds points faster than it publishes them (tens of graphics cards at 30 zero bits) says how many wait; the
   network sees them late, and the coincidences, which grow with the square of the points seen, come later.
-- `hunt --jump-seed HEX --start-key FILE`: a shared walk, the kangaroo of the shared network (docs/en/NETWORK.md). The jumps come from the
+- `hunt --jump-seed HEX --start-key FILE`: a shared walk, the kangaroo of the shared network (docs/NETWORK.md). The jumps come from the
   public seed, the walkers follow the schema net-06, and every start draws from a generator of its own seeded with the secret start key,
   which is never written in the campaign files or in the reports. The distinguished points are exactly those of `--dp-bits`, and `dp.bin`
   keeps every point, also those the RAM limit leaves out of the table, for pzpeer to publish. pzsolve knows nothing else of the network.
-- pzpeer, the daemon of the shared network, and pzsign, its two-party signer (docs/en/NETWORK.md): a home publishes the points of its
+- pzpeer, the daemon of the shared network, and pzsign, its two-party signer (docs/NETWORK.md): a home publishes the points of its
   pzsolve, keeps the records of others in a Kademlia table, and for every coincidence of a tame and a wild point of two homes runs with
   the other home a two-party ECDSA signing (the two-party ECDSA of Coinbase's cb-mpc, in signer/vendor, which pzsign builds for Linux,
   Windows and macOS) and the two-step payout. A network is its file: the fingerprint of the lines
@@ -111,7 +111,7 @@ Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com
   transaction that moves its coins and sends nothing, for the finder to give to a mining pool in private.
 - `hunt --near` (linear search) writes the near misses of the scan to `near.txt`: the keys whose hash160 has four bytes of the
   target's, one in 2^32. The CPU engines and the GPU kernels report them to one function of the host, which checks each and takes
-  the key of the campaign from among them; they are the proof of work of the shared linear search to come (docs/en/NETWORK.md). The
+  the key of the campaign from among them; they are the proof of work of the shared linear search to come (docs/NETWORK.md). The
   file is for the user alone (mode 0600), and the key itself never goes there, only to `FOUND.txt`.
 - pzpeer and pzsign for Windows: `make windows winsigner` cross-compiles `pzpeer.exe` and `pzsign.exe` with MinGW-w64 beside
   `pzsolve.exe`. What pzpeer asks of the operating system is in one place (`src/peer/sys.h`), with an implementation for Linux and
@@ -121,7 +121,7 @@ Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com
 - New campaign seeds, and the home seed of pzpeer, come from the generator of pzcore: the operating system's generator, read twice, with
   the CPU's generator (RDSEED or RDRAND, RNDRRS or RNDR) and 256 readings of the CPU's counter mixed in by HKDF when they are there. The
   seed is as good as the OS generator, and no worse if that is weak and one of the other two is not; nothing is tested or counted, and
-  only a failing OS generator refuses a seed (docs/en/NETWORK.md 4.1).
+  only a failing OS generator refuses a seed (docs/NETWORK.md 4.1).
 
 ### Changed
 
@@ -147,7 +147,7 @@ Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com
   `PZ_PROF_NOHASH`, `pz_fe_copy` and `tests/t_kernels.c` are gone (`make test` fails on a `.ptx` file that `modules.txt` does not list).
   Speeds unchanged.
 - Tests and CI: `t_session` waits 6 s for a message that does not come (20 before) and drops two cases that others cover (about 170 s
-  instead of 440), `t_record` takes 3 s instead of 10; the history notes and lists of test cases are gone from docs/en/NETWORK.md; CI
+  instead of 440), `t_record` takes 3 s instead of 10; the history notes and lists of test cases are gone from docs/NETWORK.md; CI
   runs the self-test once per job, has no `X86=0` job on x86 (the arm64 job builds the portable engines), and `make test-shani` and the
   CPU speeds of `bench` fail the workflow when they fail; e2e has no 5-attempt signal loop.
 - pzpeer: `pzpeer sweep` without a node keeps the block headers in `DIR/headers.bin` (`--dir`, default `pzchain`, locked as the folder of
@@ -332,7 +332,7 @@ Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com
   `campaign.conf`). A folder that another user made is refused; the folder must be on NTFS.
 - pzpeer: the failed signings of a network count for 30 days from the first of them, then start again; those of an own point
   count for ever, as before. A partner that spoils its messages could stop an honest home on a network for ever; now for a month at most.
-- pzpeer, before a network with real coins (docs/en/NETWORK.md; the prologue is `pznet5`, so earlier versions do not talk to this one):
+- pzpeer, before a network with real coins (docs/NETWORK.md; the prologue is `pznet5`, so earlier versions do not talk to this one):
   - F, the party whose tiny coin goes into the second transaction, comes from the point and the two types of the pair, which the walks
     fixed: a home could choose its part with a new identity (about two tries).
   - A coincidence is told only to an owner that proves its record (`COINCIDENCE`, then `PROVE`, a proof for that custodian), and the
@@ -357,7 +357,7 @@ Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com
 - CI: the actions are named by the hash of their commit; `check_binary.sh` checks each Windows program against the DLLs it needs.
 - `dp.bin` of a kangaroo campaign, whose distances lead to the key, is made for the user alone (mode 0600), as `FOUND.txt`
   already was.
-- The two-party payout, after a review of the signing (docs/en/NETWORK.md 7.5): a payout counts from the signing of its first
+- The two-party payout, after a review of the signing (docs/NETWORK.md 7.5): a payout counts from the signing of its first
   transaction until it pays, at most 5 on one own point, and a partner's fee rate more than 4 times the home's own is refused: a
   partner could make the pair try for ever, each try paying a fee and a tiny coin from the prize. Only F gets a tiny coin, and the
   second transaction splits the prize and that coin half each (S's coin was never spent again). P2 that gave all its messages and
@@ -574,7 +574,7 @@ Fixes from a complete review of the program. Campaigns of 1.23.2 resume as they 
 ### Added
 - `campaign.conf` gets `requires=X.Y.Z` when the campaign encrypts the key: a version older than that refuses to resume it instead of
   writing the key in plain. Versions 1.21.0 and 1.21.1 do not know the line and still ignore it (ALGORITHMS.md 12.5).
-- `docs/en/RENTED.md` and `docs/it/AFFITTO.md`: the checklist for a computer you do not control, from the checksum of the binary to
+- `docs/RENTED.md` and `docs/it/AFFITTO.md`: the checklist for a computer you do not control, from the checksum of the binary to
   `decrypt-key` at home. The README has a table of what was measured, on which machine and in which version.
 - `tools/check_docs.sh` keeps the English and Italian guides in step (sections, options, variables, links); run by `verify.sh` and the CI.
 ### Changed
@@ -893,7 +893,7 @@ Fixes from a complete review of the program. Campaigns of 1.23.2 resume as they 
   (`pzsolve help CMD`, `CMD --help`); errors say what to do next; `where` says whether the key was already scanned; `info` and `list` show
   the time left at the last speed for a stopped campaign and hide it for a finished one. Labels of `report.txt` changed slightly (the keys of
   `status.json` did not; its ETAs are null when beyond the model).
-- The documentation describes what the program does now; history and discarded variants are in `docs/en/RESEARCH.md`; the Italian guide has
+- The documentation describes what the program does now; history and discarded variants are in `docs/RESEARCH.md`; the Italian guide has
   the same sections as the English one.
 
 ### Fixed
@@ -961,7 +961,7 @@ Fixes from a complete review of the program. Campaigns of 1.23.2 resume as they 
   builds show no function names.
 - `kangaroo.c` and `gpu.c` are split by concern (`kang_log.c`, `kang_cpu.c`, `kang_selftest.c`, `gpu_tune.c`, `gpu_selftest.c`); the code of
   the search loops is byte for byte the same.
-- The algorithms document is split: `docs/en/ALGORITHMS.md` describes what the program does, `docs/en/RESEARCH.md` is the log of what was
+- The algorithms document is split: `docs/ALGORITHMS.md` describes what the program does, `docs/RESEARCH.md` is the log of what was
   tried and measured. The time tables of the kangaroo and of the BSGS comparison are recomputed with the constant the program uses (1.06).
 - `report.txt` and `status.json` are written without waiting for the disk (fewer syncs); `status.json` lists every worker.
 - `hunt` checks everything that can make a campaign unusable before it creates the folder, and a command that created a campaign can resume it
@@ -1007,7 +1007,7 @@ Fixes from a complete review of the program. Campaigns of 1.23.2 resume as they 
 ### Changed
 - The Italian documentation is reduced to the README and the usage guide (the translations of the algorithms, architecture, data, release and tools
   documents were behind the English ones); they point to the English documents.
-- The simulators and measurement scripts behind `docs/en/ALGORITHMS.md` moved to `tools/research/`; `tools/export_public.sh` is no longer in the repository.
+- The simulators and measurement scripts behind `docs/ALGORITHMS.md` moved to `tools/research/`; `tools/export_public.sh` is no longer in the repository.
 
 ## [1.9.0] — 2026-10-24
 

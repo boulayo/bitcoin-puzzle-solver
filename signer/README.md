@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Leonardo Boulay -->
 # pzsign
 
-The two-party ECDSA signer of the shared kangaroo network ([NETWORK.md](../docs/en/NETWORK.md), section 7.6). When two homes find a
+The two-party ECDSA signer of the shared kangaroo network ([NETWORK.md](../docs/NETWORK.md), section 7.6). When two homes find a
 coincidence, each holds an additive piece of the puzzle key, `k = x0 + x1`, and neither may learn the other's. pzpeer starts one
 `pzsign session` on each side; the two run the two-party ECDSA of [cb-mpc](vendor/README.md) (Coinbase's library, after Lindell 2017)
 through pzpeer, and both get the same standard ECDSA signatures of the transaction digests, with `k` never assembled anywhere.

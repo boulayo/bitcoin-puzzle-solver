@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* netfile.h - the network file of a shared network (docs/en/NETWORK.md 5): a kangaroo network (a puzzle whose public key is known) or a
- * linear one (only its address is known, docs/en/NETWORK.md 11). The lines that define the network (the puzzle, the range, the jumps and
+/* netfile.h - the network file of a shared network (docs/NETWORK.md 5): a kangaroo network (a puzzle whose public key is known) or a
+ * linear one (only its address is known, docs/NETWORK.md 11). The lines that define the network (the puzzle, the range, the jumps and
  * the distinguished points, or the address and the blocks, the chain) have a fingerprint F, and F is the network: every key, record and message is bound
  * to it, so two nodes are on the same network exactly when their files have the same F. Nobody signs a file: whoever changes one of those
  * lines is on another network. The other lines (first contacts, Electrum servers, the checkpoint of the headers, the prize coins)
@@ -42,7 +42,7 @@ typedef struct {
  * of range. */
 bool netfile_parse(const char *text, netfile *nf, char *err, size_t errlen);
 bool netfile_load(const char *path, netfile *nf, char *err, size_t errlen);
-/* The network of puzzle n, written in the program (docs/en/NETWORK.md 5): the public key and the range from the table of the puzzles,
+/* The network of puzzle n, written in the program (docs/NETWORK.md 5): the public key and the range from the table of the puzzles,
  * the jump seed SHA256("pznet1/jumps" || public key), the schema net-06, at least max(8, (n - 1) / 2 - 44) zero bits, the main chain.
  * A puzzle without a known public key has a linear network: its address, blocks of 2^44 keys, the main chain. Either has the coins the
  * creator put at the address of the puzzle as prize= lines (data/prizes.csv). n = 0: the first puzzle whose public key is known and whose key is not. False, with the reason, for a puzzle that is not in the table or is solved. */

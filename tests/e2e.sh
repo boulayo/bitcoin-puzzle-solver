@@ -811,7 +811,7 @@ python3 -I tests/pty_seal.py "$BIN" "$DIR" > "$DIR/pty.out" 2>&1; PRC=$?
 grep -E "^  (OK|FAIL)" "$DIR/pty.out"
 [ $PRC -eq 0 ] || fail=$((fail+1))
 unset PZ_TEST_SEAL_LOG2N
-echo "== shared walk: --jump-seed and --start-key (the network mode, docs/en/NETWORK.md 6)"
+echo "== shared walk: --jump-seed and --start-key (the network mode, docs/NETWORK.md 6)"
 NK=$(rndkey 40 77); NPUB=$(field "$NK" pub); NJ=$(python3 -c "print('5a'*32)"); SK=$(python3 -c "print('3c'*32)")
 mkdir -p "$DIR/net"; echo "$SK" > "$DIR/net/sk.txt"
 SW=(-r 8000000000:ffffffffff -k "$NPUB" --dp-bits 8 --jump-seed "$NJ")

@@ -73,7 +73,7 @@ sec_sources() {
 step "puzzle database (re-checked with the independent implementation)"
 run python3 -I -B tools/gen_puzzles.py --check   # -B: nothing written next to the sources (-I ignores PYTHONDONTWRITEBYTECODE)
 
-step "the two user guides in step, and the links of every document (tools/check_docs.sh)"
+step "the links of every document (tools/check_docs.sh)"
 run tools/check_docs.sh
 }
 
@@ -549,7 +549,7 @@ declare -A NEEDS WEIGHT PID T0 SUMMARY
 PENDING=(); STARTED=(); PROBLEMS=0
 while read -r n needs w; do
   [ -n "$n" ] || continue
-  if [ "$n" = ptx ] && [ -z "${PZ_NVRTC:-}" ]; then continue; fi    # the PTX check needs NVRTC (docs/en/RELEASING.md)
+  if [ "$n" = ptx ] && [ -z "${PZ_NVRTC:-}" ]; then continue; fi    # the PTX check needs NVRTC (docs/RELEASING.md)
   PENDING+=("$n"); NEEDS[$n]=$needs; WEIGHT[$n]=$w
 done <<<"$SECTIONS"
 NSEC=${#PENDING[@]}; ORDER=("${PENDING[@]}")

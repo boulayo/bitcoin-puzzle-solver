@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Leonardo Boulay
-// pzsign - the two-party ECDSA signer of the shared kangaroo network (docs/en/NETWORK.md 7.6), on the two-party ECDSA of cb-mpc
+// pzsign - the two-party ECDSA signer of the shared kangaroo network (docs/NETWORK.md 7.6), on the two-party ECDSA of cb-mpc
 // (signer/vendor). pzpeer starts one `pzsign session` per signing and relays its messages to the partner's pzsign; signer/README.md
 // has the frames, the job and the steps. stdout carries only frames; everything for people goes to stderr.
 #include <chrono>

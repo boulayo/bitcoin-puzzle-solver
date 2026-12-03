@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* block.h - the claim of a block of a shared linear search (docs/en/NETWORK.md 11): "I tried every key of block N", with its proof of
+/* block.h - the claim of a block of a shared linear search (docs/NETWORK.md 11): "I tried every key of block N", with its proof of
  * work. The range of the network is cut into blocks of 2^bits keys. The proof keys of a block are those whose hash160 has bytes 8 to 11
  * of the target's (blocks of 34 to 37 bits: one key in 2^32, every near miss of hunt --near) or bytes 8 to 12 (blocks of 42 to 45 bits:
  * one in 2^40, a near miss in 256), so a block has 16 of them on average at 36 and 44 bits (4 at 34, for tests): nobody knows them

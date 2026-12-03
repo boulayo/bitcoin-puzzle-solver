@@ -825,7 +825,7 @@ static void test_moved_contact(void)
     scratch_end(d, "s-moved");
 }
 
-/* A linear search (docs/en/NETWORK.md 11) on six nodes of its own, as its network is not the one of the records: they keep the claims of
+/* A linear search (docs/NETWORK.md 11) on six nodes of its own, as its network is not the one of the records: they keep the claims of
  * its blocks, and no records. A claim published by its owner, found by another node, kept once; the same proof keys claimed by another
  * identity, which needs no scan, not kept; the claim refused from anyone but its owner. A STORE, an
  * ALERT and a PROVE are refused, and there is no store.bin: any x with the zero bits passes the checks of a record, with no walk (before,

@@ -17,7 +17,7 @@ constant loads at --l1 cycles. It prints the instructions per pipe, the sum of t
 T = max(2A, 2F, A + F + O) of RESEARCH.md section 5 and the modelled cycles per 32 keys per partition, with the share of idle issue cycles
 and their cause (no warp ready: latency; a warp ready but its pipe busy: the pipes are unevenly loaded while the warps run the same phase).
 
-Used for docs/en/RESEARCH.md section 5 (after 1.18.0). The tools come from NVIDIA's pip wheels and the cuda-nvdisasm-12-0 package, see
+Used for docs/RESEARCH.md section 5 (after 1.18.0). The tools come from NVIDIA's pip wheels and the cuda-nvdisasm-12-0 package, see
 sass_count.py."""
 import collections, ctypes, importlib.util, os, random, re, subprocess, sys, tempfile
 

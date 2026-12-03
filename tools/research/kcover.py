@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Coverage of the keys by a layout of the kangaroo (docs/en/RESEARCH.md section 8.12), in the exact pair model of kspecies.py.
+"""Coverage of the keys by a layout of the kangaroo (docs/RESEARCH.md section 8.12), in the exact pair model of kspecies.py.
 
 lambda(x) is the rate at which pairs of points certify the key x (points drawn independently from the layout, as kwalk.c iid=1);
 the expected cost is the mean over x of (sqrt(pi)/2) / sqrt(lambda(x)), in units of sqrt(W). The script splits it in three:

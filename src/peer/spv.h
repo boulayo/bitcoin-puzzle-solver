@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* spv.h - the light verification of the chain (docs/en/NETWORK.md 8.2): a chain of block headers from a checkpoint, each one checked (the
+/* spv.h - the light verification of the chain (docs/NETWORK.md 8.2): a chain of block headers from a checkpoint, each one checked (the
  * hash of the one before, its proof of work, its target, its time), and the Merkle proof that a transaction is in a block of that chain.
  * Nothing a server says is believed: a header costs its proof of work, a transaction its proof. No I/O but spv_load and spv_save. */
 #ifndef PZPEER_SPV_H

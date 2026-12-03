@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A table of distinguished points of tame walks prepared before the search (Bernstein-Lange precomputation) against the
-kangaroo of schema 3, at the scale of the open puzzles (docs/en/RESEARCH.md section 8.14; the first pricing is in 8.9).
+kangaroo of schema 3, at the scale of the open puzzles (docs/RESEARCH.md section 8.14; the first pricing is in 8.9).
 
 Two models of the online cost of one key, in units of sqrt(W), with P tame points laid before the search (P in units of
 sqrt(W)), T entries of RAM (one per tame trail) and K wild walkers:

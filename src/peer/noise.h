@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* noise.h - Noise_XX_secp256k1_ChaChaPoly_SHA256 (the Noise Protocol Framework, revision 34) and the frames of the channel after it, as in
- * BOLT 8: a 2-byte length and the body, each encrypted with its own nonce, but without its rotation of the keys (docs/en/NETWORK.md 7.1).
+ * BOLT 8: a 2-byte length and the body, each encrypted with its own nonce, but without its rotation of the keys (docs/NETWORK.md 7.1).
  *
  * A state machine with no I/O: the caller moves the bytes. DH is libsecp256k1 ECDH, whose output is SHA256 of the compressed shared point;
  * public keys travel compressed (33 bytes). The ephemeral secret is given by the caller, so a handshake can be replayed in a test. */
@@ -34,7 +34,7 @@ typedef struct {
 } noise_hs;
 
 /* s and spub: the static secret and its public key, compressed (the caller has it: no multiplication for it at each handshake). False
- * for an ephemeral secret that is not a valid key. The prologue binds the network (docs/en/NETWORK.md 7.1). */
+ * for an ephemeral secret that is not a valid key. The prologue binds the network (docs/NETWORK.md 7.1). */
 bool noise_hs_init(noise_hs *hs, const secp256k1_context *ctx, bool initiator, const uint8_t *prologue, size_t plen, const uint8_t s[32],
                    const uint8_t spub[33], const uint8_t e[32]);
 /* The next message, with payload (at most NOISE_PAYLOAD_MAX bytes), into out (NOISE_HS_MAX bytes). Its length, 0 when it is not this side's turn. */

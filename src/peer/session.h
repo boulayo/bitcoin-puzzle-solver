@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* session.h - the session of a coincidence between the two homes (docs/en/NETWORK.md 7.5), from the hello to the payout, in the thread of its
+/* session.h - the session of a coincidence between the two homes (docs/NETWORK.md 7.5), from the hello to the payout, in the thread of its
  * caller. The channel and the chain are given as interfaces: the encrypted channel of pzpeer and bitcoind in the program, memory in the tests. */
 #ifndef PZPEER_SESSION_H
 #define PZPEER_SESSION_H
@@ -12,7 +12,7 @@
 #define SESSION_MSG_MAX 65535               /* a Noise frame */
 #define SESSION_HELLO_MAX 512               /* the first message of a session: a hello, 419 bytes at most */
 
-/* The messages of a session (the first byte of a frame; docs/en/NETWORK.md 7.4 keeps 16 to 31 for them). S_ALIVE keeps the channel busy
+/* The messages of a session (the first byte of a frame; docs/NETWORK.md 7.4 keeps 16 to 31 for them). S_ALIVE keeps the channel busy
  * while a session waits for blocks, and is skipped by the reader. S_SECOND carries the second transaction of an earlier payout (empty from
  * a side that does not have it); S_FEE, after the proofs, the fee rate a side proposes; S_COINS the outpoints of the coins of the puzzle
  * it sees. 24 is kept unused: earlier test builds gave each other the pieces of the key in it after the payout. */
@@ -57,7 +57,7 @@ typedef struct {
 int session_coins(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *named, int nnamed, payout_coin *out,
                   int max, int *unseen);
 
-/* The limit of failed signings of a home (docs/en/NETWORK.md 7.5, project 4.6). A bug of the two-party signer could leak a bit of a piece
+/* The limit of failed signings of a home (docs/NETWORK.md 7.5, project 4.6). A bug of the two-party signer could leak a bit of a piece
  * through each signing that fails, so every run of pzsign counts as failed, in a file, before it starts, and is taken off once it gave valid
  * signatures; at max failures on the network in 30 days, pair_max for one own point (with any partner, for ever) or ever_max of the home
  * on the network (for ever: the pieces of the points of one walk differ by sums of jumps anyone can compute, so what leaks of one is

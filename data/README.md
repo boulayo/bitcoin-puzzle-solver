@@ -66,7 +66,7 @@ whose headers start at block 338688, before the first of these coins: their scan
 node's does. The rows serve as a defence when every server of such a home hides the prize: they become the `prize=` lines of the
 networks written in the program (`pzpeer netcheck 140` lists them), which a session pays even when no scan lists them, and the coins
 `pzpeer sweep` looks up for the key of an address, each found by its txid, so that its transaction, which shows the public key, leaves
-none behind (docs/en/NETWORK.md 5, 8.2).
+none behind (docs/NETWORK.md 5, 8.2).
 
 The rows were acquired on 2026-11-26 for the 77 open puzzles, from the unspent coins of each address in the public APIs of
 **mempool.space** and **blockstream.info** (`/api/address/ADDRESS/utxo`), keeping the outputs of the three transactions: the two

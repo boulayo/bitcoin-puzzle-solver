@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* home.c - the daemon of a home (see home.h). One thread feeds the table from dp.bin; the node answers the others; every useful coincidence
- * gets a thread of its own that runs the session. The channel of a pair comes from dht_channel (docs/en/NETWORK.md 7.7): dialled by party 0
+ * gets a thread of its own that runs the session. The channel of a pair comes from dht_channel (docs/NETWORK.md 7.7): dialled by party 0
  * (the smaller identity) when it finds the partner or by a side that does not listen, the partner's own connection, or a relay.
  *
  * A hello can start a session before this home has the alert of its pair, and anyone can copy the x of a published record into one of
@@ -441,7 +441,7 @@ static bool start_pzsolve(home *h, char *err, size_t errlen)
 
 /* ---- the zero bits ---- */
 
-/* The zero bits of the points of this home (docs/en/NETWORK.md 6), from N, the nodes of the network, and K, the walkers of this home's
+/* The zero bits of the points of this home (docs/NETWORK.md 6), from N, the nodes of the network, and K, the walkers of this home's
  * pzsolve. The search takes about E = 2 sqrt(W) jumps.
  * - The delay: once two walks meet, the walker that came second must still reach a distinguished point, 2^dp of its own jumps, while the
  *   network's walkers, about N K of them, walk too: the search costs about N K 2^dp jumps more, a thirty-second of E when
@@ -660,7 +660,7 @@ static void *session_main(void *arg)
         snprintf(why, sizeof why, "the distance of the own point is not in dp.bin");
         goto done;
     }
-    /* the channel (docs/en/NETWORK.md 7.7): the partner's hello if it came first (dialling as well would lose it); else dialled, the
+    /* the channel (docs/NETWORK.md 7.7): the partner's hello if it came first (dialling as well would lose it); else dialled, the
      * partner's own connection (on_session), or through a relay */
     pthread_mutex_lock(&h->mu);
     c = s->have_conn ? s->conn : NULL;
@@ -827,7 +827,7 @@ static double nodes_now(home *h)
 /* The work of the whole network, from what this home holds as a custodian: a record goes to the DHT_KSTORE nodes closest to its key, so
  * the network holds about held * nodes / DHT_KSTORE of them, each worth 2^(its zero bits) jumps on average; its rate is the growth of
  * their worth over the last hour. With the kangaroo the key comes after n jumps with P = 1 - exp(-(n / c)^2), c = C_MEAN / 0.8862 *
- * sqrt(W) (docs/en/RESEARCH.md 4.5): given that it has not come after `done`, half the chance is within sqrt(done^2 + c^2 ln 2) - done
+ * sqrt(W) (docs/RESEARCH.md 4.5): given that it has not come after `done`, half the chance is within sqrt(done^2 + c^2 ln 2) - done
  * more jumps, 9 in 10 within sqrt(done^2 + c^2 ln 10) - done. own: the points of this home, own_w the jumps they stand for. */
 static void network_status(home *h, int contacts, double nodes, uint64_t own, double own_w)
 {

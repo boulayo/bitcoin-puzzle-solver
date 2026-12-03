@@ -7,8 +7,8 @@
  *   dht_table.c  the routing table, the exchanges with a contact, NODES, the lookups, the bootstrap, the refresh, peers.txt
  *   dht_store.c  the records: what a custodian takes, what this node publishes (own.bin, own.cust)
  *   dht_alert.c  the alerts of a coincidence, the proofs of possession, the mailboxes
- *   dht_relay.c  the relay, and the channel of a session (docs/en/NETWORK.md 7.7)
- *   dht_claim.c  the claims of the blocks of a linear search (docs/en/NETWORK.md 11): those a custodian keeps (claims.c, claims.bin),
+ *   dht_relay.c  the relay, and the channel of a session (docs/NETWORK.md 7.7)
+ *   dht_claim.c  the claims of the blocks of a linear search (docs/NETWORK.md 11): those a custodian keeps (claims.c, claims.bin),
  *                CLAIM and CLAIM_GET
  * Each shared structure has its own mutex, and no lock is held across a connection: the routing table, the limits by address block, the
  * queue of accepted connections, the jobs, the alerts, the relays, own.bin and the lookups kept for publishing, the addresses found in the
@@ -37,7 +37,7 @@
 #define QUERY_STACK (256 << 10)
 #define REFRESH_MS 3600000         /* a bucket with no lookup in its range for this long gets one */
 
-/* the limits by address block (docs/en/NETWORK.md 7.4): a bucket of tokens of each kind, refilled at a rate up to a burst */
+/* the limits by address block (docs/NETWORK.md 7.4): a bucket of tokens of each kind, refilled at a rate up to a burst */
 enum { LIM_CONN, LIM_REC, LIM_KINDS };
 typedef struct lim_entry lim_entry;
 

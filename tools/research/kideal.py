@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The ideal pair model without geometry (docs/en/RESEARCH.md section 8.14): what a family of coefficients and a modulus can
+"""The ideal pair model without geometry (docs/RESEARCH.md section 8.14): what a family of coefficients and a modulus can
 give at best, before the zones take their share.
 
 Species (b, r): walkers with E = b x + u, u = r (mod M), jumps multiples of M. A pair of species certifies x through

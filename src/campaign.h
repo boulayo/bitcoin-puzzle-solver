@@ -59,11 +59,11 @@ typedef struct {
     bool has_encrypt;            /* the key is encrypted to encrypt_pubkey when it is found (hunt --encrypt-pubkey / --encrypt-password); public data */
     u8 encrypt_pubkey33[33];
     pz_ge encrypt_pubkey;
-    bool net;                    /* a shared walk (--jump-seed, --start-key: docs/en/NETWORK.md 6): seed is the start key, in memory only */
+    bool net;                    /* a shared walk (--jump-seed, --start-key: docs/NETWORK.md 6): seed is the start key, in memory only */
     u8 net_jumpseed[32];         /* the public seed of the jump table */
     char net_keyid[17];          /* seed_to_id of the start key: a resume with another key is refused */
     bool has_step;               /* --step: the keys are step_base + i * step for the index i of the range (1 to their number); the
-                                  * engines count, the campaign schedules and the reports measure in i (docs/en/USAGE.md, section 3) */
+                                  * engines count, the campaign schedules and the reports measure in i (docs/USAGE.md, section 3) */
     pz_u256 step, step_base;     /* step_base = START - step mod n, so that START, the first key, is i = 1 */
 } campaign_cfg;
 

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* net.h - TCP and the encrypted channel between two nodes (docs/en/NETWORK.md 7.1). One TCP connection per exchange: connect, the Noise XX
+/* net.h - TCP and the encrypted channel between two nodes (docs/NETWORK.md 7.1). One TCP connection per exchange: connect, the Noise XX
  * handshake with the prologue "pznet6" || F, one request frame, one answer frame, close. A session (messages 16 to 31) keeps its connection
  * and goes on with frames; a relay keeps those of the two homes it joins (below). The sockets are those of sys.h (sys_posix.c,
  * sys_win.c), and every wait has a deadline: a peer that stops talking costs a timeout, never a thread.
@@ -9,7 +9,7 @@
  * also checks the identity before it shows its own (the initiator of XX sends its static key last). The initiator tells, in its last
  * handshake message, the port it listens on, so the responder can put it in its routing table with the address it sees.
  *
- * A relay (docs/en/NETWORK.md 7.7) joins two connections: net_splice copies their bytes, and the two homes run a second handshake end to
+ * A relay (docs/NETWORK.md 7.7) joins two connections: net_splice copies their bytes, and the two homes run a second handshake end to
  * end over them (net_rehandshake), so the relay sees only ciphertext. */
 #ifndef PZPEER_NET_H
 #define PZPEER_NET_H
@@ -62,7 +62,7 @@ bool net_parse_addr(const char *hostport, net_addr *out);
 /* "a.b.c.d:port" or "[ipv6]:port" (at least 48 bytes). */
 void net_addr_str(const net_addr *a, char *out, size_t cap);
 /* Whether a is an address of the public internet: not unspecified, loopback, private (RFC 1918, RFC 4193), shared (RFC 6598), link-local,
- * benchmarking, documentation, multicast or reserved. A node of a public network dials and keeps only these (docs/en/NETWORK.md 7.4). */
+ * benchmarking, documentation, multicast or reserved. A node of a public network dials and keeps only these (docs/NETWORK.md 7.4). */
 bool net_addr_public(const net_addr *a);
 /* The block of an address, for the limits by block: the whole address of a loopback, private or link-local one (a machine, or a LAN, of
  * its own), else the /24 of an IPv4 address and the /32 of an IPv6 one (6to4 and Teredo too); the port does not count. 16 bytes. */

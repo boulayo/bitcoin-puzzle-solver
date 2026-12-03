@@ -11,7 +11,7 @@ It picks the fastest CPU engine by itself and, on a machine with a usable GPU, m
 Every engine and every GPU is checked bit by bit against a reference before it is used, and every candidate key is re-verified. Campaigns
 resume after any interruption and can be shared among several computers.
 
-Italian documentation: [docs/it/](docs/it/README.md). Free software: if it is useful to you, you can [support the project](#support-the-project).
+Free software: if it is useful to you, you can [support the project](#support-the-project).
 
 > **Honest numbers.** The program is correct and fast, but the puzzles that are still open are computationally enormous.
 > `pzsolve puzzle 71` shows how long a search would take *on your machine*: puzzle 71 needs about 6·10^20 keys on average, which
@@ -27,7 +27,7 @@ Italian documentation: [docs/it/](docs/it/README.md). Free software: if it is us
 | the **public key** too, table too large or GPU available | symmetric Pollard kangaroo | ≈ 1.06 · √W steps measured, ≈ 1.04 expected at puzzle scale (model) |
 
 `--mode auto` (the default) chooses for you. A "step" is one kangaroo jump or one BSGS giant step; a "key" is one candidate key of the
-linear scan. The algorithms are explained in [`docs/en/ALGORITHMS.md`](docs/en/ALGORITHMS.md).
+linear scan. The algorithms are explained in [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md).
 
 * **All puzzles are built in.** `pzsolve puzzles` lists puzzles 1-160 and `pzsolve hunt -p N` starts a campaign; range, address and public
   key come from a database checked against an independent Python reference. The emptied puzzles 161-256 are there too, reached with
@@ -44,11 +44,11 @@ linear scan. The algorithms are explained in [`docs/en/ALGORITHMS.md`](docs/en/A
 * **Persistent campaigns.** Atomic checkpoints, resume after Ctrl-C, crash, reboot or sleep, and a lock against two processes on the
   same campaign. `--keep-awake` prevents sleep on Windows and macOS.
 * **Self-tuning.** `--retune` measures the machine again, `PZ_NO_PROFILE=1` skips it; `bench --together`, `bench --variants` (every GPU kernel
-  variant, measured in turns) and `doctor`: see [USAGE](docs/en/USAGE.md) 7.4 to 7.6.
+  variant, measured in turns) and `doctor`: see [USAGE](docs/USAGE.md) 7.4 to 7.6.
 * **Rented computers.** `--encrypt-pubkey` (or `--encrypt-password`) encrypts the key to a public key the moment it is found: the screen, `FOUND.txt` and the log
   carry only a line `PZENC1:...`, safe to send anywhere (`--on-found` runs your command with it), and `pzsolve decrypt-key` opens it at home with the password
   that `pzsolve encrypt-keygen` was given. It protects what is left behind, not a machine whose administrator reads the memory while it runs:
-  [USAGE](docs/en/USAGE.md) section 11.
+  [USAGE](docs/USAGE.md) section 11.
 * **Live panel and files.** A panel updated once per second shows speed per device, time left and success probability. The campaign
   folder holds `report.txt`, `status.json`, `log.txt` and, when the key is found, `FOUND.txt` (permissions 0600).
 
@@ -79,7 +79,7 @@ For a target that is not in the database use `-a ADDRESS` and/or `-k PUBLIC_KEY`
 ./pzsolve hunt -p 71 --limit 50                            # use half of this machine
 ```
 
-`pzsolve hunt --help` lists every option; the full guide is [`docs/en/USAGE.md`](docs/en/USAGE.md).
+`pzsolve hunt --help` lists every option; the full guide is [`docs/USAGE.md`](docs/USAGE.md).
 
 ## Supported platforms
 
@@ -111,8 +111,8 @@ on hardware and kernel quality. Run `pzsolve bench` to measure yours, and please
 | pzsolve, at puzzle scale | ≈ 1.04·√W | modelled, not measured |
 | BSGS with ± and a table of √W/2 entries | 1.0·√W | needs a table that fits in RAM: not feasible for the open puzzles |
 
-The full tables and the model are in [`docs/en/ALGORITHMS.md`](docs/en/ALGORITHMS.md) (sections 8.8 and 8.10) and, for the measurements behind them,
-in [`docs/en/RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/RESEARCH.md) (same sections).
+The full tables and the model are in [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md) (sections 8.8 and 8.10) and, for the measurements behind them,
+in [`docs/RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RESEARCH.md) (same sections).
 
 ## Limits and what to expect
 
@@ -138,7 +138,7 @@ says, for each engine, where its figure comes from and with which version; `pzso
 
 | Engine | Machine | Figure | Version |
 |---|---|---|---|
-| linear scan, CPU | Core i7-11850H (8 cores, 16 threads, AVX-512 IFMA), `bench`, `avx512i` | 157.9 M keys/s on 16 threads, 30.3 M on one; 133 M on 15 threads next to the GPU in a campaign | 1.15.0 ([RESEARCH](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/RESEARCH.md) 10.5) |
+| linear scan, CPU | Core i7-11850H (8 cores, 16 threads, AVX-512 IFMA), `bench`, `avx512i` | 157.9 M keys/s on 16 threads, 30.3 M on one; 133 M on 15 threads next to the GPU in a campaign | 1.15.0 ([RESEARCH](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RESEARCH.md) 10.5) |
 | linear scan, GPU, CUDA | RTX A2000 Laptop (20 SM, 4 GB), `bench --variants`, window 512 with the register cap | 888 M keys/s (median of three turns) | 1.20.0 (RESEARCH 5) |
 | linear scan, GPU, OpenCL | Intel UHD of the same laptop (Xe-LP, 32 EU) | 17.5 M keys/s in `bench`, 16 M in a campaign | 1.15.0 (RESEARCH 10.5) |
 | kangaroo, CPU | the same i7-11850H, IFMA lanes | 261 M steps/s on 16 threads, 48.0 M on one | 1.15.0 (RESEARCH 10.5) |
@@ -173,12 +173,12 @@ The macOS and arm64 builds are built and tested by the CI on every push; the ful
 
 ## Documentation
 
-* [`docs/en/USAGE.md`](docs/en/USAGE.md): commands, all options, the campaign folder, GPUs, several computers, troubleshooting, Windows.
-* [`docs/en/RENTED.md`](docs/en/RENTED.md): the checklist for a rented computer, from the checksum of the binary to the decryption of the key at home.
-* [`docs/en/ALGORITHMS.md`](docs/en/ALGORITHMS.md): the algorithms, the running times and the theoretical limits.
-* [`docs/en/RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/RESEARCH.md): the research log, what was tried and what was measured (variants that were discarded, intermediate measurements).
-* [`docs/en/ARCHITECTURE.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/ARCHITECTURE.md): how the source is organized.
-* [`docs/en/RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/RELEASING.md): versioning and the release procedure.
+* [`docs/USAGE.md`](docs/USAGE.md): commands, all options, the campaign folder, GPUs, several computers, troubleshooting, Windows.
+* [`docs/RENTED.md`](docs/RENTED.md): the checklist for a rented computer, from the checksum of the binary to the decryption of the key at home.
+* [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md): the algorithms, the running times and the theoretical limits.
+* [`docs/RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RESEARCH.md): the research log, what was tried and what was measured (variants that were discarded, intermediate measurements).
+* [`docs/ARCHITECTURE.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/ARCHITECTURE.md): how the source is organized.
+* [`docs/RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RELEASING.md): versioning and the release procedure.
 * [`CHANGELOG.md`](CHANGELOG.md) and [`tools/README.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/tools/README.md): what changed, and the helper tools.
 
 ## Responsible use

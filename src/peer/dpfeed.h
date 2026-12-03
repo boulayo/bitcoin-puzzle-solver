@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* dpfeed.h - the distinguished points of the home, from the dp.bin of its pzsolve campaign as it grows (docs/en/NETWORK.md 6). A record of
+/* dpfeed.h - the distinguished points of the home, from the dp.bin of its pzsolve campaign as it grows (docs/NETWORK.md 6). A record of
  * dp.bin is the kind and the exact distance d of a point; the point is recomputed with libsecp256k1 (d is a secret of the home) and checked
  * against the tag pzsolve wrote. */
 #ifndef PZPEER_DPFEED_H

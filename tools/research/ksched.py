@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Shares of the bands that change with the progress of the search, in the exact pair model of kspecies.py
-(docs/en/RESEARCH.md section 8.14).
+(docs/RESEARCH.md section 8.14).
 
 The static layout minimizes the mean over the keys x of (sqrt(pi)/2) / sqrt(lambda(x)); the unevenness of lambda(x) costs the
 Jensen term of kcover.py (layout against uniform). The only information a running search gains is the time elapsed without a

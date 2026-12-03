@@ -28,7 +28,7 @@
 #define MEET_MS 900000             /* between two rounds in the table of BitTorrent, which forgets in half an hour; 2 minutes while alone */
 #define HANDLER_STACK (1 << 20)
 
-/* the limits by address block (docs/en/NETWORK.md 7.4): a bucket of tokens of each kind, refilled at a rate up to a burst */
+/* the limits by address block (docs/NETWORK.md 7.4): a bucket of tokens of each kind, refilled at a rate up to a burst */
 static const double LIM_RATE[LIM_KINDS] = {20, 50};            /* per second: connections, records */
 static const double LIM_BURST[LIM_KINDS] = {100, 100000};      /* a home that was alone sends all its records at once */
 

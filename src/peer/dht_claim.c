@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* dht_claim.c - the claims of the blocks of a shared linear search (docs/en/NETWORK.md 11): a claim goes to the DHT_KSTORE custodians of
+/* dht_claim.c - the claims of the blocks of a shared linear search (docs/NETWORK.md 11): a claim goes to the DHT_KSTORE custodians of
  * the key of its block, from its owner only (as a record), and anyone asks them for the claims of a block before it scans it. */
 #include "dht_priv.h"
 #include <stdlib.h>

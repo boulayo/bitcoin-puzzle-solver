@@ -314,7 +314,7 @@ static bool limit_add(const sess *s, int d, bool payout, char *why, size_t whyle
         int64_t *t = &since[at[w]];
         if (w == 2 && (!*k || now - *t >= LIMIT_NETWORK_S)) *k = 0, *t = now;   /* the window of the network: new, or over */
         if ((refused = d >= 0 && *k >= max[w]))
-            snprintf(why, whylen, "%u %s: no more%s (the limit of a home, docs/en/NETWORK.md 7.5)", *k, what[payout][w],
+            snprintf(why, whylen, "%u %s: no more%s (the limit of a home, docs/NETWORK.md 7.5)", *k, what[payout][w],
                      w == 1 ? " with this home seed: move home.seed away and start again, with new walks and new pieces" : "");
     }
     for (int w = 0; w < lines && d && !refused; w++) count[at[w]] = d > 0 ? count[at[w]] + 1 : count[at[w]] ? count[at[w]] - 1 : 0;

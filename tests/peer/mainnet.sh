@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 Leonardo Boulay
 # The main chain without a node of one's own, on the public Electrum servers of the program: the block headers since block 338688 fetched
 # and kept (pzchain/headers.bin), the coins of the creator at two open puzzles (140, 71) proven, and a sweep built, nothing sent. It costs nothing
-# and moves nothing: the check of a machine that will run a home without a node (docs/en/NETWORK.md 8.2).
+# and moves nothing: the check of a machine that will run a home without a node (docs/NETWORK.md 8.2).
 # Usage: tests/peer/mainnet.sh [PZPEER]    (default build/pzpeer; in a folder where pzchain may be made)
 set -u
 P=${1:-build/pzpeer}

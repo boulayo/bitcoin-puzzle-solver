@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Release of pzsolve. Usage: tools/release.sh [NEW_VERSION]
 # Without an argument it releases the version already written in VERSION (first release).
-# See docs/en/RELEASING.md.
+# See docs/RELEASING.md.
 #
 # What it does: checks the preconditions, bumps VERSION and commits, runs tools/verify.sh and creates the annotated tag vX.Y.Z.
 # It does not build or commit any binary and it does not push: the binaries are built and published by the GitHub Actions
@@ -33,7 +33,7 @@ if [ "$NEW" != "$OLD" ]; then
   git commit -q -m "Version $NEW" ${TRAILERS:+-m "$TRAILERS"}
 fi
 
-# the tag comes after the verification: the build verify.sh tests is a test build, it reports $NEW-test.COMMIT (docs/en/RELEASING.md)
+# the tag comes after the verification: the build verify.sh tests is a test build, it reports $NEW-test.COMMIT (docs/RELEASING.md)
 echo "== full verification (clean build, tests, end-to-end, sanitizers, valgrind)"
 tools/verify.sh "${VERIFY_MODE:-quick}"      # VERIFY_MODE=full for the complete end-to-end run
 

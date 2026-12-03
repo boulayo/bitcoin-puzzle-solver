@@ -36,7 +36,7 @@ typedef struct {
     char encrypt_pubkey[200];     /* --encrypt-pubkey */
     bool encrypt_password;        /* --encrypt-password */
     char on_found[1024];          /* --on-found */
-    char jump_seed[80];           /* --jump-seed: the public seed of the jumps of a shared walk (docs/en/NETWORK.md 6) */
+    char jump_seed[80];           /* --jump-seed: the public seed of the jumps of a shared walk (docs/NETWORK.md 6) */
     char start_key[600];          /* --start-key: the file with its secret start key */
     char seed_file[600];          /* --seed-file: the file whose first line is the seed ("-": the standard input) */
     char table[600];

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* dht.h - the node of the network (docs/en/NETWORK.md 7.3, 7.4): Kademlia (k = 20, alpha = 3, 256 buckets by XOR distance), the custody of
+/* dht.h - the node of the network (docs/NETWORK.md 7.3, 7.4): Kademlia (k = 20, alpha = 3, 256 buckets by XOR distance), the custody of
  * the records of others, the alerts of a coincidence and the mailboxes, over the connections of net.h.
  *
  * A record goes to the DHT_KSTORE nodes closest to K = SHA256("pznet1/key" || x). A custodian that sees the same x from two owners tells
@@ -10,9 +10,9 @@
  * proofs of possession check out: this node's own (from own_distance) and the other owner's, which its ALERT carries or POSSESS asks for
  * (so two homes that do not listen prove to each other through their mailboxes), and once the other owner or a mailbox of it took this
  * node's proof. A node that does not listen (listen_port 0) only dials out: it gets its alerts by polling its mailboxes.
- * A node that listens is also a relay: it joins the connections of two homes that cannot dial each other (docs/en/NETWORK.md 7.7).
+ * A node that listens is also a relay: it joins the connections of two homes that cannot dial each other (docs/NETWORK.md 7.7).
  *
- * Everything that comes from the network is bounded (docs/en/NETWORK.md 7.4): contacts per address block in the table, connections and
+ * Everything that comes from the network is bounded (docs/NETWORK.md 7.4): contacts per address block in the table, connections and
  * requests per block, the records a custodian takes (only those it may be a custodian of, from their owner, within its limits), the
  * pairs a mailbox keeps, the alerts an owner remembers, the relays.
  *
@@ -40,11 +40,11 @@
 #define DHT_ANY_PORT (-1)          /* listen_port: any free port (tests; dht_port tells which) */
 #define DHT_MBOX_ENTRY (2 * RECORD_LEN + 1 + 2 * 64)   /* a pair in MBOX: the two records, which proofs follow, the two proofs */
 
-/* the messages (docs/en/NETWORK.md 7.4): an answer is its request + 1, but MBOX answers PROVE */
+/* the messages (docs/NETWORK.md 7.4): an answer is its request + 1, but MBOX answers PROVE */
 enum {
     DHT_PING = 1, DHT_PONG, DHT_FIND_NODE, DHT_NODES, DHT_STORE, DHT_STORED, DHT_ALERT, DHT_OK, DHT_MBOX_GET, DHT_MBOX, DHT_POSSESS,
     DHT_PROOF, DHT_RELAY, DHT_RELAYED, DHT_PROVE, DHT_SESSION_FIRST = 16, DHT_SESSION_LAST = 31,
-    DHT_CLAIM = 32, DHT_CLAIMED, DHT_CLAIM_GET, DHT_CLAIMS   /* the claims of the blocks of a linear search (docs/en/NETWORK.md 11) */
+    DHT_CLAIM = 32, DHT_CLAIMED, DHT_CLAIM_GET, DHT_CLAIMS   /* the claims of the blocks of a linear search (docs/NETWORK.md 11) */
 };
 
 /* the status of a record in STORED; COINCIDENCE: other owners have its x, and PROVE tells the owner which */
@@ -85,7 +85,7 @@ typedef struct {
     uint64_t store_max;            /* records this node keeps as a custodian; 0: DHT_STORE_DEFAULT */
     int relay_max;                 /* relays at once (a node that listens is a relay); 0: 32 */
     uint64_t relay_bytes;          /* bytes of one relay, both ways together; 0: 32 MiB */
-    unsigned relay_slot_s;         /* the slot of time that picks the relay of a pair (docs/en/NETWORK.md 7.7); 0: 60 */
+    unsigned relay_slot_s;         /* the slot of time that picks the relay of a pair (docs/NETWORK.md 7.7); 0: 60 */
     const char *const *bt_routers; /* "host:port" of nodes of the table of BitTorrent: the node announces itself there and looks for the others
                                     * (bt.h), with no server of this network. They must stay valid while the node runs. NULL: not used */
     int nbt_routers;
@@ -127,7 +127,7 @@ uint64_t dht_claims_held(dht *d);
  * got; NULL when none came. *give_up: set when the daemon stops waiting (it is stopping). */
 typedef net_conn *(*dht_wait_fn)(void *arg, int ms, bool *give_up);
 
-/* A channel with the home partner (x-only identity) for the pair named name (a session's eid), within wait_ms (docs/en/NETWORK.md 7.7):
+/* A channel with the home partner (x-only identity) for the pair named name (a session's eid), within wait_ms (docs/NETWORK.md 7.7):
  * dialled when this side dials (party 0, the smaller identity, when it finds the partner; a side that does not listen), the partner's own
  * connection when it comes (wait), else through a relay, with a handshake end to end that checks the partner. NULL when none could be
  * made in time, or when wait gives up. wait may be NULL. Close the channel with net_close. */

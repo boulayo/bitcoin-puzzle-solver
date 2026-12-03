@@ -424,7 +424,7 @@ static int cmp_double(const void *a, const void *b)
 }
 
 /* 'pzsolve kstat [net] BITS TRIALS [THREADS [R [DP]]]': the mean cost of the kangaroo in units of sqrt(W), measured on random keys; net: the
- * walk of a network campaign (schema net-06, docs/en/NETWORK.md 6). */
+ * walk of a network campaign (schema net-06, docs/NETWORK.md 6). */
 int kangaroo_stats(int argc, char **argv)
 {
     const bool net = argc > 2 && !strcmp(argv[2], "net");

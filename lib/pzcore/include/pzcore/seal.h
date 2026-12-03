@@ -4,7 +4,7 @@
  *
  * Two layers. The primitives (kdf.c): HMAC-SHA256, HKDF-SHA256, PBKDF2-HMAC-SHA256, scrypt, a comparison whose time does not depend on where
  * the bytes differ, and a wipe that the compiler cannot remove. The construction (seal.c): ECIES on secp256k1 built on them, in the format
- * that pzsolve writes when it finds a key on a computer that is not its owner's (docs/en/ALGORITHMS.md has the construction and the reasons).
+ * that pzsolve writes when it finds a key on a computer that is not its owner's (docs/ALGORITHMS.md has the construction and the reasons).
  *
  * Nothing here allocates, reads the clock or the system's random numbers, or does I/O: the caller passes the random scalar of the
  * encryption and, for scrypt, the work buffer. Everything is thread-safe. The scalar multiplications are those of ec.h and are not

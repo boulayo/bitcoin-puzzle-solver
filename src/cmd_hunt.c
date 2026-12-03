@@ -408,7 +408,7 @@ static void check_options_for_campaign(const opts_t *o, const campaign_cfg *c, c
     if (fresh && c->mode == MODE_BSGS) run_bsgs_check(c, &r->sys, !o->no_cpu, mem_bytes(o->mem_gb), o->table, NULL);
 }
 
-/* ---- encrypting the key that is found (docs/en/USAGE.md, "Encrypting the key") ---- */
+/* ---- encrypting the key that is found (docs/USAGE.md, "Encrypting the key") ---- */
 
 /* Core dumps and same-user ptrace off, once: the plain key is in memory for a moment when it is found, and the password while it is typed. */
 void harden_process(void)
@@ -599,7 +599,7 @@ static bool campaign_completed(const run_ctx *r)
     return file_exists(r->path_state) && !strcmp(campaign_state(r->cfg.dir, st, sizeof st), "COMPLETED");
 }
 
-/* ---- a shared walk (--jump-seed, --start-key: docs/en/NETWORK.md 6) ---- */
+/* ---- a shared walk (--jump-seed, --start-key: docs/NETWORK.md 6) ---- */
 
 /* The secret of the starts, from --start-key: the seed of the campaign in memory, and only there. */
 static u8 g_start_key[32];
@@ -826,7 +826,7 @@ static int remove_others(const char *dir, bool say)
  * whoever read the folder afterwards found the key again in a moment. The seed goes from memory and from campaign.conf; then every
  * other file of the folder goes, whatever it is, so that no name can be missing from a list. The caller has closed the files of the
  * search (Windows deletes no file that is open); the log and the lock are closed here. Another copy of the seed (an earlier copy of
- * the folder, the other computers of a --part split, a shell history) still has it (docs/en/USAGE.md 11.5). */
+ * the folder, the other computers of a --part split, a shell history) still has it (docs/USAGE.md 11.5). */
 void forget_search(run_ctx *r)
 {
     char conf[700];
