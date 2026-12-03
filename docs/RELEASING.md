@@ -83,7 +83,7 @@ take the glibc symbols of the machine that builds them, and the package must nee
    * creates the annotated tag `vX.Y.Z` on the resulting commit.
 
    It never builds binaries and never pushes. Without an argument it releases the version already written in `VERSION`. The
-   optional environment variable `COMMIT_TRAILERS` adds lines (for example `Co-Authored-By: …`) to the message of its commit.
+   optional environment variable `COMMIT_TRAILERS` adds lines (for example `Signed-off-by: …`) to the message of its commit.
 4. Push the commit, `git push origin <branch>`, and wait for its CI to pass.
 5. Push the tag: `git push origin vX.Y.Z`. **The CI of the released commit must be green, and the workflow enforces it**: a release
    run (a tag push, or a manual run with "publish") starts with a job that looks up the runs of `ci.yml` for the exact commit and

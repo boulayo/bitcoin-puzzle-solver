@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# COMMIT_TRAILERS (optional): lines appended to the message of the commit created by this script (e.g. "Co-Authored-By: ...").
+# COMMIT_TRAILERS (optional): lines appended to the message of the commit created by this script (e.g. "Signed-off-by: ...").
 TRAILERS=${COMMIT_TRAILERS:-}
 OLD=$(cat VERSION)
 NEW=${1:-$OLD}
