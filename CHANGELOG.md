@@ -5,489 +5,144 @@ Each release is tagged `vX.Y.Z` (see [`docs/RELEASING.md`](https://github.com/bo
 
 ## [1.24.0] — unreleased
 
+Two new programs come with pzsolve: pzpeer, which joins the pzsolve of many computers in one search, over a network without servers, and
+pays the prize to the two whose walks meet, and pzsign, the two-party signer of that payout. Campaigns of 1.23.4 resume as they are.
+pzpeer and pzsign have not run on a public network yet:
+[`docs/TODO.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/TODO.md) lists what is not tested for real.
+
 ### Added
-- pzpeer: `pzpeer netcheck N --chain` shows the coins of puzzle N as a home without a node sees them, from the Electrum servers of the
-  program: the block headers since block 338688 fetched (kept in `pzchain`), each coin of the creator looked up and proven, then the scan
-  of the address, each coin proven. It sends nothing: the check of a machine before a home runs on it without a node.
-  `tests/peer/mainnet.sh` runs it on puzzles 140 and 71 with a sweep that sends nothing, and the workflow `mainnet.yml` runs that on
-  Linux, macOS and Windows, by hand and once a week (its result depends on servers this project does not run, so it is apart from CI).
-- The release archives hold pzpeer and pzsign besides pzsolve (keep the three in one folder), with `licenses/` for the code they hold
-  (libsecp256k1, cb-mpc, OpenSSL), `NOTICE` and `docs/NETWORK.md`; the release workflow builds and checks all three on its five
-  platforms (the versions they report, the self-tests of pzsolve and pzsign, the glibc ceiling and the DLLs, the Windows package run on
-  Windows).
-- `hunt --seed-file FILE`: the seed from the first line of a file, taken as `-s` takes its value, and with `-` from the standard input
-  (typed without echo on a terminal), so that it stays out of the history of the shell and of the list of processes; `-s` is never
-  read as a file name. The split id of a `--part` campaign, 8 hex digits of a hash of what the computers of the split must share (the
-  seed, the target, the range, `--step`, `--chunk-bits`, the number of shares), in the log at every start, in `report.txt` and in
-  `where`: every computer of a split shows the same one, so a wrong `-s` or `--chunk-bits` shows at once.
-- The canary of silent misses of the linear search: every key is a near miss with probability 2^-32 and the engines and kernels report
-  each one, so the CPU engine (one count for all its threads) and each GPU must find about one in 2^32 of the keys they mark as
-  scanned. Every 2^38 keys of a worker (64 expected: about 90 s of a GPU at 3 G keys/s, 45 min of a CPU at 100 M keys/s) the count of
-  those keys and that of the session are held against the Chernoff bound: below 10^-9, which a correct worker practically never
-  reaches, the worker misses keys. An error line says so, the GPU is left out or the CPU threads stop, and its keys are scanned again:
-  the 2^38 of the window, or, when only the session gives it away, every key the campaign marked as scanned in this session. The
-  kangaroo and BSGS have no near misses: the canary is the linear search's (docs/ALGORITHMS.md 2.4). After a condemnation the state
-  is saved at once, with its copy, the progress no longer counts the keys given back, and the log has a line only for a condemnation.
-- CI: the unit tests of pzpeer under ASAN, UBSAN and TSAN with the real pzsign, its fuzzer, the self-test of pzsolve under ASAN and that
-  of pzsign under TSAN (`SIGNER_SAN`); and Bitcoin Core in regtest (checked by its hash), with the session, the whole network with a
-  node and with the light chain, `pzpeer sweep` and the linear search.
-- pzpeer: the shared linear search (docs/NETWORK.md 11), for a puzzle whose public key is not known. Its network is in the program
-  (`pzpeer run --puzzle 71`: its address, blocks of 2^44 keys), or a file gives `address=` and `blockbits=`. The home picks a block
-  nobody claimed, has `pzsolve hunt --near` scan it, and publishes the claim of the block with its proof keys to the 5 custodians of the
-  block, which keep it and answer who asks (`CLAIM`, `CLAIM_GET`); when every block it looks at is claimed, it scans a claimed one again.
-  A key found stays with the home. `pzpeer node` keeps the claims of such a network too. Proof keys of 32 bits for blocks of 2^34 to
-  2^37 keys, of 40 bits for blocks of 2^42 to 2^45.
-- `pzpeer sweep --private`: the signed transaction goes to MARA's Slipstream, a mining pool that does not show it in the public mempool,
-  through the `curl` of the system; `--pool URL` names another one. Without them it is printed and not sent, as before.
-- pzsolve `hunt --stop-with-input`: the end of standard input stops the campaign as a Ctrl-C does. `pzpeer run` starts pzsolve with a
-  pipe it never writes, so a pzpeer that is killed or crashes no longer leaves a pzsolve searching on alone (its campaign taken, at the
-  next start, by a search nobody reads).
-- pzpeer: the network of every puzzle with a known public key is in the program: `pzpeer run --puzzle N`, and with neither `--puzzle`
-  nor `--network` the first puzzle still open (today 140). Its jump seed is `SHA256("pznet1/jumps" || public key)`, its least zero
-  bits `max(8, (N - 1) / 2 - 44)`, its chain the main one; `pzpeer netcheck 140` prints it. A network file stays for tests and for
-  puzzles that are not in the table.
-- The kangaroo keeps its walkers across a stop: when a run stops, every walker's distance, sign and group go to `herd.bin` in the
-  campaign folder (the GPU walkers read back from the device), and the next run puts each one back at its point and walks on. Before,
-  a stop threw away every walker's steps since its last distinguished point, `K·2^dp` steps on average, most of the work with millions
-  of walkers and many zero bits. A walker goes back to a slot of its own group, so every herd keeps its mix of species; the next run may
-  have more or fewer walkers, and other `--dp-bits`. Only the next session of the same computer takes the file (not a copy of the folder,
-  nor a run after a crash); it is deleted once the key is found. `status.json` tells the walkers of a kangaroo run.
-- `hunt --step STEP`: only the keys `S, S + STEP, S + 2·STEP, ...` of the range, for a key whose unknown bits are one block in the middle.
-  Every method runs at its full speed: the kangaroo and BSGS on a transformed public key, the linear engines and kernels moving by
-  `STEP·G`. A campaign with a step needs 1.24.0 (`requires=` in its campaign.conf).
-- pzpeer: every step of a session that matters gets a short line on the terminal, and every 10 minutes a line of the network with its rate and the time the key needs.
-- pzpeer: 10% of a prize goes to the author of pzpeer, the rest half each to the two homes (45% each); a home whose pzsolve finds the
-  key on its own sends the coins at once, 90% to its payout address and 10% to the author. The share and its address are in the code, by
-  version of the terms, outside the network file and its fingerprint; a pair pays by the older version of its two homes. The first start
-  shows the terms and asks to accept them (`--accept-terms` for a service), then asks the payout address, which the folder keeps
-  (`--payout` is no longer needed after it); the line of the network says what the home gets of the prize on average.
-- pzpeer: the short record. A record is 66 bytes (type, zero bits, x, owner) and carries no signature and no sequence number: a STORE
-  sends 34 bytes a record and its owner is the sender, whose identity the handshake proved, and an alert still waits for the proofs of
-  possession. A custodian's entry is 38 bytes, with the owner's number in a file of owners beside the store. A record carries its own
-  zero bits (at least those of the network). The custody by default is 5 GB (2^27 records). A new protocol (`pznet2`): homes of the
-  earlier test builds do not talk to these.
-- pzpeer: the zero bits of a home's points follow the network. The network file gives the least; a home takes the fewer of what the
-  delay allows (once two walks meet, the second walker must reach a distinguished point: `2^dp = E / (32·N·K)`, with N the nodes of the
-  network and K the walkers of its pzsolve, from `status.json`) and what the room of the custodians wants (`2^dp = 10·E / (N·S)`), at
-  most 8 bits more than the network's, which is also the most a custodian takes. It decides from three lookups and changes them when
-  they move by 2 or more: pzsolve saves its walkers and resumes its campaign with the new `--dp-bits`, and `dpbits.txt` remembers from
-  which point of `dp.bin` each value holds. The time estimate weighs each record by its zero bits. pzpeer refuses the options after
-  `--` that it gives pzsolve itself.
-- pzpeer: publishing without a lookup per record. A lookup of the 20 nodes closest to a target is kept for an hour, and the custodians
-  of a key near it come from it when it shows that they are the 5 closest of all; a test network of 31 nodes takes 2000 records in
-  0.5 s instead of 1.4, and the homes of `tests/peer/e2e_net.sh` keep up with pzsolve at 14 zero bits. `own.bin` is a plain journal,
-  and after a restart the records it has are not sent again. The daily republish sends a record only to the custodians it did not have
-  at the last republish (`own.cust`), so with no node come or gone it sends nothing; a custodian that refused or did not answer gets the
-  records again the next time, the first republish comes two minutes after a start, and once a week every record goes to every
-  custodian (a custodian that lost its store, an alert lost on the way). Only whole lookups are kept. A record is named without its zero
-  bits wherever it counts (the hello, the name of a pair, a proof), so two custodians with other zero bits for one point cannot keep a
-  pair from paying.
-- pzpeer: a home that finds points faster than it publishes them (tens of graphics cards at 30 zero bits) says how many wait; the
-  network sees them late, and the coincidences, which grow with the square of the points seen, come later.
-- `hunt --jump-seed HEX --start-key FILE`: a shared walk, the kangaroo of the shared network (docs/NETWORK.md). The jumps come from the
-  public seed, the walkers follow the schema net-06, and every start draws from a generator of its own seeded with the secret start key,
-  which is never written in the campaign files or in the reports. The distinguished points are exactly those of `--dp-bits`, and `dp.bin`
-  keeps every point, also those the RAM limit leaves out of the table, for pzpeer to publish. pzsolve knows nothing else of the network.
-- pzpeer, the daemon of the shared network, and pzsign, its two-party signer (docs/NETWORK.md): a home publishes the points of its
-  pzsolve, keeps the records of others in a Kademlia table, and for every coincidence of a tame and a wild point of two homes runs with
-  the other home a two-party ECDSA signing (the two-party ECDSA of Coinbase's cb-mpc, in signer/vendor, which pzsign builds for Linux,
-  Windows and macOS) and the two-step payout. A network is its file: the fingerprint of the lines
-  that define it binds every key and record, and nobody signs it. Homes behind a router reach each other through a relay; the node of the home can be pruned and
-  is reached with its cookie file (`--rpc-cookie`).
-- pzpeer needs no Bitcoin node of one's own: without `--rpc` it reads the chain from several Electrum servers (`--electrum HOST:PORT`
-  and the `electrum=` lines of the network file) and trusts none. Block headers count only with their proof of work from the
-  `checkpoint=` of the network file, a coin only with its transaction and Merkle proof, a spend only when proven in a block: a lying server can
-  delay a payout, never misdirect it. A node of one's own stays the stronger choice.
-- pzpeer finds the other nodes with no server of the network: each node announces its port in the Mainline DHT of BitTorrent under
-  a key made from the network's fingerprint and looks the others up there (`--bt-router`, `--no-bt`). Only addresses pass through it,
-  each dialled and checked as any other. A node listens on port 28140 and asks the home router to let it in, as Bitcoin Core does: by PCP or
-  NAT-PMP, and by UPnP for the routers that only speak that (`--no-portmap`, `--listen 0`).
-- `pzpeer run --network FILE --payout ADDRESS` is all a home needs: the folder, the programs, the port, the first contacts and the
-  chain have defaults. `--debug FILE` logs every message, step and answer of the chain, with no secret, for reading afterwards.
-- The fee of the payout is twice the estimate of the chain, 20 to 1000 sat/vB, and the tiny coins grow with it, so that the party
-  that can cancel always can.
-- A key found for an address whose public key was not known (a linear search) comes with a warning: spending it through the public
-  mempool shows the public key, from which a key this short is found in seconds. `pzpeer sweep --to ADDRESS` makes and signs the
-  transaction that moves its coins and sends nothing, for the finder to give to a mining pool in private.
-- `hunt --near` (linear search) writes the near misses of the scan to `near.txt`: the keys whose hash160 has four bytes of the
-  target's, one in 2^32. The CPU engines and the GPU kernels report them to one function of the host, which checks each and takes
-  the key of the campaign from among them; they are the proof of work of the shared linear search to come (docs/NETWORK.md). The
-  file is for the user alone (mode 0600), and the key itself never goes there, only to `FOUND.txt`.
-- pzpeer and pzsign for Windows: `make windows winsigner` cross-compiles `pzpeer.exe` and `pzsign.exe` with MinGW-w64 beside
-  `pzsolve.exe`. What pzpeer asks of the operating system is in one place (`src/peer/sys.h`), with an implementation for Linux and
-  macOS and one for Windows. Under Wine the unit tests pass and three homes pay a coincidence (`PZ_E2E_WIN=1 tests/peer/e2e_net.sh`);
-  the CI runs the unit tests on a real Windows machine, the two-party signing with `pzsign.exe` among them, and builds and tests
-  pzpeer on macOS. A whole network has not been run on those systems yet.
-- New campaign seeds, and the home seed of pzpeer, come from the generator of pzcore: the operating system's generator, read twice, with
-  the CPU's generator (RDSEED or RDRAND, RNDRRS or RNDR) and 256 readings of the CPU's counter mixed in by HKDF when they are there. The
-  seed is as good as the OS generator, and no worse if that is weak and one of the other two is not; nothing is tested or counted, and
-  only a failing OS generator refuses a seed (docs/NETWORK.md 4.1).
+
+**pzpeer and pzsign, the shared network** ([`docs/NETWORK.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/NETWORK.md))
+
+- `pzpeer run` is a home: it runs pzsolve on the kangaroo walk that every home of a network shares, publishes each distinguished
+  point (never its distance), keeps the points of others (5 GB of disk by default, `--store-gb`) and pays out its coincidences.
+  Keep a copy of `home.seed`, in its folder: it is the secret of the home. `pzpeer node` is a node without pzsolve, which keeps
+  points and relays (`tools/pzpeer-node.service`: a systemd unit for one).
+- The networks are in the program: `pzpeer run --puzzle N`, and without `--puzzle` the first open puzzle whose public key is
+  known (today 140). A network is the fingerprint of the lines that define it (`pzpeer netcheck N` prints them): nobody signs it
+  and nobody runs a server for it. `--network FILE` is for tests.
+- The nodes find each other in the Mainline DHT of BitTorrent and listen on port 28140, which they ask the home router to open
+  (`--no-portmap`). A point goes to the 5 nodes closest to it, which tell its owner when another home has the same one. A home
+  that nobody can dial takes part through the mailboxes and the relay of other nodes.
+- A coincidence of two homes gives each one piece of the key and neither the key. They sign two transactions together with pzsign
+  (the two-party ECDSA of Coinbase's cb-mpc): the first sends the prize back to the puzzle address, with a tiny coin for one home;
+  the second pays 45 % to each home and 10 % to the author of pzpeer. If the partner holds the second back, the home of the tiny
+  coin spends it after 3 blocks, which voids it. A home whose pzsolve finds the key on its own sends the coins at once, 90 % to
+  itself and 10 % to the author. The first start shows these terms and asks to accept them, then asks the payout address
+  (`--accept-terms --payout ADDRESS` for a service).
+- With or without a Bitcoin node of one's own. `--rpc` is one's own bitcoind, pruned or not. Without it pzpeer asks several
+  Electrum servers and trusts none: a header counts with its proof of work (from block 338688 on: 51 MB at the first start), a
+  coin with its Merkle proof, a spend once it is in a block. A lying server can delay a payout, not misdirect it.
+- The shared linear search, for a puzzle whose public key is not known (`pzpeer run --puzzle 71`): a home scans a block of 2^44
+  keys that nobody claimed and publishes its claim with the near misses that prove the scan; when it finds only claimed blocks,
+  it scans again the one whose claims show the fewest proofs. Nothing is paid or split: a key found stays with its finder.
+- `pzpeer sweep --to ADDRESS` signs the transaction that moves every coin of a found key (the key on its standard input) and
+  sends nothing; with `--private` it goes to MARA's Slipstream, a mining pool that keeps it out of the public mempool.
+- `pzpeer netcheck N --chain` shows the coins of puzzle N as a home without a node sees them, each one proven, and sends
+  nothing: the check of a machine before a home runs on it.
+- The release archives hold the three programs (keep them in one folder), with `licenses/`, `NOTICE` and `docs/NETWORK.md`. From
+  the source: `make peer signer`.
+
+**pzsolve**
+
+- `hunt --step STEP`: only the keys `S, S + STEP, S + 2·STEP, ...` of the range, for a key whose unknown bits are one block in the
+  middle; every method runs at its full speed. Such a campaign needs 1.24.0.
+- The kangaroo keeps its walkers across a stop, in `herd.bin` of the campaign (those of a GPU too): the next run of the same
+  computer walks on from there. 1.23.4 lost about `walkers × 2^dp-bits` steps at every stop. A run that does not stop well (a
+  crash, `kill -9`, a second Ctrl-C) saves none.
+- `hunt --seed-file FILE`: the seed from the first line of a file, or with `-` from the standard input, so that it stays out of
+  the history of the shell and of the list of processes.
+- The split id of a `--part` campaign, in the log, in `report.txt` and in `where`: the same 8 hex digits on every computer of a
+  split. A computer that shows another id has another `-s`, range or `--chunk-bits`.
+- The canary of the linear search. One key in 2^32 is a near miss (its hash160 has four bytes of the target's), so every engine
+  must report about that many. A CPU engine or a GPU that reports far too few in 2^38 keys misses keys: an error line says so,
+  it is no longer used, and its keys are scanned again (`docs/ALGORITHMS.md` 2.4).
+- `hunt --near` writes the near misses of a linear search to `near.txt`: they prove that a range was scanned.
+- `hunt --stop-with-input`: the end of the standard input stops the campaign as a Ctrl-C does, so that pzsolve ends with the
+  program that started it.
+- `hunt --jump-seed HEX --start-key FILE`: the kangaroo of the shared network (pzpeer gives both); `kstat net` measures its cost.
+- A key found by a linear search, for an address whose public key was not known, comes with a warning: in the public mempool
+  its transaction shows the public key, from which a key this short is found in seconds. `pzpeer sweep` makes the transaction
+  for a mining pool.
+
+<!-- entries of the current round go here -->
 
 ### Changed
 
-- pzpeer: a connection keeps one key each way for its whole life. The rotation of BOLT 8 every 1000 encryptions is gone: the 64-bit
-  nonce never wraps, and whoever can read the keys of a live connection can read the identity key and the home seed beside them. The
-  prologue is `pznet6`: earlier builds do not talk to this one.
-- pzpeer: runs of pzsign may overlap. Each counts on the network before it starts, which bounds them (10); the turn of one at a time,
-  its two-minute wait and "another signing took too long" are gone, and a pzsign that hangs no longer holds every other signing.
-- pzpeer: one setup of the light chain for `run`, `sweep` and `netcheck --chain`: `chain_spv_init` takes the program's servers and
-  checkpoint on the main chain when none are given, and off regtest the six-hour age of the tip; `pzpeer sweep` also refuses servers
-  whose last block is more than six hours old.
-- Simpler code, the same function. One generator of the operating system, exported by pzcore (`pz_os_random`), for pzsolve and pzpeer
-  (macOS reads `getentropy`, a Linux kernel without getrandom a checked `/dev/urandom`). `pzpeer run` and `pzpeer node` read their
-  options in one function and set up their node in one (`home_node`); `--store-gb` takes 1 to 1000000 for both. Gone in pzpeer: the
-  requests of the table over a session connection, the alerts `pzpeer node` would print, `store_read`, five knobs of the node that
-  nothing set, the copy of the bootstrap list, the bound on a whole PROVE answer (8 pairs a record bound it already), the second
-  ephemeral keys of a handshake, the fallback fee rate and confirmation target of the chains; one broadcast of bytes; `peers.txt` and
-  `own.cust` written by `sys_new_file`. In pzsolve: one enum for the priority of the GPU threads, the help of `hunt` a constant text, one
-  formatter of the size of a range (the log says `(2^16 keys)`), `list` takes the state from `campaign_state`, `pz_fputs_wrap` breaks
-  at the last space that fits, the rate estimator keeps 3 minutes of samples, the BSGS file code reads and writes one layout. In the
-  engines: the lane kangaroo runs the backward pass of one vector through `kv_bwd_step`, as the pairs do; the two counts of a GPU
-  kangaroo launch are two buffers (`rt_buf_part` and the OpenCL sub-buffer are gone); `PZ_GPU_NK` is kept as one variant code;
-  `PZ_PROF_NOHASH`, `pz_fe_copy` and `tests/t_kernels.c` are gone (`make test` fails on a `.ptx` file that `modules.txt` does not list).
-  Speeds unchanged.
-- Tests and CI: `t_session` waits 6 s for a message that does not come (20 before) and drops two cases that others cover (about 170 s
-  instead of 440), `t_record` takes 3 s instead of 10; the history notes and lists of test cases are gone from docs/NETWORK.md; CI
-  runs the self-test once per job, has no `X86=0` job on x86 (the arm64 job builds the portable engines), and `make test-shani` and the
-  CPU speeds of `bench` fail the workflow when they fail; e2e has no 5-attempt signal loop.
-- pzpeer: `pzpeer sweep` without a node keeps the block headers in `DIR/headers.bin` (`--dir`, default `pzchain`, locked as the folder of
-  a home): fetched the first time, then only the new ones (before, some 50 MB again at every sweep).
-- pzpeer: a light home appends the new block headers to `headers.bin` (51 MB from the new checkpoint) instead of writing the whole file
-  at every block, and writes it whole only after a branch replaced headers it holds; a file of the old checkpoint is replaced. It
-  fetches the headers when it starts, before it joins the network, in as many operations as bring some, and says so (the first time:
-  minutes); a chain still behind says so too.
-- pzpeer: a custodian is passive. It tells the owner that stores a record when other owners have its x, keeps nothing between STORE and
-  PROVE and alerts nobody; the owner proves the record, gets the other owners of the x in the answer, and sends its ALERT with its proof
-  to each of them and to their mailboxes, as before. Gone with the custodian's own alerts: the pairs it remembered having alerted, the
-  records that waited for a proof, the limits of ALERTs and of coincidences of an address block (two rates are left, connections and
-  records) and its jobs. If the owner that proved stops between its PROVE and its ALERT, the other owner hears at its own next republish
-  to every custodian (a week at most).
-- pzpeer: fewer rules with the same safety. A NODES answer may name an address twice and many contacts of one block (a lookup asks 4
-  nodes of a block at most in any case); no limit of records of one owner at a custodian (sixteen identities passed it) and none of
-  relay waits of one identity (an identity costs less than an address); a CLAIM takes no record token (it is the one request of its
-  connection); `HOME/proved` is gone (the counts are by the own point, and the rule of one proved pair a point also holds among pairs
-  alerted together: the first whose partner proves has the point); an output is asked of the node once; the RPC client holds only the
-  calls pzpeer makes; one order of the coins for the scan of a node, the light chain and the payout; the Noise handshake no longer
-  computes the static public key at each connection; a `store.bin` or `own.bin` of another format is refused, not set aside.
-- pzsolve: `-s auto` is refused (`auto` is not a seed; without `-s` a new campaign draws its seed at random as before). A campaign that
-  encrypts no longer writes `requires=1.21.0` (every version that reads the line knows `encrypt_pubkey`). A `dp.bin` of the layouts
-  `PZDP1` to `PZDP3` is refused as a file that is not the campaign's, instead of being set aside. `PZ_KANG_ROUND`: an imposed kangaroo
-  step is compared with the portable one before it is used, as an engine imposed with `PZ_ISA` is. `PZ_BENCH_SCALE` also scales the
-  plain `bench`, and `PZ_CUDA_LIB` is read with the other variables. BSGS on CPUs with AVX-512 IFMA: the batch inversion of a window
-  runs as two interleaved chains (`pz_fev_inv_batch` in pzcore), 10 % less time per window; the other engines are unchanged, byte for
-  byte. `selftest` tests each kangaroo kernel once per device.
-- Simpler code: one function turns core dumps off (`pz_seed_harden`); `cfg_load` and `sched_load` have one error exit; the two forms of
-  `FOUND.txt` share their header; `hunt` verifies the puzzle database with `puzzles_verify`. Gone: the Italian state names of the
-  unreleased versions, the second parse of `--encrypt-pubkey`, the second check of the key id in `decrypt-key`, the comparison of `G`
-  and `T·G` in the header of a BSGS table, `PZ_EXPECT_SHANI` as a variable of the program, `tools/research/seed_assess.c`.
+- A new campaign with `--part` needs `-s` or `--seed-file`, the same on every computer. 1.23.4 drew a seed and printed it in the
+  log; computers started without it each drew their own, and their shares overlapped and left blocks that none scanned.
+- `-s auto` is refused: without `-s` a new campaign draws its seed at random, as before.
+- The seed of a new campaign mixes the generator of the operating system with the generator and the timer of the CPU.
+- Speed. A CPU with AVX2 and without ADX (Haswell) runs the AVX2 lane engines, not the portable code: 2.3 to 2.6 times the keys
+  per second of the linear search, 1.8 times the steps of the kangaroo (on the test machine, not on a Haswell). The scalar step
+  of the kangaroo is 14 to 16 % faster. BSGS with AVX-512 IFMA takes 10 % less time per window.
+- `decrypt-key` opens one `PZENC1:` line per run, the first of the text, and says so when there are more (1.23.4: up to 64).
+- `merge` writes what it merged, and a key it finds, to the log of the campaign.
+- The documents are in `docs/` (they were in `docs/en/`); `docs/TODO.md` lists what is still open.
+- Simpler code, for who works on it: pzcore has the generator of the system (`pz_os_random`), the seed generator, the hex
+  functions and the batch inversion of the lanes; `tests/t_kernels.c` is gone (`make test` checks `modules.txt`); the research
+  tools of abandoned work left `tools/research/`. CI also tests pzpeer and pzsign.
+
+<!-- entries of the current round go here -->
 
 ### Removed
 
-- pzpeer: the exchange of the pieces of the key after the payout. The two homes of a pair never learn the key: the prize is split as
-  before, 45% to each home and 10% to the author, by the two transactions and the joint signature alone. The exchange was the only step
-  after a payout that could cost a home money (a piece given while a coin it did not see was still at the address went to the partner).
-  With it go `HOME/FOUND.txt` of a pair, the wait of 6 confirmations, the look into the mempools of the servers, and the refusal of a
-  light home whose network names no coin. Coins sent to the address after a payout stay under the joint key and are paid out by a later
-  session of the pair, which every start of the home runs. A payout is told by F's tiny coin, which only the second transaction spends
-  along with the prize. Message 24 is left unused; both homes need this version.
-- `tools/fetch_prizes.py`: the table of the creator's coins (`data/prizes.csv`) only loses rows, by hand, when a puzzle is solved.
-- pzpeer, the light chain: the refusal of a "transaction" of 64 bytes. None can be a coin or a spend of a puzzle (a P2PKH transaction is
-  at least 85 bytes), and the check did not cover the form of CVE-2017-12842 that matters, which costs far more than any prize.
-- The "tags once" form of the GPU kangaroo kernel (`KANG_META`, `PZ_GPU_NK` with `m`): on the RTX A2000, the one card that measured it,
-  its best kernel was 1.5 % ahead of `NK` 128 quads, which the tuner picks again, and the other five were 15 to 19 % behind. 19 CUDA
-  modules instead of 25 (the others are unchanged byte for byte), 243 KB less in the executable, and the first tuning of a GPU measures
-  8 kangaroo variants instead of 14 with CUDA and 6 instead of 12 with OpenCL. `PZ_GPU_NK` with `m` is ignored with a warning.
-- Research tools of work that is gone: `tools/research/pz_linear_interleaved.cl.txt` with the `-DPZ_INTERLEAVE=1` of `sass_sched.py`,
-  `sass_energy.py`, `tools/research/sass/` and `kang_schema3f.txt` (in the git history before 1.24.0).
-- BSGS tables of 1.13.0 and earlier (`PZBSGS01`, `PZBSGS02`, 8-byte cells): `hunt` refuses such a `--table` file and says to delete it;
-  the next run builds the table again as `PZBSGS03`, in half the RAM. A table holds no key, seed or progress.
-- The remembered steady speed: the time left no longer starts from the speed of an earlier run of the same configuration or of the
-  tuning run. It appears 3 s after every engine has produced something and is provisional for its first minute, as in BSGS; `doctor` no
-  longer lists those speeds.
-- The messages of the options removed in 1.23.0 (`-H`/`--hash160`, `--new`, `--resume`, `--gpu-api`, `--no-tune`, `--report-interval`,
-  `--checkpoint-interval`, `--isa`, `--prio-gpu`): they are unknown options now, still refused with exit status 2 before anything is made.
-- `doctor --full` (`pzsolve selftest` runs the self-test), and the power plan (Windows) and clock lines of `doctor`; `bench --prio-gpu`
-  (`bench --together` reads `PZ_PRIO_GPU`, as `hunt` does); `stats.csv`; the CPU L2 and L3 cache sizes in `devices` and `doctor`; the
-  variables `PZ_TEST_REPORT_INTERVAL`, `PZ_TEST_KTHREAD`, `PZ_TEST_JUMP` and `PZ_KANG_VERBOSE` (the speeds of the CPU kangaroo steps are
-  debug lines of the log, which `-v` shows).
-- `decrypt-key` opens one line per run: the first `PZENC1:` token of the text (it says so when there are more), not up to 64.
-- `tools/research/kang_block_sched.py`, the model of the block herd, gone with it; the helpers `kang_bytes.py` took from it are in
-  `kang_bytes.py`.
-- The block herd of the GPU kangaroo (`PZ_GPU_NK=4g`, the module `kang4g`): no tuning offered it and it was slower than `NK` 128 quads
-  on the card that measured it. 25 CUDA modules instead of 26; the others are unchanged.
-- The CPU engine `avx512` (scalar curve arithmetic with the 16-lane hash): every CPU that runs it runs `avx512v`, which is 1.7 times
-  faster. The BMI2/ADX copy of the scalar BSGS window, which only ran for the last windows of a claim wherever the AVX2 lanes exist.
-- Dead code: three forms of the GPU hash that no module built, the inversion by a power in the kernels (used by a test only: `t_gpufe`
-  takes 18 s instead of 68), `cpu_scan_reference`, the self-test of the quads kernels on OpenCL devices, which cannot run them.
-- The seed generator's TPM source, caller's source, health tests, 128-bit rule and locked region (`seed.c` from 1024 to 281 lines).
+- The CPU engine `avx512`: every CPU that ran it runs `avx512v`, which is 1.7 times faster. `PZ_ISA=avx512` is refused.
+- Two forms of the GPU kangaroo kernel that measured slower or that no tuning picked: "tags once" (`PZ_GPU_NK` with `m`) and
+  the block herd (`PZ_GPU_NK=4g`). Those values are ignored with a warning. 19 CUDA modules instead of 26; the first tuning of
+  a GPU measures 8 kangaroo variants instead of 14 with CUDA, 6 instead of 12 with OpenCL.
+- BSGS tables of 1.13.0 and earlier (`PZBSGS01`, `PZBSGS02`): `hunt` refuses such a `--table` file and says to delete it; the next
+  run builds the table again, in half the RAM. A table holds no key, seed or progress.
+- A `dp.bin` of 1.9.0 and earlier (`PZDP1` to `PZDP3`) is refused: move it away. 1.23.4 set it aside and started a new one.
+- The remembered speed: the time left no longer starts from the speed of an earlier run or of the tuning. It appears 3 s after
+  every engine has produced something and is provisional for its first minute. `doctor` no longer lists those speeds.
+- `doctor --full` (`pzsolve selftest` runs the self-test), the lines of `doctor` on the power plan and the clock, the CPU cache
+  sizes in `devices` and `doctor`, and `bench --prio-gpu` (`bench --together` reads `PZ_PRIO_GPU`, as `hunt` does).
+- `stats.csv`, and `PZ_KANG_VERBOSE` (the speeds of the CPU kangaroo steps are debug lines of the log, which `-v` shows).
+- The messages that told what replaced the options removed in 1.23.0 (`--new`, `--resume`, `-H`, `--gpu-api` and the others):
+  they are unknown options now, refused with exit status 2 as before.
+- The Italian documents (`docs/it/`).
 
-- pzpeer: the claims a node keeps are found and added through a table by the index of the block (near the 2^21 claims of a full
-  `claims.bin` a new claim moved half of a sorted array, 4 ms; now about 1 µs), and the store of records opens about twice as fast
-  (a full one of 2^27 records in about 50 s instead of about 2 minutes): its index is keyed by SipHash-2-4 under a key drawn at every
-  start, so that records or identities chosen to land in one place cannot slow it down, the owners are counted by their number, and
-  the table is made at its size at once. `claims.bin` and `store.bin` do not change.
-- pzsolve: a new campaign with `--part` needs `-s`, the same on every computer of the split. Without it each computer drew a seed of its
-  own, and the shares overlapped and left blocks that none of them scanned (about a quarter of the range with two computers), each one
-  ending "scanned in full". `merge` writes what it merged, and a key it finds, to the log of the campaign.
-- The AVX2 lane engines (linear `avx2v`, the AVX2 lanes of the kangaroo and of BSGS) and the AVX2 hash of pzcore are built without ADX and
-  need AVX2 and BMI2 only: a Haswell, which has no ADX, runs them instead of the portable code (2.3 to 2.6 times the keys per second of
-  the linear search and 1.8 times the steps of the kangaroo, on the test machine). pzcore: `pz_cpu_has_avx2` is AVX2 and BMI2, and the
-  new `pz_cpu_has_adx` adds ADX, which the MULX/ADX code (`avx2`, `shani`, the BMI2/ADX kangaroo step and BSGS windows) and AVX-512
-  require. Elsewhere the speed is unchanged.
-- pzpeer: a publish, a lookup and the light chain do less work: the mailbox code without its dead branch, no second check of the answer
-  types that `exchange` checks, the height of the light chain asked of the servers every 10 seconds at most for all the sessions (before,
-  each session every 15 seconds), a wait that got no answer asks again once a minute. The fee rates of a refused session are given in
-  sat/vB. The fuzzer of hostile input also takes records, claims of blocks and network files.
-- Simpler code: pzsolve reads the name of a mode in one function and checks `-m` when the options are read, sets the address of a campaign
-  once, counts the work of a session (`run_session_units`) and the kangaroo's workers in the run; the two linear engine templates share
-  `engine_common.inc`, the three lane templates take their conversions from `fev_chain.inc`, and `selftest` checks the hash lanes with
-  the quick check. pzpeer: one function gives a task of the home its chain (`home_chain`), one checks a payout script
-  (`btc_script_standard`), the hook that let a test hold back the second transaction is gone, and `main` makes, checks and locks the
-  folder before the home starts.
-- pzsolve: a stop logs `stopping: saving the state and the walkers (Ctrl-C again quits without them)`, and the end of the input of
-  `--stop-with-input` logs why. The kangaroo CPU step is chosen from three interleaved samples of each form (one sample could pick the
-  slower form for a whole run after a busy moment).
-- pzpeer: one function writes a file whole or not at all (`sys_new_file`), one stops a child (`sys_proc_stop`), one reads the optional
-  lines of a network file (`netfile_opt`), one tells the owner (`home_say`); `pzcore` keeps the only hex functions and SHA-256 padding.
-- pzpeer: a publish stores to 16 custodians at a time, and the republish sends `own.bin` in the order of the keys, 65,536 records at a
-  time: a batch of 255 records reaches about 9 custodians at 1000 nodes instead of about 695. The jobs of a node take turns by kind,
-  oldest first (before, its own alerts always came first). PROVE carries up to 8 records, and a session starts with `S_SECOND`: the
-  prologue is `pznet5`.
-- Faster scalar engines: the batch inversion multiplies in two interleaved chains (a quarter less time with BMI2/ADX, a tenth
-  without), and the straight-line addition and subtraction are used on every x86-64 build, not only with BMI2/ADX. Measured on one
-  thread: kangaroo step BMI2/ADX 9.4 to 10.9 M steps/s, portable 7.2 to 8.2 M; linear baseline 4.62 to 4.74 M keys/s, avx512
-  10.2 to 10.6 M. The lane engines (avx2v, avx512v, avx512i) invert in lanes and are unchanged.
-
-### Security
-
-- pzpeer: a key found alone is swept without a node of one's own, whatever its address, and never in part. The servers' headers start
-  at block 338688, the first of the difficulty period in which the coins of the puzzles begin (January 2015): every coin ever sent to a
-  puzzle address is above it and is proven like any other, so the checkpoint never moves and no table is made again (a deposit of any
-  size, at any time, is seen by a home with a node and by one without alike). `pzpeer sweep` and the solo payout of a home take every
-  coin worth its input in one transaction, up to the 675 inputs of a standard transaction (before, the 16 largest, with the advice to
-  send the rest once the first was in a block, when whoever read the public key in it would have taken them). A sweep makes no
-  transaction when the chain did not answer about every coin: a named coin no server gives, no answer about the address, a node whose
-  scan failed (before, a node went on with the named coins alone), or, for `pzpeer sweep`, a coin worth its input that a server lists
-  and no server proves, which the refusal names with the server. The table of the program names only the coins the creator put at
-  each open puzzle, three a puzzle (`data/prizes.csv`, 231 coins of 77 puzzles; `pzpeer netcheck N` lists them): history, which never
-  changes, and the defence of a home whose servers all hide the prize; the fingerprints do not change.
-- pzpeer: a malformed `prize=` line of a network file is reported.
-- pzsolve: an encrypting campaign that ends between the find and the deletion of its search (a second Ctrl-C, `kill -9`, a power cut)
-  no longer keeps its seed and its state for ever: the next `hunt` or `merge` of the campaign deletes them before it shows `FOUND.txt`
-  (before, both showed it and returned at once). On Windows a console closed, a logoff or a shutdown at the find waits for the deletion
-  (before, the program told Windows it was done before it deleted anything). The other copies of the seed in memory go with it: the
-  text of `-s` and `--seed-file`, the order of the blocks, the copy of BSGS and the start key of a shared walk.
-- pzpeer, the payout: the payouts that did not pay are also counted for the home on the network, for ever, under its identity: at 10 it
-  tries no more there, and says to move `home.seed` away (before, only by own point: each later point of a walk that met a partner's
-  gave that partner 5 more tries, each a fee and a tiny coin from the prize, and a partner F that stopped after the first transaction
-  gained by it; every point also left a line in `failed-signings`, and at 1024 lines the home signed nothing more). The tiny coin is
-  sized by the lower of the two rates the homes propose, at half the rate of the session at least, so that F still cancels at that rate
-  (before, a partner F that proposed 4 times the other's rate got a coin 4 times as large).
-- pzpeer: the failed signings of a home on a network are also counted for ever, under its identity: at 64 it signs no more there and
-  says what to do, a new home seed (each new point of a walk that had met another gave the partner three more failures on the same
-  secret, as the pieces of those points differ by sums of public jumps, and only the count of the network, which starts again every 30
-  days, bounded them).
-- pzpeer: an ALERT without the proof of its first record is refused, and an owner takes from a mailbox only the pairs that bring the
-  other owner's proof: a stranger, or a mailbox, can no longer make an alert of a point it does not hold. An owner proves every record a
-  custodian says `COINCIDENCE` for, 8 in a PROVE, and a custodian says so for each: copies planted on eight other records of an owner
-  can no longer take the places of a real coincidence at every republish. An owner a custodian takes costs its address block 256 record
-  tokens (a record the custodian does not keep, at a full custodian, costs one, and a PROVE one a record): filling the owners of a custodian takes a block as long as filling its records, about a month (before 7 hours, after
-  which no new home could store there, for ever). A lookup asks the contacts of its own table whatever their address block (before,
-  four names that fail, placed in the block of a node it knew, kept it from that node). A connection gets 2 seconds for its handshake
-  and its request together (before, 2 each).
-- pzpeer: the answer to PROVE gives every other owner of the x, up to 8, the newest first, and a custodian keeps a record that its owner
-  proves also past the 8 owners of its x, up to 16: copies planted before the real record, which their makers cannot prove, can no
-  longer hide a coincidence (before, 7 copies at a custodian made the next owner of the point hear of the copies only, and 8 kept the
-  owner's record out); the owner takes from that answer only the pairs of the records it proved, at most 8 each (before, any 64 pairs of
-  any of its records). The alert jobs of one address block hold 8 places in the queue, retries included, and the other
-  owner is looked up once a job (before, one address kept a real alert behind up to 1024 forged ones). 6to4, Teredo and every other
-  address that is not local count by their /24 or /32 block (before, one IPv4 behind 6to4 had 2^80 blocks). A node of a linear search
-  takes no records, ALERT, PROVE or POSSESS, and has no `store.bin` (before, anyone could fill its 5 GB).
-- pzpeer: an alert whose job waits in the queue is no longer pushed out of the table of alerts by a flood (before, two address blocks
-  whose forged alerts made slow jobs pushed every real alert out before its turn); an alert has one job at a time. A known contact moves
-  to a new address only after its old one failed (before, a node that named it at an address of its own, passing the bytes on, took its
-  place in the table and could cut it out later). A mailbox answers `MBOX_GET` only to its owner (before, anyone read the points of
-  anyone's coincidences). A node of a linear search relays nothing.
-- pzpeer: one pzpeer a folder: `run` and `node` hold `DIR/lock` while they run, and a second one on the folder stops at once (before,
-  two wrote over each other's records, journals and sessions). On Windows the folder gets an access list of the user, by the user's own
-  identity, and the system: one made from an elevated shell no longer shuts out the same user without elevation, and a folder made by
-  hand is made private too.
-- pzpeer, the light chain: each Electrum server has one minute for all its calls of an operation, its headers included (before, a minute
-  again for every coin it did not list: a server answering each call just in time, with 256 coins of dust sent to the puzzle address,
-  held every chain call of the home for hours, and every payout through servers failed); a server that announces blocks it cannot show
-  is left alone for ten minutes. A spend is looked for in the whole history after the coin, within that minute, and what each
-  transaction spends is kept from one look to the next (before, the oldest 256 entries: dust sent between a coin and its spend hid the
-  spend, and one lying server kept a spent coin in the first transaction).
-- pzpeer: a home whose pzsolve finds the key on its own also waits for a second transaction it signed with a partner that is in no block
-  yet (before, its own transaction could replace that payout in the mempools, and with it the partner's share). What a session tells
-  the partner when it stops no longer says where this home's node or pzsign is.
-- pzsolve: an encrypting campaign that finds its key keeps `FOUND.txt` and `campaign.conf` without its seed, and deletes every other file
-  of its folder: the state and its copy, the points, the walkers, the near misses, the statistics, `session.txt`, the reports, the log
-  and the lock, and anything else that is there (with a copy of the seed, which every other computer of a `--part` split holds and `-s`
-  leaves in the shell history, the progress they kept gave the key back in under a second). No last report is written and the panel
-  leaves no last frame; a file that cannot be deleted is named in an error; `info` says that the campaign keeps nothing else; the exit
-  status of `--on-found` is then on the terminal only. A campaign with `--part` no longer prints its seed at every start.
-- pzsolve on Windows: the folder of a campaign is its owner's alone, as on Linux and macOS: an access list of the user and the system that
-  takes nothing from the folder above (a folder made under `C:\` let every user of the machine read the key and the seed and change
-  `campaign.conf`). A folder that another user made is refused; the folder must be on NTFS.
-- pzpeer: the failed signings of a network count for 30 days from the first of them, then start again; those of an own point
-  count for ever, as before. A partner that spoils its messages could stop an honest home on a network for ever; now for a month at most.
-- pzpeer, before a network with real coins (docs/NETWORK.md; the prologue is `pznet5`, so earlier versions do not talk to this one):
-  - F, the party whose tiny coin goes into the second transaction, comes from the point and the two types of the pair, which the walks
-    fixed: a home could choose its part with a new identity (about two tries).
-  - A coincidence is told only to an owner that proves its record (`COINCIDENCE`, then `PROVE`, a proof for that custodian), and the
-    custodian alerts nobody itself: a copy of another home's point alerts nobody. The answer gives the owner the pairs at once, from a custodian of its own
-    point, so mailboxes that nodes placed near their key keep from a home cannot hide its coincidences for more than a week.
-  - The fee rate comes after the proofs (`S_FEE`), and the chain is asked only then: a stranger's hello made a home ask its chain.
-  - Each operation of the light chain has 60 seconds per server in all; the limits by address block live in a table keyed with a secret
-    (FNV let chosen blocks push each other out, back to a full share); at most 8 queued custodian alerts for the records of one block;
-    256 waiting places and 32 relays at a relay; the transaction IDs of the BitTorrent client carry a secret of the round; 6to4 and
-    Teredo addresses are not public; descriptors are closed on exec from their birth (Linux) and a child gets only its own (macOS);
-    the folder of a home on Windows is for its owner alone; the router is asked to close the port at the end.
-  - A pair waits no longer for a first transaction whose coins were spent by another (an old copy of it with other signatures): two
-    blocks after, it gives up and tries again. The rule "one point, one proved pair" is kept on disk (`proved`). With an own node, a
-    first transaction that a reorganisation put back in the mempool is no spend in a block. pzsign checks every signature of a batch
-    before it stops on a bad one, so the time does not tell which one it was.
-- pzpeer, the shared linear search: a claim needs half the average number of proof keys (a false claim costs half a block, not a
-  quarter); a custodian keeps another owner's claim of a block only when it brings a proof key the claims it holds lack, so a claim
-  copied under a new identity, which costs no scan, is not kept; when every block looked at is claimed, the one whose claims show the
-  fewest proof keys is scanned again, never one of the home itself; `--part` after `--` is refused (half a block would be claimed).
-- pzpeer: a light chain whose servers show no coin at the puzzle address no longer makes the home take the prize for gone and stop its
-  search: an empty answer of servers proves nothing (they may hide the coins), and a later session asks again.
-- CI: the actions are named by the hash of their commit; `check_binary.sh` checks each Windows program against the DLLs it needs.
-- `dp.bin` of a kangaroo campaign, whose distances lead to the key, is made for the user alone (mode 0600), as `FOUND.txt`
-  already was.
-- The two-party payout, after a review of the signing (docs/NETWORK.md 7.5): a payout counts from the signing of its first
-  transaction until it pays, at most 5 on one own point, and a partner's fee rate more than 4 times the home's own is refused: a
-  partner could make the pair try for ever, each try paying a fee and a tiny coin from the prize. Only F gets a tiny coin, and the
-  second transaction splits the prize and that coin half each (S's coin was never spent again). P2 that gave all its messages and
-  only lacks P1's signatures ends with a frame of its own (0x84) and counts no failed signing: a partner that kept them could use up the
-  home's count for free. pzsign verifies the signatures before it sends them. A pair out of tries gives its slot back.
-- The fixes of 1.23.4 (below), and with them: an encrypting campaign that finds the key deletes `near.txt` too, whose last lines are
-  keys next to the key; `near.txt` is never opened through a link; the folder of a home or node of pzpeer must not be a link.
-- pzpeer: a custodian keeps the owners of at most one record in 256 it may hold, and 1024 more: identities cost little, and their table
-  grew in memory without a bound. A hello longer than any real one is refused before it takes a place among the sessions (it kept one
-  until a restart). The password of `--rpc` is blanked in the list of processes (`--rpc-cookie` stays the better way). The fee rate of
-  the Electrum servers is their lower median, so that one server of two cannot raise it.
+<!-- entries of the current round go here -->
 
 ### Fixed
 
-- pzpeer: `run --puzzle N`, `node --puzzle N` and `netcheck N` refuse a puzzle whose key is in the table (solved: a home would search
-  for a key everyone has). Before, they made a network for it.
-- pzpeer, the session: the two homes build the first transaction from the coins of the puzzle they both see (`S_COINS`, the outpoints
-  each sees): two chains a block apart, or a coin that came to the address in a block during the session, gave two first transactions,
-  and anyone could keep that up with a coin a block. A second transaction whose outputs are all spent settles the payout also for a
-  home that never saw its block, or that keeps a replacement of the one that was mined (before, a home stopped before that block took
-  it for void). F's sweep of its tiny coins
-  takes only coins worth more than their input (before, dust sent to its coin key made the sweep cost more than it held).
-- pzpeer, the payout: a second transaction that waits at a fee rate the chain no longer takes is replaced. When its two coins are still
-  unspent and it pays less than half of what the rate of a later session gives, both homes sign it again at that rate, from the same
-  coins to the same outputs, and it replaces the old one in the mempools (its inputs signal replacement, BIP 125). Whichever of the two
-  is mined pays the same split, and no try of the payout counts. A home whose own is in no block takes the partner's when it spends the
-  same coins at a higher fee. Before, such a transaction waited for ever, sent again at every block.
-- pzpeer: an alert of a coincidence whose two proofs did not meet within a day is forgotten, and the pair is a new alert when it comes
-  again: the other owner's ALERT, a mailbox, the custodians at the next republish. Before, it was refused as for a wrong proof, and
-  nothing of that pair counted any more until a restart: two homes that do not listen, one of them away for a weekend, never started
-  their session.
-- pzpeer: an alert is done, and its session starts, only once the other owner or one of its mailboxes took this home's proof; a post
-  that reached nobody is sent again at the next try. Done, the alert still sends that proof every hour for the rest of its day, for a
-  mailbox that lost it (the daemon is told once). Before, the alert was done after one post, taken or not, and the proof was never sent
-  again: the other home, if it did not listen, never heard of the pair.
-- pzpeer: a mailbox that has no more room, for one owner or in all, pushes out the oldest pair at the x that has the most pairs. Whoever
-  holds one point can pair it with records under any names, but only at that x: such a flood now pushes out its own pairs, and needs
-  about one point, a walk, for each pair it would push out. Before, the oldest pair went: 64 pairs at one point emptied the mailbox of a
-  home, and 4096 the whole mailbox.
-- pzpeer: a lookup told of a node at an address where it is not, before its real one, asks it at the real one too, and a failed
-  exchange counts against a contact of the routing table only at the address the table has for it. Before, the first address named was
-  the only one, and a failure at any address counted: one hostile answer could make the search for a home fail, and answers that named
-  a known node at addresses where nobody listens could drop it from the table.
-- pzpeer: from the answer to PROVE the owner takes at most 8 pairs for each record it proved (before, 8 times the records proved, in all,
-  so a lying custodian could bring 64 alerts of one record).
-- pzsolve: a key that could not be saved (`FOUND.txt` not written, or the key not encrypted) is no longer reported as found:
-  `report.txt`, `status.json`, `list` and `info` say `STOPPED` (before, `FOUND` and "KEY FOUND: see FOUND.txt", a file that did not
-  exist). No state written after it has its block as scanned, the checkpoint of the minute included (before, one taken at that moment
-  could, and the next start skipped the key); the progress of the session up to the find is saved.
-- pzsolve: after an encrypted find, the same `hunt` command with its `-s` (which a `--part` campaign needs) shows `FOUND.txt` (before,
-  "the given seed does not match", exit status 2: the seed had been forgotten), and `where` says that the visit order went with the seed
-  (before, it printed an order made from the zero seed).
-- pzsolve, linear search: after the canary gives keys back, a checkpoint that fails is tried again every 5 seconds until the state and
-  its copy are on disk (before, the state kept those keys as scanned until the checkpoint of the next minute, and its copy longer).
-- pzsolve: the warning of a `PZ_GPU_NK` that is not allowed lists the herds in L2 on CUDA too (allowed, and not listed), and says that
-  they take no `m`.
-- pzpeer: a second transaction the partner gives again is taken by its signatures, not by the payout addresses of the day (a home that
-  had changed its payout address refused it). The
-  light chain finds the spend of a coin in a transaction of any shape (one with more than 16 inputs or outputs was taken to spend
-  nothing). A custodian that left a PROVE unanswered during a republish gets those records again at the next one, not a week later.
-- pzsign: its selftest crashed now and then on Windows. It is the only place where two parties share a process, as two threads, and
-  ThreadSanitizer showed both filling the cache of algorithms of OpenSSL at their first use of HMAC, and both writing one global flag:
-  the first use is made before the second thread starts, and the flag is one a thread. A session is one party a process, as before.
-- pzpeer, the session: F reads the coins of its tiny coins while `S_ALIVE` goes to the partner (with a node, a scan of the whole set: S gave
-  up as soon as F's node was four minutes slower than its own, at every session of the pair). A payout of coins that came to the address
-  after the payout keeps its own second transaction (before, the record kept the height of the payout before, and a later session
-  neither sent the new second again nor saw it void: the coins stayed under the joint key). A chain that does not answer is no longer read as a payout that went elsewhere. A second transaction kept
-  in `HOME/paid` and in no block yet is sent again every ten minutes by the home itself while its pair has no session.
-- pzpeer: the files of a home, the cookie of bitcoind, `headers.bin`, `peers.txt` and `/dev/urandom` are not inherited by the programs
-  pzpeer starts; `dp.bin` and the cookie are read without a buffer of stdio (the distances and the password only in buffers that are
-  wiped). The files it may have open are raised to 4096 where the system allows (macOS gives 256, fewer than the sockets of a busy
-  relay). The maintenance thread sleeps on the clock that only goes forward (a clock set back stalled it as long). Two bootstraps at once
-  no longer write `peers.txt` together. A start that fails says why (the port in use, the threads), instead of "cannot listen" for every
-  cause.
-- pzsolve, the kangaroo: a key whose `FOUND.txt` could not be written, or that could not be encrypted, is found again by the same command:
-  the point that solved it goes to `dp.bin` too (before, its walker was saved on that point and never reported it again). `dp.bin`
-  reaches the disk at every checkpoint (it was only flushed, while `herd.bin` was synced), and on Linux and macOS a durable rename syncs
-  its folder too. A checkpoint or report that keeps the disk busy more than 15 seconds is no longer taken for a suspension of the system.
-- The quick check of a CPU engine planted one key, on one side of the centre of one window: an engine that missed the keys above the
-  centre, or every lane of a vector but one, passed it. It now plants a key in every window and at every position where a window takes
-  its own branch, a few milliseconds per engine. An autotune in which no engine passes stops and says so (before, it used the portable
-  one anyway).
-- GPU, linear search: a block whose first centre is the point at infinity was taken for an error of the device (a recovery, the device
-  given up after four): the CPU scans it again; a block scanned again on the CPU reports its near misses once (before, twice); a recovery
-  builds the linear program once. GPU, kangaroo: a restart the device does not take is a device error; a distinguished point of a walker
-  outside the herd is dropped, not inserted without its species. OpenCL: launches are rounded up to a multiple of 64 work-items (a block
-  at the end of the range or the herd of a small range left the driver work-groups of 1 or n); the runtime is loaded once whichever
-  thread asks first; a device whose compiler refused the inline assembly builds without it from then on. macOS arm64: the SHA-256
-  instructions are no longer probed with a sysctl that macOS 11 lacks: every arm64 Mac has them.
-- t_dht: the relays done are counted on every node that listens. A channel relayed by the eviction node or the late node, as the slot
-  picked them, failed the test (seen once on macOS).
-- pzpeer: the owner takes the answer to PROVE (an MBOX, not the type of the request + 1; before, it refused it and counted the custodian
-  as failed, so it never heard of its pairs from a custodian of its point). One PROVE goes to each custodian with every record it said
-  COINCIDENCE for, at most 8 (before, a custodian that said so for every record and then kept silent held the home 10 s a record). A
-  publish no longer waits for a republish under way: no lock is held across a connection. `pzpeer node` on a linear network shows the
-  claims it holds.
-- pzpeer, the shared linear search: a block whose index needs more than 64 − blockbits bits could not be claimed (with blocks of 2^44
-  keys, 63 of the 64 million blocks of puzzle 71): the blocks are those of the range, `block_range` in one place. The home keeps the
-  blocks it scanned in `own_claims.bin`, a file of claims as the custodians keep (a write cut by a crash hid every claim after it; one
-  in `claims.bin` stopped the node from starting: it is cut there now), sends its claims again from two minutes after a start, one a
-  turn of its loop (before, only after a day without a stop, all at once), keeps a block with too few proof keys as scanned without
-  claiming it, and no longer saves the block it was picking when it is stopped. `claims.bin` opens with one sort (it was quadratic).
-- pzpeer, the session: the second transaction is kept on disk as soon as it is signed, and every session of a pair starts with what
-  each side has of it (`S_SECOND`): a home stopped before its block, or one that lost its record, is still paid (before,
-  the two homes failed at every try). The transactions of a payout and the cancel go to the chain again at every block; S stops waiting
-  for the second transaction once F's cancel is in a block (before, 144 blocks); a wait asks the chain once a block. A pzsign that does
-  not start counts no try of the payout, and the session says why and tells the partner (before, an empty reason); `pzpeer run` checks
-  `pzsign version` at its start. F's tiny coins left by earlier sessions of a pair go to its payout address once no
-  second transaction can take them. A line of `failed-signings` without its date that is at the limit gets its date. pzpeer stops
-  pzsolve within a minute, then interrupts it, then kills it (before, it could wait for ever). With Electrum servers each server has its
-  own minute for its calls of an operation (a slow first one used it for all).
-- pzsolve: the kangaroo no longer throws away its saved walkers when a start ends before they move (no compute device, an interrupted
-  GPU self-test or kernel build, a `dp.bin` it cannot use): `herd.bin` is taken by any later session of the same `--node`, and removed
-  once its walkers walk, so a run that does not stop well still leaves none. The line that says how to resume a kangaroo gives its
-  `--node`, and a resume with another one is told. `--near` is refused outside the linear search, and given late it warns that the
-  keys already scanned have no near misses; the state is taken before `near.txt` is synced. The signal handler and the
-  `--stop-with-input` thread no longer reach the run once it is freed.
-- The test of the session no longer hangs one time in about 500 (the case of an old copy of the first transaction waited for a
-  moment that a fast block could skip); a case that runs more than 5 minutes fails with its name.
-- The time estimates of a campaign of the shared network (pzsolve, and the network line of pzpeer) take the measured cost of its
-  walk, 1.18·√W (net-06), not the 1.06·√W of a campaign alone: they were about a tenth short.
-- `--near`: the near misses are on the disk before the blocks they prove are recorded as scanned (a power cut left blocks marked
-  as scanned with their near misses missing).
-- pzpeer: a session asks its chain and its fee rate before it opens the channel, so that its hello reaches the partner within the 2
-  seconds a new connection is given (with Electrum servers it came later, and the session failed). A side waiting at a relay takes the
-  partner's own connection if it comes meanwhile. The contacts of `peers.txt` are tried before the addresses found in the table of
-  BitTorrent, which could push them out. The records go again at the first contacts after none only when one went to no other node
-  meanwhile (not after every outage). The own alerts of a node come before those it sends as a custodian, and an alert that finds the
-  queue full is tried again with the next record of the pair instead of an hour later. Under `nohup` the terminal closing no longer
-  stops pzpeer. On macOS a new seed, the state of a session and the custody reach the disk itself (`F_FULLFSYNC`).
+- A key that could not be saved (`FOUND.txt` not written, or the key not encrypted) was reported as found: `report.txt`,
+  `status.json`, `list` and `info` said `FOUND`, and a checkpoint taken at that moment could record its block as scanned, so
+  that the next start skipped the key. They say `STOPPED`, and no state has that block as scanned. The kangaroo finds such a
+  key again with the same command (in 1.23.4 a new session walked another way).
+- After an encrypted find, the same `hunt` command with its `-s` shows `FOUND.txt` (1.23.4: "the given seed does not match"),
+  and `where` says that the visit order went with the seed (1.23.4 printed an order made from a seed of zeros).
+- `dp.bin` reaches the disk at every checkpoint (it was only flushed). A checkpoint that keeps the disk busy for more than 15
+  seconds is no longer taken for a suspension of the system.
+- The quick check of a CPU engine planted one key in one window: an engine that missed the keys above the centre of a window, or
+  every lane of a vector but one, passed it. It plants a key in every window and wherever a window takes a branch of its own.
+  When no engine passes, the search stops and says so (it went on with the portable one).
+- The CPU step of the kangaroo is chosen from three samples of each form, taken in turn: one sample could pick the slower form
+  for a whole run after a busy moment.
+- GPU: a block of a linear search whose first centre is the point at infinity was taken for an error of the device (the CPU
+  scans it now); an OpenCL launch is rounded up to a multiple of 64 work-items (the last block of a range left the driver
+  work-groups of 1), and a device whose compiler refused the inline assembly builds without it from then on. macOS on arm64:
+  the SHA-256 instructions are no longer probed with a sysctl that macOS 11 lacks.
+
+<!-- entries of the current round go here -->
+
+### Security
+
+- An encrypting campaign that finds its key keeps `FOUND.txt` and `campaign.conf` without its seed, and deletes every other file
+  of its folder. 1.23.4 left the reports and the log, which say how far the search got: with another copy of the seed (every
+  computer of a `--part` split has one, and `-s` leaves one in the history of the shell) that gave the key back in under a
+  second. No last report is written, and the exit status of `--on-found` is on the terminal only.
+- If the program ends between the find and the deletion (a second Ctrl-C, `kill -9`, a power cut), the next `hunt` or `merge` of
+  the campaign deletes the files before it shows `FOUND.txt`. On Windows a console closed at the find waits for the deletion.
+- A `--part` campaign no longer prints its seed in the log at every start, and at an encrypted find the copies of the seed in
+  memory are wiped.
+- Windows: the folder of a campaign is its owner's alone, as on Linux and macOS. A folder made under `C:\` let every user of the
+  machine read the key and the seed and change `campaign.conf`. A folder that another user made is refused, and the folder must
+  be on NTFS.
+- `dp.bin` of a kangaroo campaign, whose distances lead to the key, is made for the user alone (mode 0600), as `FOUND.txt` is.
+
+<!-- entries of the current round go here -->
 
 ## [1.23.4] — 2026-11-14
 

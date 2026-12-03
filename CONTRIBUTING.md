@@ -1,16 +1,26 @@
-# Contributing to pzsolve
+# Contributing
 
 Bug reports, benchmark results from your hardware, documentation fixes and patches are welcome. For anything larger than a small fix,
-open an issue first so we can agree on the approach.
+open an issue first so we can agree on the approach. A weakness that could cost someone a key or a prize does not go in a public
+issue: see [SECURITY.md](SECURITY.md).
 
-* `pzsolve selftest` and `make test` must pass, and new behavior needs a test.
-* A change to the documentation must pass `tools/check_docs.sh`: every relative link of every `.md` file must resolve. The CI runs it,
-  and so does `tools/verify.sh`.
-* `tools/verify.sh` runs the full battery: AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, Valgrind, a re-check of the puzzle
-  database, the end-to-end tests, the aarch64 build under QEMU and the Windows exe under Wine, in sections that run at the same time
-  (`-j N` to choose how many; `docs/RELEASING.md` lists the steps). The GPU kernels are tested bit by bit against the CPU on pocl
-  (OpenCL on the CPU) and, for CUDA, with a simulated driver (`tests/mock_cuda`).
-* One topic per pull request, in the style of the surrounding code (C11, no external dependencies).
+* **Tests.** `pzsolve selftest` and `make test` must pass; after a change to pzpeer also `make peer-test`, after one to pzsign
+  `make signer-test`. New behavior needs a test, and a fix a test that fails without it.
+* **Three systems.** The code builds without warnings on Linux, macOS and Windows (`make windows` cross-compiles pzsolve and pzpeer
+  with MinGW-w64).
+* **The full battery** is `tools/verify.sh` (`docs/RELEASING.md` lists what it runs): the sanitizers, Valgrind, a re-check of the
+  puzzle database, the end-to-end tests, the aarch64 build under QEMU, the Windows programs under Wine, and the GPU code through a
+  simulated CUDA driver (`tests/mock_cuda`). The CI adds pzpeer and pzsign under the sanitizers and a network on a Bitcoin Core in
+  regtest.
+* **Code.** C11 in the style of the code around it, with short comments in plain English that say why. Of two versions that do
+  the same, the shorter and clearer one. pzsolve needs libc only; pzpeer adds the copy of libsecp256k1 in `lib/secp256k1`; pzsign
+  is C++ on the copy of cb-mpc in `signer/vendor`.
+* **Texts.** Everything is in English. A message says what happened and, when the user must act, what to do, in lines of at most
+  80 columns; explanations belong in the documents.
+* **Documents.** They say what the program does now, not how it got there. A change that a user sees gets an entry in the
+  unreleased section of `CHANGELOG.md`, and what a change leaves open goes to `docs/TODO.md`. `tools/check_docs.sh` must pass: every
+  relative link of every `.md` file resolves.
+* One topic per pull request.
 * Do not copy code you cannot license under the terms below, nor code from other puzzle tools unless its license allows it.
 
 ## License of contributions
