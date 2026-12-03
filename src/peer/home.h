@@ -13,7 +13,7 @@
 #include <stdio.h>
 
 #define PZSOLVE_STOP_MS 60000      /* a stopped pzsolve saves its state (the walkers of a GPU too) within this, or is interrupted */
-#define HOME_COLS 80               /* the width of what pzpeer writes to a terminal */
+#define HOME_COLS 79               /* what pzpeer writes to a terminal: a line of 80 adds an empty one on some consoles */
 
 /* Text to a terminal, in lines of at most HOME_COLS columns broken at its spaces, those after the first `hang` columns in; a newline in
  * the text starts a first line again. A word too long for a line (a path, a key) is not broken: it gets a line of its own. Every message

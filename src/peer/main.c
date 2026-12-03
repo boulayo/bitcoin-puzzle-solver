@@ -223,7 +223,7 @@ static int cmd_netcheck(int argc, char **argv)
              nf.solved ? " (solved)" : "", nf.chain, pz_u256_to_hex(&nf.start, a), pz_u256_to_hex(&nf.end, b), kind, fp);
     home_wrap(stdout, 13, text);
     if (chain) return netcheck_chain(&nf);
-    for (int i = 0; netfile_opt(&nf, "prize", i, line, sizeof line); i++) printf("%s%s\n", i ? "" : "named coins (txid:output:satoshis)\n", line);
+    for (int i = 0; netfile_opt(&nf, "prize", i, line, sizeof line); i++) printf("%s%s\n", i ? "" : "prize coins (txid:output:satoshis)\n", line);
     return 0;
 }
 

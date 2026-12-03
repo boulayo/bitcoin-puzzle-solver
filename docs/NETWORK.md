@@ -852,7 +852,7 @@ also shows as spent after a reorganization that left the first transaction out f
 
 pzsign runs the two-party ECDSA of cb-mpc, Coinbase's library (after Lindell 2017; MIT; a copy in `signer/vendor` with two changes
 for Windows). pzpeer starts one `pzsign sign` for each signing (`src/peer/signer.c`), gives it the job and relays its messages to the
-partner's pzsign (7.5, step 5). [signer/README.md](../signer/README.md) has its frames, its job and its envelope byte by byte, its
+partner's pzsign (7.5, step 5). [signer/README.md](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/signer/README.md) has its frames, its job and its envelope byte by byte, its
 steps and its tests. What a session rests on:
 
 - **The job** names the party (0 or 1), the party that is P1 of the protocol, the signing id, the own piece (that of party 0 includes
@@ -1246,11 +1246,12 @@ homes alike that is the end about one time in two. To see the session every time
 wild ones, `PZ_TEST_HERD=tame` and `PZ_TEST_HERD=wild` in the environment of pzpeer (pzsolve reads it; for tests): neither finds the
 key alone.
 
-The size to take. The two homes make about `2^(N/2 + 1)` jumps between them (`pzsolve bench` tells the jumps a second of a machine):
-seconds on puzzle 48, some hours on puzzle 90 with two graphics cards. The network of a solved puzzle N has `max(8, (N - 1) / 2 - 22)`
-zero bits: about three million points a home in the whole search, whatever N, so a search of an hour publishes under a thousand a
-second. On a puzzle the machines search in a few minutes a home finds its points faster than it publishes them (it says so): the
-other sees its walks late, and the session comes later than the walks met. Up to about 50 bits that is still within a minute.
+The size to take. The two homes make about `2^((N + 1) / 2)` jumps between them, twice the square root of the range (`pzsolve bench`
+tells the jumps a second of a machine): seconds on puzzle 48, some hours on puzzle 90 with two graphics cards. The network of a solved
+puzzle N has `max(8, (N - 1) / 2 - 22)` zero bits: a few million points a home in the whole search, whatever N, so a search of an hour
+publishes a thousand or two a second. On a puzzle the machines search in a few minutes a home finds its points faster than it
+publishes them (it says so): the other sees its walks late, and the session comes later than the walks met. Up to about 58 bits that
+is still within a minute ([PZPEER.md](PZPEER.md) 3.2 has a table of sizes and times).
 `tests/peer/try_solved.sh [N]` is that test on one machine, two homes in two folders on puzzle 48: it checks the key of the two
 pieces against the table, and the end of a home that found the key alone. `PZ_RPC=H:P:USER:PASSWORD` runs it on a node. It is part of
 `tests/peer/mainnet.sh`, which the workflow `mainnet.yml` runs on Linux, macOS and Windows against the public servers.
@@ -1291,7 +1292,7 @@ What a Bitcoin node does is the model.
   them, such as a NAS: the port is open to everyone, and a fault of pzpeer would give whoever used it what pzpeer can reach.
 - **How.** `pzpeer node` (`--puzzle N` for another puzzle than the first open one): no pzsolve, a custodian and a relay only; its
   identity is `DIR/node.seed`, made at the first start (as a Bitcoin node keeps its keys in its data folder, never on the command
-  line). As its own user that sees only its folder: [`tools/pzpeer-node.service`](../tools/pzpeer-node.service) is the systemd unit,
+  line). As its own user that sees only its folder: [`tools/pzpeer-node.service`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/tools/pzpeer-node.service) is the systemd unit,
   with the protections of the unit of Bitcoin Core (`systemd-analyze security` rates it 1.3, where 10 is a service with none).
 - **The port.** Only TCP 28140: a rented server has it open already; at home it is opened by hand on the router toward that machine, so
   the request to the router is off (`--no-portmap`). The node shows the others its address and port, as every node of the table does,

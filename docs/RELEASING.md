@@ -58,8 +58,8 @@ GitHub Releases           the archives of every published version, with SHA256SU
 The repository keeps no binaries in git: those of each version are release assets on GitHub.
 
 Every archive holds the three programs, `pzsolve`, `pzpeer` and `pzsign` (kept in one folder: pzpeer runs the two others), with
-`README.md`, `LICENSE`, `NOTICE`, `CHANGELOG.md`, the user documents (`docs/USAGE.md`, `docs/ALGORITHMS.md`, `docs/NETWORK.md`,
-`docs/img`), `BUILD-INFO.txt` and `licenses/` for the code that pzpeer and pzsign hold besides the project's (libsecp256k1, cb-mpc,
+`README.md`, `LICENSE`, `NOTICE`, `CHANGELOG.md`, the user documents (`docs/USAGE.md`, `docs/RENTED.md`, `docs/ALGORITHMS.md`,
+`docs/PZPEER.md`, `docs/NETWORK.md`, `docs/img`), `BUILD-INFO.txt` and `licenses/` for the code that pzpeer and pzsign hold besides the project's (libsecp256k1, cb-mpc,
 OpenSSL: `signer/openssl-LICENSE.txt` is the license of the OpenSSL version that `signer/openssl.sh` builds, to take again with a
 new version).
 

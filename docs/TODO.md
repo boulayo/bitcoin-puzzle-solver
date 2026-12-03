@@ -78,6 +78,8 @@ These ran only against stand-ins made for the tests. The machine of the tests re
 - **A home learns that the prize is gone in a session only, and forgets it at a restart.** Nothing else looks at the puzzle
   address: pzsolve searches until then, and again after a restart. A partner that knows takes no session and does not say why:
   the pair ends "not paid" on the other home, which tries again for a day.
+- **The block headers are fetched once a folder.** `pzpeer netcheck --chain` and `pzpeer sweep` keep them in `pzchain/`, a home
+  in its own folder: a user who checks and then starts a home waits for the 51 MB twice. A home could take a copy.
 - **The light chain while its headers hold less than 2^95 hashes of work** (the first fetch). A forged chain with more work than
   an honest server brings in its minute stays, as that server starts from the checkpoint at each operation; and a lying server
   that answers alone and keeps giving cheap headers keeps `ready` in its loop, which does not return.
@@ -97,9 +99,9 @@ These ran only against stand-ins made for the tests. The machine of the tests re
   partner that never got the proof hears of the pair at a later republish.
 - **Only a home that listens shows the line of the network** (its rate, the time to the key, the expected share): it comes from
   the points the home keeps for others. Asking a few custodians for their counts would give it to every home.
-- **Points published a second.** A few hundred on the test machine. A home that finds more (tens of GPUs at the zero bits of
-  puzzle 140, or one core on a solved puzzle of 58 bits) publishes late and says how many wait: it does not add zero bits by
-  itself, and on a search of minutes the session comes late. Not measured on a real network.
+- **Points published a second.** About twenty thousand between two homes on the test machine; between two computers it
+  depends on the link and is not measured. A home that finds more (one core on a solved puzzle of 58 bits) publishes late and
+  says how many wait: it does not add zero bits by itself, and on a search of minutes the session comes late.
 - **A key that pzsolve encrypts** (`--encrypt-pubkey` after `--`) is not read by the home, which sends no coins: whoever
   decrypts it moves them, and the share of the author is left to trust. Closed by pzsolve giving pzpeer the key before it
   encrypts it.

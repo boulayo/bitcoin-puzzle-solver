@@ -60,7 +60,7 @@ range        80000000000000000000000000000000000 to
              fffffffffffffffffffffffffffffffffff
 search       kangaroo, schema net-06, 25 zero bits
 fingerprint  76386661e0f548f6fd589c4aee6ee2ee6f6626cceb2381e273e4e67bf669e377
-prizes (txid:output:satoshis)
+prize coins (txid:output:satoshis)
 08389f34c98c606322740c0be6a7125d9860bb8d5cb182c02f98461e5fa6cd15:139:14000000
 12f34b58b04dfb0233ce889f674781c0e0c7ba95482cca469125af41a78d13b3:64:1260000000
 5d45587cfd1d5b0fb826805541da7d94c61fe432259e68ee26f4a04544384164:88:126000000

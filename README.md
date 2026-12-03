@@ -64,7 +64,7 @@ then use it; [`docs/NETWORK.md`](docs/NETWORK.md) describes the network.
 linear scan. The algorithms are explained in [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md).
 
 * **All puzzles are built in.** `pzsolve puzzles` lists puzzles 1-160 and `pzsolve hunt -p N` starts a campaign; range, address and public
-  key come from a database checked against an independent Python reference. The emptied puzzles 161-256 are there too, reached with
+  key come from a database checked against an independent Python reference. The withdrawn puzzles 161-256 are there too, reached with
   `pzsolve puzzle N` and `hunt -p N`. Running the same command again **resumes** the campaign. `pzsolve list` shows progress, speed and time left.
 * **One visiting order per campaign.** A random 256-bit seed (reusable with `--seed`) drives a bijective pseudo-random permutation of
   blocks: nothing is skipped or repeated, and inside a block the scan is sequential.

@@ -98,6 +98,9 @@ pzpeer and pzsign have not run on a public network yet:
 - Every text fits a terminal of 80 columns (it was 128): one function wraps them, a key or a path that does not fit has a line
   of its own, and a terminal that does not say its width counts as 80. The helps are shorter. `list` has the columns NAME, N,
   MODE, STATE, PROGRESS, SPEED, LEFT (50%) and UPDATED; `report.txt`, `info`, the panel and the tables of `bench` are narrower.
+  In `FOUND.txt` the public key and the campaign seed are on the line after their label; `private key hex:` is as it was.
+- One word for one thing: the walkers of a GPU are "walkers" in its start line (`GPU[0]: N walkers (M work-items x K), ...`),
+  and puzzles 161 to 256, whose coins the creator took back, are "withdrawn" in `puzzle`, `hunt -p 161` and `selftest`.
 - A GPU block of a linear search that the CPU scans again is logged as "the kernel left a block to the CPU (an exceptional
   point, or more than N candidates)", not as a "numeric anomaly". `where` of a campaign that is not there says
   `campaign 'X' not found in DIR`, as `info` does.
@@ -253,7 +256,7 @@ Fixes from a complete review of the program. Campaigns of 1.23.2 resume as they 
 ### Added
 - `campaign.conf` gets `requires=X.Y.Z` when the campaign encrypts the key: a version older than that refuses to resume it instead of
   writing the key in plain. Versions 1.21.0 and 1.21.1 do not know the line and still ignore it (ALGORITHMS.md 12.5).
-- `docs/RENTED.md` and `docs/it/AFFITTO.md`: the checklist for a computer you do not control, from the checksum of the binary to
+- `docs/RENTED.md`, with its Italian translation: the checklist for a computer you do not control, from the checksum of the binary to
   `decrypt-key` at home. The README has a table of what was measured, on which machine and in which version.
 - `tools/check_docs.sh` keeps the English and Italian guides in step (sections, options, variables, links); run by `verify.sh` and the CI.
 ### Changed
@@ -610,7 +613,7 @@ Fixes from a complete review of the program. Campaigns of 1.23.2 resume as they 
   The flag variables follow one rule (on for any value but empty and "0"), a malformed number is reported once and ignored, and the warnings
   print at the start of every command.
 - `bench -t` and the parameters of `kstat` are read strictly (`12abc` is refused, `bench -t 0` too). The Italian spellings of options
-  (`--parte`, `--nodo`, `--limite`, `--ritara`, `--sveglio`, ...) are gone; the Italian state words in old `status.json` files are still read.
+  are gone; the Italian state words in old `status.json` files are still read.
 - `doctor` counts the suspensions in `log.txt` without reading the whole file, and `doctor --full` runs the GPU tests once.
 - The state of a run (BSGS, linear workers, benchmark totals) lives in the run, so several runs in one process cannot interfere.
 - One list of CUDA modules, one header for the numbers the kernel and the host share, one procedure for choosing the variant of either GPU

@@ -43,7 +43,7 @@ that the funds are still on the address. The program warns when the puzzle is al
 ### Puzzles 161-256
 
 The 2015 transaction had **256** outputs, one per puzzle. In July 2017 (block 475240) the creator spent outputs 161-256 and used
-the funds to raise the prizes of puzzles 1-160: the addresses 161-256 exist but are **empty**. `puzzles` does not list them;
+the funds to raise the prizes of puzzles 1-160: the addresses 161-256 exist but are **empty**: the program calls these puzzles withdrawn. `puzzles` does not list them;
 `puzzle 161` shows the address and `hunt -p 161` searches it all the same, with a warning: an exercise, since `2^160` keys cannot
 be exhausted. Puzzle 256 stops at `n − 1` (the group order): keys beyond it do not exist.
 
@@ -272,7 +272,7 @@ The program uses two runtimes, each loaded at startup only if present (with neit
 `devices` and the startup log show the memory that the driver declares. For a card with its own memory (NVIDIA, discrete AMD) it is the VRAM; for an
 **integrated GPU** (Intel UHD/Iris, AMD APUs) the OpenCL driver declares the share of system RAM that the card can address, usually more than half of the RAM
 (`59.58 GiB, shared system RAM`): it is neither reserved nor allocated memory. The program uses only as much as its buffers need, and at every
-start of the kangaroo it says so (`GPU[0]: 131072 kangaroos (1024 work-items x 128), memory used 72.08 MiB of 1.00 GiB`; on an integrated GPU,
+start of the kangaroo it says so (`GPU[0]: 131,072 walkers (1,024 work-items x 128), memory used 72.08 MiB of 1.00 GiB`; on an integrated GPU,
 `… MiB of system RAM`). The kangaroo uses ≈ 40 MiB for the buffer of distinguished points plus 256 bytes per walker (state and jump history);
 the herd is limited to one sixth of the declared memory. NVIDIA cards have less declared memory but more speed: bandwidth, not capacity, is the limit.
 
