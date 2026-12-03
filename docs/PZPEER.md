@@ -68,11 +68,11 @@ prize coins (txid:output:satoshis)
 
 The second is the check of a computer that will run a home without a Bitcoin node of its own. It reads the chain as such
 a home does, from public Electrum servers, and takes nothing they say without its proof. The first time it fetches the
-block headers since 2015 into `pzchain/headers.bin`, some 640 000 of them, 51 MB: minutes. Later runs fetch only the new
-blocks. Then it prints `chain: block N, 8 servers`, each of the three coins above with
-`unspent, N confirmations, proven`, and what a scan of the address finds. It sends nothing.
-`chain: no Electrum server answers` means that this computer does not reach the servers: they listen on TCP port 50001,
-which a firewall or the network may block. A Bitcoin node of your own is the other way (3.3).
+block headers since 2015 into `pzchain/headers.bin`, some 640 000 of them, 51 MB: half a minute on a fast link, minutes
+on a slow one. Later runs fetch only the new blocks. Then it prints `chain: block N, 8 servers`, each of the three coins
+above with `unspent, N confirmations, proven`, and what a scan of the address finds. It sends nothing. `chain: no
+Electrum server answers` means that this computer does not reach the servers: they listen on TCP port 50001, which a
+firewall or the network may block. A Bitcoin node of your own is the other way (3.3).
 
 ## 3. Try it
 
@@ -120,7 +120,8 @@ delete the folder `pznet-p70` on both computers.
 **How the two find each other.** No address is needed. A reachable home announces its address under the key of its
 network in the table of BitTorrent (the Mainline DHT; only addresses pass there, and each is checked), and every home
 looks there, every two minutes while it has no contact: two homes started within minutes of each other find each other
-within minutes. That is how the program is made; it has not been tried on the real table yet.
+within minutes. On the real table two test nodes got each other's address this way; two homes on two networks that then
+connect and work together is the test of this section.
 
 - **At least one of the two must be reachable** (section 1): the other dials it.
 - Two homes that both only dial out cannot work together by themselves: neither gets a contact, their points wait
@@ -132,8 +133,8 @@ within minutes. That is how the program is made; it has not been tried on the re
   needs outgoing UDP, is out of reach.
 
 **Which puzzle.** The two homes make about 2^((N + 1) / 2) jumps between them on puzzle N (twice the square root of its
-range); `pzsolve bench` gives the kangaroo steps a second of a machine (a step is a jump). The solved puzzles are 1 to 70
-and every fifth from 75 to 135.
+range); `pzsolve bench` gives the kangaroo steps a second of a machine (a step is a jump). The solved puzzles are 1 to
+70 and every fifth from 75 to 135.
 
 | N | Zero bits | Jumps | At 50 M jumps/s in all (two processors) | At 2 G jumps/s in all (two graphics cards) |
 |---|---|---|---|---|

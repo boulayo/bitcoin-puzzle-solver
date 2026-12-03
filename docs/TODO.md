@@ -35,17 +35,18 @@ layer by layer, is in [NETWORK.md](NETWORK.md); the facts below were last checke
 
 ## 2. Not tested for real
 
-These ran only against stand-ins made for the tests. The machine of the tests reaches no public network.
+The machine of the tests reaches no public network: what needs one runs in the workflow `mainnet.yml`, each week and at each
+change of that code, and the rest ran only against stand-ins made for the tests.
 
-- **Two computers on two home networks.** No real router was asked to open the port, and no two computers met through the
-  table of BitTorrent. `tests/peer/meet_mainnet.sh` is the check on the real table, a node of puzzle 140 that announces itself
-  and looks for the others; the job `meet` of the workflow `mainnet.yml` starts one on Linux and one on macOS together. Neither
-  has run yet. Then two homes on a solved puzzle ([PZPEER.md](PZPEER.md), section 3.2), with `--verbose` for the lines
-  `rendezvous:` and `router:`.
-- **Public Electrum servers.** The chain without a node (the headers from block 338688, the coins, the spends) and a session
-  on it: `tests/peer/mainnet.sh` on a computer with the Internet, or the workflow `mainnet.yml` run by hand. It reads the
-  coins of puzzles 140 and 71, runs two homes on a solved puzzle (`tests/peer/try_solved.sh`), sends nothing, and times the
-  first fetch of the headers.
+- **Two computers on two home networks.** No real router was asked to open the port, and no two homes on two networks
+  connected to each other and paid. What the workflow shows on the real table of BitTorrent (`tests/peer/meet_mainnet.sh`, a
+  node on Linux and one on macOS together): the table takes the announce of a node and gives each the address of the other.
+  Their machines accept no connection, so the two never dial each other. The test to make: two homes on a solved puzzle
+  ([PZPEER.md](PZPEER.md), section 3.2), with `--verbose` for the lines `rendezvous:` and `router:`.
+- **Public Electrum servers.** The workflow runs `tests/peer/mainnet.sh` on Linux, macOS and Windows: the headers from block
+  338688 (20 to 50 seconds there), the coins of puzzles 140 and 71 proven, and two homes on a solved puzzle
+  (`tests/peer/try_solved.sh`), whose session finds nothing to pay. A session that pays through the servers ran only against
+  the stand-in of the tests.
 - **A whole network on a real Windows and on a Mac.** The CI machines pass the unit tests, the two-party signing among them;
   three homes paid a coincidence on Linux and, with the Windows programs, under Wine. `pzpeer run --network FILE --payout ADDRESS
   --debug FILE` on each system, with another computer, closes it.

@@ -1027,7 +1027,8 @@ nodes that do not exist, peers without end; a router that speaks PCP, one that o
 `tests/peer/e2e_meet.sh` starts three nodes that are given no address and find each other through `tests/peer/bt_table.py`.
 `tests/peer/meet_mainnet.sh` is the check on the real table: one node of the network of puzzle 140 for three minutes, which prints
 whether the table answered, whether it took the announce, and the addresses under the key of the network; two machines that run it
-at the same time find each other's address there. No real router has been tried.
+at the same time find each other's address there (the job `meet` of the workflow `mainnet.yml`, on Linux and macOS: they do). No
+real router has been tried.
 
 ## 8. Transactions
 
