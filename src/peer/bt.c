@@ -93,10 +93,10 @@ typedef struct {
     int nn, asked;
     net_addr *out;
     int nout, max;
-} round_t;
+} bt_round;
 
 /* whether a is closer to the key than b */
-static bool closer(const round_t *r, const uint8_t *a, const uint8_t *b)
+static bool closer(const bt_round *r, const uint8_t *a, const uint8_t *b)
 {
     for (int i = 0; i < 20; i++) {
         const uint8_t x = a[i] ^ r->cfg->infohash[i], y = b[i] ^ r->cfg->infohash[i];
@@ -105,7 +105,7 @@ static bool closer(const round_t *r, const uint8_t *a, const uint8_t *b)
     return false;
 }
 
-static void add_node(round_t *r, const struct sockaddr_in *a, const uint8_t *id)
+static void add_node(bt_round *r, const struct sockaddr_in *a, const uint8_t *id)
 {
     uint8_t nid[20];
     if (!a->sin_port || !a->sin_addr.s_addr) return;
@@ -124,9 +124,15 @@ static void add_node(round_t *r, const struct sockaddr_in *a, const uint8_t *id)
     memcpy(r->n[at].id, nid, 20);
 }
 
-static void add_peer(round_t *r, const uint8_t *p)
+/* an address as that table packs it: 4 bytes of IPv4 and the port */
+static net_addr packed_addr(const uint8_t *p)
 {
-    net_addr a = {.ip = {[10] = 0xff, [11] = 0xff, [12] = p[0], [13] = p[1], [14] = p[2], [15] = p[3]}, .port = (uint16_t)(p[4] << 8 | p[5])};
+    return (net_addr){.ip = {[10] = 0xff, [11] = 0xff, [12] = p[0], [13] = p[1], [14] = p[2], [15] = p[3]}, .port = (uint16_t)(p[4] << 8 | p[5])};
+}
+
+static void add_peer(bt_round *r, const uint8_t *p)
+{
+    const net_addr a = packed_addr(p);
     if (!a.port || r->nout == r->max) return;
     for (int i = 0; i < r->nout; i++)
         if (!memcmp(&r->out[i], &a, sizeof a)) return;
@@ -134,7 +140,7 @@ static void add_peer(round_t *r, const uint8_t *p)
 }
 
 /* a query to node i: its number and the secret of the round are the transaction ID */
-static void send_query(round_t *r, int i, bool announce)
+static void send_query(bt_round *r, int i, bool announce)
 {
     uint8_t m[256 + TOKEN_MAX];
     size_t l = 0;
@@ -157,7 +163,7 @@ static void send_query(round_t *r, int i, bool announce)
 
 /* One packet. An answer counts when its transaction ID is the number of a node asked with the secret of the round, and it comes from
  * that node's address. Returns the node, or -1. */
-static int take(round_t *r, const uint8_t *m, size_t len, const struct sockaddr_in *from)
+static int take(bt_round *r, const uint8_t *m, size_t len, const struct sockaddr_in *from)
 {
     const uint8_t *v, *s, *res;
     size_t vn, sn, rn;
@@ -179,14 +185,15 @@ static int take(round_t *r, const uint8_t *m, size_t len, const struct sockaddr_
     if (bt_dict_get(res, rn, "nodes", &v, &vn) && bt_string(v, vn, &s, &sn))
         for (size_t at = 0; at + 26 <= sn; at += 26) {
             struct sockaddr_in a = {.sin_family = AF_INET};
+            const net_addr named = packed_addr(s + at + 20);
             memcpy(&a.sin_addr, s + at + 20, 4), memcpy(&a.sin_port, s + at + 24, 2);
-            add_node(r, &a, s + at);
+            if (!r->cfg->public_only || net_addr_public(&named)) add_node(r, &a, s + at);
         }
     return i;
 }
 
 /* the packets that come until the deadline, or until want answers came */
-static int listen_until(round_t *r, int64_t deadline, int want)
+static int listen_until(bt_round *r, int64_t deadline, int want)
 {
     int got = 0;
     while (got < want) {
@@ -202,7 +209,7 @@ static int listen_until(round_t *r, int64_t deadline, int want)
 }
 
 /* the closest nodes that fit, at most WAVE, into pick: not asked yet (ask), or answered with a token (!ask) */
-static int closest(const round_t *r, bool ask, int pick[WAVE])
+static int closest(const bt_round *r, bool ask, int pick[WAVE])
 {
     int n = 0;
     for (int i = 0; i < r->nn; i++) {
@@ -221,7 +228,7 @@ static int closest(const round_t *r, bool ask, int pick[WAVE])
 
 int bt_rendezvous(const bt_config *cfg, net_addr *out, int max, int *announced)
 {
-    round_t r = {0};                                           /* about 30 KB */
+    bt_round r = {0};                                          /* about 30 KB */
     r.cfg = cfg, r.out = out, r.max = max < BT_PEERS_MAX ? max : BT_PEERS_MAX;
     if (announced) *announced = 0;
     if (!sys_random(r.me, sizeof r.me) || !sys_random(r.secret, sizeof r.secret) || (r.fd = sys_socket(AF_INET, SOCK_DGRAM)) < 0) return -1;

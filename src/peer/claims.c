@@ -2,10 +2,9 @@
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* claims.c - see claims.h. The file: the header of store.h ("PZCLAIM1", F), then slots of CLAIM_SLOT bytes, each a claim on the wire
  * (block.c) after its length (2 bytes, big-endian). In memory, the block of each slot in a table by the index of the block (open
- * addressing, linear probing, at most half full): the claims of a block are found, and one added, in a few steps however many there are
- * (before, an array sorted by block moved half of itself for each claim added, 4 ms near CLAIMS_MAX). A claim costs the scan of its
- * block, so nobody makes many that meet in one place of the table. The file is this program's own, so its claims are not checked again
- * when it is opened. */
+ * addressing, linear probing, at most half full): the claims of a block are found, and one added, in a few steps however many there
+ * are. A claim costs the scan of its block, so nobody makes many that meet in one place of the table. The file is this program's own,
+ * so its claims are not checked again when it is opened. */
 #include "claims.h"
 #include "store.h"
 #include "sys.h"

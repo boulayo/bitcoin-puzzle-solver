@@ -326,7 +326,7 @@ bool sys_replace(const char *from, const char *to)
 {
     if (rename(from, to) != 0) return false;
     const char *slash = strrchr(to, '/');                      /* the rename itself survives a crash once the folder is synced */
-    char dir[1100];
+    char dir[4200];
     snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - to) + (slash == to) : 1, slash ? to : ".");
     const int dfd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (dfd >= 0) (void)fsync(dfd), close(dfd);

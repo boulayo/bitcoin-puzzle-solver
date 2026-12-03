@@ -15,6 +15,8 @@
 typedef struct {
     uint8_t infohash[20];          /* the key of the network in that table */
     uint16_t port;                 /* the port this node listens on, to announce; 0: only look */
+    bool public_only;              /* a public network: a node of that table that an answer names at an address that is not public is
+                                    * not asked (the question would go into the LAN of the user) */
     const char *const *routers;    /* "host:port" of nodes of that table to start from */
     int nrouters;
     int budget_ms;                 /* of the whole round; 0: 20000 */

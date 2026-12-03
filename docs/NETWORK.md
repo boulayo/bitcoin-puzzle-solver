@@ -1,26 +1,38 @@
 # The shared kangaroo network: implementation
 
 It says how the code is organized, what each module does, and the exact formats between modules. It is written for whoever works on
-the code.
+the code. Section 9 lists what works, what the network assumes and what is not done yet.
 
-Status: under construction on the branch `rete-condivisa`. Section 9 lists what works and what does not yet.
+The words:
+
+- **home**: one user's part of the network: a seed, its pzsolve, and the pzpeer that publishes its points and gets it paid
+  (`pzpeer run`).
+- **node**: a pzpeer in the table of the network (7.4), with an identity. Every home is one; `pzpeer node` is one without a search.
+- **record**: what a home publishes of a distinguished point: its type, its zero bits, its x and its owner (7.2).
+- **owner**: the home whose walk found the point of a record, the only one that knows its distance.
+- **custodian**: a node that keeps the records of others whose keys are close to its ID (7.3). Only a node the others reach is one.
+- **coincidence**: the same point in the records of two owners. With records of different types their two distances give the key.
+- **piece**: what an owner of such a coincidence holds of the key: the two pieces add up to it, and no home ever has both (7.5).
+- **mailbox**: a node that keeps, for an owner, the alerts of its coincidences until it asks for them (7.3).
+- **relay**: a node that joins the connections of two homes that cannot dial each other (7.7).
+- **claim**: in a linear search, the signed statement that a home scanned a block of keys, with its proof of work (section 11).
 
 ## 1. What runs where
 
 ```
-pzsolve (unchanged deps: libc only)          pzpeer (pzcore + lib/secp256k1)                 pzsign (C++, cb-mpc)
+pzsolve (libc only)                          pzpeer (pzcore + lib/secp256k1)                 pzsign (C++, cb-mpc)
   hunt --jump-seed --start-key                  reads the network file and the home seed        the two-party ECDSA signer,
   walks net-06 kangaroos                       publishes the distinguished points             one process per signing session,
-  writes dp.bin as today          ---------->   stores the records of others (custodian)   <-> spoken to over stdin/stdout
+  writes dp.bin as in any campaign --------->   stores the records of others (custodian)   <-> spoken to over stdin/stdout
                                                 detects coincidences, sends alerts
                                                 runs the signing session with the partner
                                                 builds, checks and broadcasts the transactions
 ```
 
-- **pzsolve** stays the program people use, and knows nothing of the network. pzpeer starts it with the options of a shared walk
+- **pzsolve** is the program people use, and knows nothing of the network. pzpeer starts it with the options of a shared walk
   (section 6): the range and the key of the network file, its jump seed, its dp bits, and a secret start key that pzpeer derives from the
   home seed. Nothing else changes in the search: the distinguished points go to `dp.bin` as in any campaign.
-- **pzpeer** reads `dp.bin` as it grows, recomputes each point from its kind and distance, signs a record and publishes it. It is also
+- **pzpeer** reads `dp.bin` as it grows, recomputes each point from its kind and distance, and publishes a record of it. It is also
   a custodian for the records of others, and the one that pays.
 - **pzsign** is started by pzpeer for a signing session and dies at its end. It never touches the network or the disk: pzpeer relays
   its messages to the partner's pzsign.
@@ -34,7 +46,7 @@ pzsolve (unchanged deps: libc only)          pzpeer (pzcore + lib/secp256k1)    
 | `lib/pzcore/src/aead.c` | ChaCha20-Poly1305 (RFC 8439) |
 | `src/peer/` | pzpeer, one file per layer (below) |
 | `signer/` | pzsign: `pzsign.cpp`, the copy of cb-mpc it is built on (`vendor/`), the script that builds OpenSSL for it, its tests |
-| `tests/peer/` | unit tests of pzpeer (`make peer-test`) and the end-to-end test on regtest |
+| `tests/peer/` | the unit tests of pzpeer (`make peer-test`), its fuzzer (`make peer-fuzz`) and the end-to-end tests |
 
 Layers of pzpeer, bottom up; each one only uses the ones above it in this list:
 
@@ -51,13 +63,13 @@ Layers of pzpeer, bottom up; each one only uses the ones above it in this list:
 | `record.c` | the record of a distinguished point, its checks, the proof of possession |
 | `net.c` | TCP: one connection per exchange, the handshake, frames, timeouts |
 | `store.c` | the custodian: records by key, on disk, coincidence detection, mailboxes |
-| `dht.c` | Kademlia: routing table, lookups, store, alerts, bootstrap |
+| `dht.c`, `dht_table.c`, `dht_store.c`, `dht_alert.c`, `dht_relay.c` | the node: its threads and its answers, the routing table and the lookups, the custody and the publishing of records, the alerts and the mailboxes, the relay and the channel of a session |
 | `dpfeed.c` | reads the campaign's `dp.bin` and turns its records into points |
 | `pieces.c` | the two pieces of the key of a coincidence |
 | `signer.c` | starts pzsign and relays its frames |
 | `payout.c` | the transactions of the pair: the first, the second, the cancel |
 | `session.c` | the session of a coincidence, from the hello to the payout (section 7.5) |
-| `bt.c` | the rendezvous in the Mainline DHT of BitTorrent: announce and lookup of the network's key |
+| `bt.c` | the first contact through the Mainline DHT of BitTorrent: announce and lookup of the network's key |
 | `portmap.c` | the request to the home router to let the listening port in (PCP, NAT-PMP, UPnP) |
 | `chain_rpc.c` | the chain of a session on bitcoind |
 | `spv.c` | block headers checked by their proof of work, Merkle branches |
@@ -81,7 +93,7 @@ Layers of pzpeer, bottom up; each one only uses the ones above it in this list:
 
 ## 4. Keys
 
-The home seed is 32 bytes (section 3 of the project). Everything is derived from it with HKDF-SHA256, salt `"pznet1"`, and an info that
+The home seed is 32 bytes. Everything is derived from it with HKDF-SHA256, salt `"pznet1"`, and an info that
 names the use and binds the network fingerprint `F` (section 5):
 
 | Key | info | Use |
@@ -117,11 +129,6 @@ pzsolve uses it for the seed of every new campaign.
 (the nonces of a session, the random numbers of pzsign, the scalar that encrypts a found key). If that
 generator is weak, the seed is no worse than it, and as good as the better of the other two inputs. Nothing here measures entropy, so
 nothing more is promised.
-
-It is this small on purpose. An earlier form, never released, had five sources (also a TPM and a source of the caller), health tests
-after SP 800-90B on each, a credit in bits, and the rule that 128 of them came from outside the OS and the CPU, or no seed: about a
-thousand lines to protect one secret from a failure, a broken OS generator, that gives every other secret away. It refused the homes of
-machines with a quiet clock.
 
 `lib/pzcore/tests/t_seed.c`: known answers of the mixing (computed with Python's `hmac`), every bit of every input changing the seed,
 no input passing for another, 2000 seeds without a duplicate, and the OS generator failing in each of its ways (a hook of the test
@@ -212,22 +219,29 @@ pzsolve hunt -r START:END -k PUBKEY --dp-bits N --jump-seed HEX --start-key FILE
   - The room: `E / 2^dp` records, each kept by 5 nodes; N nodes that keep S records each (the default store, 2^27) are half full at the
     end when `2^dp = 10 E / (N S)`.
   The home takes the fewer of the two, at least `dpbits` and at most `dpbits + 8` (60 at most); a custodian refuses a record that claims
-  more, and a record weighs `2^dp` in the time estimate, so nobody can inflate it more. When the room would want more than the delay
-  allows, the home says once that the custodians cannot keep every point (a full custodian still tells the coincidences of what it is given; the answer is
-  more room on the nodes). With a GPU's millions of walkers the delay decides: the room it needs is about 160 records a walker of the
-  network, whatever the puzzle. The home decides once it has three lookups and pzsolve has written its walkers, at each status line
-  (every 10 minutes), and changes only when the value moves by 2 or more (a network or a home 4 times bigger or smaller): pzsolve then
-  saves its walkers (6), and resumes its campaign with the new `--dp-bits`. A walk of one home still meets the walks of homes with other zero bits: past the meeting both walk
-  the same path, and the first point that has the zero bits of both is in the records of both. `dpbits.txt` in the home folder keeps
-  the changes (`index zero-bits`, the first record of `dp.bin` that has them; rewritten whole at each, through a new file synced to the disk),
-  so that each record says the zero bits pzsolve had when it wrote it; a change past the end of `dp.bin` (a file made again) is dropped.
-  Hostile nodes that lie in the lookups move a home's zero bits within those 8 bits, no further. pzpeer refuses the options after `--`
-  that it gives pzsolve itself (`-r`, `-k`, `--dp-bits`, `--jump-seed`, `--start-key`, `-c`, `-d` and the like).
-- `dp.bin` is the usual log of the campaign. pzpeer reads it.
+  more, and a record weighs `2^dp` in the time estimate, so nobody can inflate it more. Hostile nodes that lie in the lookups move a
+  home's zero bits within those 8 bits, no further. With a GPU's millions of walkers the delay decides: the room it needs is about 160
+  records a walker of the network, whatever the puzzle. When the room would want more than the delay allows, the home says once that
+  the custodians cannot keep every point: a full custodian still tells the coincidences of what it is given, and the answer is more
+  room on the nodes.
+  - The home decides once it has three lookups and pzsolve has written its walkers, at each status line (every 10 minutes), and
+    changes only when the value moves by 2 or more (a network or a home 4 times bigger or smaller): pzsolve then saves its walkers
+    and resumes its campaign with the new `--dp-bits`.
+  - A walk of one home meets the walks of homes with other zero bits: past the meeting both walk the same path, and the first point
+    that has the zero bits of both is in the records of both.
+  - `dpbits.txt` in the home folder keeps the changes (`index zero-bits`, the first record of `dp.bin` that has them; rewritten whole
+    at each, through a new file synced to the disk), so that each record says the zero bits pzsolve had when it wrote it; a change
+    past the end of `dp.bin` (a file made again) is dropped.
+- pzpeer refuses the options after `--` that it gives pzsolve itself (`-r`, `-k`, `--dp-bits`, `--jump-seed`, `--start-key`, `-c`,
+  `-d` and the like).
 - `pzsolve kstat net BITS TRIALS` measures the cost of the walk of the network. On the curve, W = 2^40, 3000 trials each, one thread:
-  schema 3 1.061 ± 0.011, net-06 1.182 ± 0.012 steps per √W: net-06 costs 11.4 % more, as the simulator predicted (+11 %), the price
-  of the schema that makes a theft pay only above 51 % of the power of the network (project 2.3). The estimates of time take this cost, 1.18
-  (`KANG_C_NET` of pzsolve in a campaign of the network, `C_MEAN` of `home.c` for the network line of pzpeer, 7.5).
+  schema 3 1.061 ± 0.011, net-06 1.182 ± 0.012 steps per √W: net-06 costs 11.4 % more, as the simulator predicted (+11 %). The
+  estimates of time take this cost, 1.18 (`KANG_C_NET` of pzsolve in a campaign of the network, `C_MEAN` of `home.c` for the network
+  line of pzpeer, 7.5).
+- **Why net-06.** After a coincidence a partner could look for the other's piece alone, with less work than a campaign, and take
+  the whole prize. With net-06 that search costs 61 % of a campaign, for 11 % more work for everyone: a theft pays only for whoever
+  has more than 51 % of the power of the network. The 61 % comes from a simulator and the cost of the walk from ranges of 40 bits;
+  both are assumed to hold at 140 bits.
 
 ## 7. pzpeer
 
@@ -238,9 +252,7 @@ pzsolve hunt -r START:END -k PUBKEY --dp-bits N --jump-seed HEX --start-key FILE
 - Transport: TCP, `Noise_XX_secp256k1_ChaChaPoly_SHA256`.
   - DH: libsecp256k1 ECDH, output `SHA256(compressed shared point)`, as in BOLT 8.
   - Static keys are the identity keys (compressed points on the wire, x-only identity = their x).
-  - Prologue: `"pznet6" || F`, so peers of another network, or of earlier versions of the protocol (the short record, records named
-    without their zero bits, then PROVE, the fee rate after the proofs and F from the point, then a PROVE of several records, then the
-    frames without the rotation of their keys), fail the handshake.
+  - Prologue: `"pznet6" || F`, so peers of another network, or of another version of the protocol, fail the handshake.
   - The three handshake messages have fixed lengths, so they travel without a length: 33 bytes (`e`), 98 (`e`, `ee`, `s`, `es`, an
     empty payload), 67 (`s`, `se`, and as payload the port the initiator listens on, 2 bytes, 0 when it does not accept connections).
     The responder puts the initiator in its routing table with the address it sees and that port.
@@ -252,8 +264,8 @@ pzsolve hunt -r START:END -k PUBKEY --dp-bits N --jump-seed HEX --start-key FILE
     connection cannot read what it carried before; here that one can read the identity key and the home seed beside them.
   - One TCP connection per exchange: connect, handshake, one request frame, one answer frame, close. A session (messages 16–31) keeps its
     connection. The connect has a deadline (10 s by default), the whole handshake one more (a peer that sends a byte now and then gains
-    nothing: before, each of its three messages had a deadline of its own), and each frame one: a peer that stops talking costs a
-    timeout. A malformed message, or a frame longer than the receiver takes, closes the connection without an answer.
+    nothing), and each frame one: a peer that stops talking costs a timeout. A malformed message, or a frame longer than the receiver
+    takes, closes the connection without an answer.
   - A relayed channel (7.7) runs a second handshake, end to end, on the same socket after the relay joined it to the partner's; there the
     responder checks the initiator's identity too.
   - Ephemeral keys: 32 bytes of the operating system's generator (`pz_os_random` of pzcore, the generator of pzsolve too: getrandom,
@@ -266,144 +278,158 @@ Fixed 66 bytes:
 | Bytes | Field |
 |---|---|
 | 1 | signed type t: 0, +1 or −1 (as two's complement byte) |
-| 1 | zero bits of x: at least `dpbits` of the network, at most 64 |
+| 1 | zero bits of x: at least `dpbits` of the network, at most `dpbits + 8` and 64 |
 | 32 | x of the point; the point is the representative with even y |
 | 32 | x-only identity of the owner |
 
 The point is `R = t·Q' + d·G` with `Q' = P − base·G`, `base` the start of the range, `d` the owner's exact distance (an integer of up to
 192 bits, kept at home). Checks on arrival: t in range, the zero bits in range and x has them (on `x.n[1]` as pzsolve counts them), x
-on the curve, the owner an x-only key. The network's `dpbits` is the least: a home may ask pzsolve for more. Two records are of the same
-point when their x is, whatever their zero bits.
+on the curve, the owner an x-only key. The network's `dpbits` is the least: a home may ask pzsolve for more (section 6). Two records
+are of the same point when their x is, whatever their zero bits.
 
-A record carries no signature. In a STORE only its first 34 bytes travel, and its owner is the node that sent it, whose identity the
-handshake proved (7.1): a custodian takes the records of nobody else. Everything else a record can do (an alert, a session) waits for
-its owner's proof of possession, which no copier can make.
+A record carries no signature. Where its owner is known it travels in its **short form**, its first 34 bytes: in a STORE and a PROVE
+the owner is the node that sent it, whose identity the handshake proved (7.1), and a custodian takes the records of nobody else.
+Everything else a record can do (an alert, a session) waits for its owner's proof of possession, which no copier can make.
+
+**The name of a record** is its 66 bytes with the zero bits at 0. Two custodians may hold one point of one owner with other zero bits
+(the first copy each got), and it is one record: a proof, the name of a pair (7.3), the hello and the id of a session (7.5) are all
+made of names.
 
 **Proof of possession** of a record: a BIP340 signature by the key `d` (the scalar `d mod n`, adjusted so that `d·G = R − t·Q'`), over
-`SHA256("pznet1/possess" || F || the name of the record || the identity of the asker || a nonce of the asker)`, the name of a record
-being its 66 bytes with the zero bits at 0: two custodians may hold one point of one owner with other zero bits (the first copy each got),
-and it is one record, in the hello of a session (7.5), the name of a pair and the id of a session too. It is asked before an alert has any effect.
+`SHA256("pznet1/possess" || F || the name of the record || the identity of the asker || a nonce of the asker)`. No alert has any
+effect before it.
 
 ### 7.3 Custody and coincidences
 
-- Key of a record: `K = SHA256("pznet1/key" || x)`. A record goes to the 5 nodes whose IDs are closest to K (XOR distance).
-- A custodian keeps records on disk and an index in memory by 4 bytes of a keyed hash of x (SipHash-2-4, its key drawn at each start: a
-  peer chooses its x within the zero bits and the rule of the custodian, and with a hash it could compute it would put its records in
-  one run of the table, which every record of that run would then walk; the owners are found by a keyed hash of their identity too). The file, `store.bin` in the data folder, is
-  append-only: a 40-byte header (`PZSTORE2` and F: a file of another network is refused) and 38-byte entries one after the other: the
-  type, the zero bits, x and the number of the owner (4 bytes, little-endian). The owners are in `store.bin.owners` (an entry whose owner's line a crash lost names nobody, and its number is never given again): `PZOWNER2`, F, then
-  32 bytes an owner, in the order they came. At start the index is rebuilt from the files, and an entry cut by a crash at their end is
-  dropped: about 50 s for a full store of 2^27 records (5 GB, read from the cache of the system on a machine of the tests), where it
-  took about 2 minutes (a SHA-256 of every x, an owner looked up by its identity for every entry, a table that grew by doubling, two
-  places of the memory a slot). What is left is the memory: each record goes to a random place of a table of 2 GB.
-- A custodian refuses a record that does not pass the checks of 7.2 or whose owner's node ID has not the zero bits (an owner is a node:
-  the alerts find it by its ID), and a second record with the same x **from the same owner** (duplicate: the first is kept).
-- What a custodian takes is bounded (a record costs its owner nothing, with any x that has the zero bits: no discrete log is needed, so
-  a flood is cheap to make):
-  - only records of the node that sends them (an owner stores its own; custodians do not copy), and only records whose key it may be a
-    custodian of: it refuses one when its table knows 10 nodes closer to K (a sum over buckets: a contact of bucket j is closer exactly
-    when bit j of `ID ⊕ K` is 1). An honest publisher found it among the 5 closest, so it knows at most 4 closer; a flood sprayed at
-    random nodes is refused, and one aimed at a node costs about (nodes / 10) tries per record;
-  - within a rate per address block of the sender (the table of the limits in 7.4), in which a record of an owner the custodian does not
-    know counts as 256 records, and as one when the custodian does not take that owner after all (it is full, or refuses the record);
-  - at most `store_max` records in all (`--store-gb`, 5 GB by default, 2^27 records; the index in memory takes 8 bytes a slot at 35 to
-    70 % load, 11 to 23 bytes a record, that is 30 to 60 % of the 38 bytes of its entry in the file: for the default 2 GB at most, two
-    fifths of the file, and 3 GB for the moment of its last doubling, while the old table is still there), at most 8 owners of one x
-    (and as many more whose owners proved their records, below), and owners in all one per 256 records it may hold and 1024 more. An
-    identity costs little, and a custodian keeps an owner for ever (the file of owners only grows): this is why a new owner that it
-    takes costs its address block 256 record tokens. One block then fills the owners of a custodian no sooner than its records, in
-    about a month (before, a new owner cost one token: 7 hours, after which no new home could store there, for ever). A record whose
-    owner it does not take costs one token, as any other: a full custodian tells the coincidences of a new home, and answers its
-    `PROVE`, at the rate of every home (before, each such record cost 256, at the STORE and again at the PROVE: about 390 records of a
-    block at once and then one in five seconds, and the PROVE after a large STORE was refused).
-    There is no limit of records of one owner: sixteen identities passed it at once, and on a small network a home is a large share of
-    a custodian by right.
-  The checks that cost nothing come first, the curve last. A node of a linear search (section 11) takes no record at all, and no
-  `ALERT`, `PROVE` or `POSSESS`, and has no `store.bin`: any x on the curve with the zero bits passes the checks of 7.2 with no walk (64
-  zero bits too), and no walk of that network makes records. Before, anyone could fill its 5 GB.
-- `store.bin` is the custodian's own file, so its records are not checked again when it is opened, except the last 1024: a crash can
-  leave an entry whole in length and wrong in content. One that fails there, or names an owner the owners file has not, is not indexed. The records a coincidence is made of are checked again when they are read back, so a record
-  damaged in the middle of the file never becomes an alert.
-- Same x, different owners: a coincidence. Same type: a merge (both walkers should restart). Different types: useful. Both kinds are
-  told the same way; the owners tell them apart by the types. **A custodian is passive**: it alerts nobody and remembers nothing of a
-  coincidence. To the owner that stores a record whose x other owners have, it answers `COINCIDENCE` (status 3): for a new record, for
-  one it holds already (a republish), and for one it does not keep because it is full. The owner then sends `PROVE` with its proof of
-  possession of each record of the STORE that got 3, 8 in a PROVE, **all of them** (the asker is the custodian, the nonce 32 zero
-  bytes: a copy of it convinces that custodian alone, of what is true). The custodian checks each proof, takes the record as a STORE
-  takes it (only one it may be a custodian of, within the rate of the block) and answers an `MBOX` with the pairs: each record proved
-  with every other owner of its x, up to the 8 a custodian keeps, the newest first, read from its store at that moment. The owner
-  takes from that answer only the pairs of the records it proved, at most 8 for each (an answer with more pairs than 8 times the records
-  proved is refused whole): a custodian cannot make alerts of the owner's other points, nor more than 8 of one of them (before, the
-  bound was for the records of a PROVE together: 64 for one record of 8). **The owner tells the other owner itself**: once its own
-  proof checks out it sends `ALERT(its record, the other record, proof)` to the other owner when it can dial it and to the other
-  owner's mailboxes (the 5 nodes closest to `SHA256("pznet1/mbox" || owner)`), and again every hour for the day of the alert, also
-  once it is done: a mailbox may lose it (it keeps its pairs in memory). A post counts once the other owner or one of its mailboxes
-  took it (answered `OK`): one that reached nobody is sent again at the next try, and the alert waits for it (before, an alert whose
-  proofs had both checked out was done after one post, taken or not, and its proof was never sent again). What follows from this:
-  - a copy of another home's point, which its sender cannot prove, alerts nobody: the copier gets `COINCIDENCE` and has nothing to
-    send. Nor can a stranger send the alert itself: an `ALERT` without the proof of its first record is refused (before the custodians
-    were passive, they sent alerts without a proof, so anyone could: a forged alert with a real record of a home cost it a lookup, a
-    dozen connections and a place in its queue);
-  - an owner hears of the coincidences of its records from a custodian of its own point, without its mailboxes: those of a home that
-    does not listen sit near a public key, where nodes placed there could keep its alerts from it; the next republish to every
-    custodian (at most a week, 7.4) brings each coincidence anyway, as every record gets its `COINCIDENCE` again and is proved again;
-  - copies planted before the owner's record cannot hide a coincidence. A custodian that learned a point from its owner's STORE can
-    store copies of it under other identities at the other custodians before the owner's republish reaches them. A record that its
-    owner proves in `PROVE` is kept also past the 8 owners of its x, up to 16 (each one a walk that reached the point: a copier cannot
-    prove), and the newest first shows it to the owner that comes next; the owner's proofs and `POSSESS` tell the copies apart. Nor
-    can copies planted on other records of the owner keep it from the real one: it proves every record that got 3. (Before, a
-    custodian said 3 for 8 records of an address block at once and one more a minute, and the owner proved the first 8 of a STORE:
-    copies on 8 records with lower keys took those places, at every republish again.)
+**The custodians of a record.** Its key is `K = SHA256("pznet1/key" || x)`, and it goes, from its owner, to the 5 nodes whose IDs are
+closest to K (XOR distance).
 
-  The other owner hears of a coincidence from the owner that proved, not from the custodian. If that owner stops between its PROVE
-  and its ALERT, or never sends it, the other owner hears at its own next republish to every custodian, when its record gets
-  `COINCIDENCE` and it proves it: a week at most. An owner that proved and keeps silent gains nothing: it cannot use the coincidence
-  alone. A custodian that is itself one of the owners hears of the pair as any owner does, with one difference: when its own record
-  comes second (it stores it to itself), the coincidence is its own alert at once. When another owner's record comes after its own, it
-  answers that owner `COINCIDENCE` as anyone else, and alerts itself only once that owner proves the record (`PROVE`), which a copy
-  cannot; an owner that never proves leaves it to the custodian's own next republish to every custodian, a week at most.
-- A node that receives an `ALERT` checks both records (7.2, same x, different owners) and the proof of the first one's owner for the
-  second's, and refuses it without. It keeps the pair, with the proof, as a mailbox when it may be a mailbox of one of the owners (the
-  rule of the custodian above, for the key of the mailbox), in memory: 4096 pairs, at most 64 of one owner. When one owner, or the
-  mailbox, has no more room, the oldest of its pairs at the x that has the most of them goes (the oldest, when every x has one).
-  Whoever holds a point can pair it with records under any names, with a valid proof of its own, but only at that x: a flood of such
-  pairs pushes out its own, and to push out a real pair it needs about a point for each pair kept, each one a walk (before, the oldest
-  pair went, and one point was enough to empty the mailboxes of a home, and with identities placed near a mailbox the whole of it).
-  Two owners at one point are one pair whatever the zero bits of their records. When one owner is itself it checks the proofs of
-  possession: its own (the daemon gives the distance of the point) and the other owner's. Only then the daemon gets the alert.
+**The store.** A custodian keeps the records in `store.bin` of its data folder, append-only: a 40-byte header (`PZSTORE2` and F: a file
+of another network is refused) and 38-byte entries, the type, the zero bits, x and the number of the owner (4 bytes, little-endian).
+The owners are in `store.bin.owners`: `PZOWNER2`, F, then 32 bytes an owner, in the order they came. In memory there is an index by
+4 bytes of a keyed hash of x (SipHash-2-4), 8 bytes a slot, and the owners by a keyed hash of their identity. The key is drawn at each
+start: a peer chooses its x within the zero bits and the rule of the custodian, and with a hash it could compute it would put its
+records in one run of the table, which every record of that run would then walk.
+
+- At start the index is rebuilt from the files: about 50 s for a full store of 2^27 records (5 GB, read from the cache of the system).
+  An entry cut by a crash at the end of a file is dropped. An entry whose owner's line a crash lost names nobody: it is not indexed,
+  and its number is never given to another owner.
+- The file is the custodian's own, so its records are not checked again when it is opened, except the last 1024: a crash can leave an
+  entry whole in length and wrong in content, and one that fails its checks there is not indexed. The records of a coincidence are
+  checked again when they are read back, so a record damaged in the middle of the file never becomes an alert.
+- The index takes 11 to 23 bytes a record (35 to 70 % load): 2 GB at most for the default store, and 3 GB for the moment of its last
+  doubling, while the old table is still there.
+
+**What a custodian takes.** A record costs its owner nothing to make: any x on the curve with the zero bits passes the checks of 7.2,
+with no walk behind it. A flood is cheap, so everything a custodian takes is bounded:
+
+- only the records of the node that sends them (an owner stores its own; custodians do not copy), which pass the checks of 7.2 and
+  whose owner's node ID has the zero bits (an owner is a node: the alerts find it by its ID);
+- only records whose key it may be a custodian of: it refuses one when its table knows 10 nodes closer to K (a sum over buckets: a
+  contact of bucket j is closer exactly when bit j of `ID ⊕ K` is 1). An honest publisher found it among the 5 closest, so it knows at
+  most 4 closer; a flood sprayed at random nodes is refused, and one aimed at a node costs about (nodes / 10) tries per record;
+- within the rate of records of the sender's address block (7.4). A record of an owner the custodian does not know counts as 256
+  records when it takes that owner, and as one when it does not (it is full, or refuses the record). A custodian keeps an owner for
+  ever (the file of owners only grows), and an identity costs little: at 256 records an owner, one block fills the owners of a
+  custodian no sooner than its records, in about a month. And a full custodian still tells a new home its coincidences, and answers its
+  `PROVE`, at the rate of every home;
+- at most `store_max` records in all (`--store-gb`, 5 GB by default: 2^27 records), owners in all one per 256 records it may hold and
+  1024 more, and 8 owners of one x, with 8 more whose owners proved their records (below). There is no limit of records of one owner:
+  identities are cheap, and on a small network a home is a large share of a custodian by right;
+- a second record with the same x from the same owner is a duplicate: the first is kept.
+
+The checks that cost nothing come first, the curve last. A node of a linear search (section 11) takes no record at all, and no `ALERT`,
+`PROVE` or `POSSESS`, and has no `store.bin`: no walk of that network makes records, and anyone could fill its store with points of
+the curve.
+
+**A coincidence** is the same x from different owners. With the same type it is a merge (both walkers should restart); with different
+types it is useful. Both are told the same way, and the owners tell them apart by the types.
+
+**A custodian is passive**: it alerts nobody and remembers nothing of a coincidence.
+
+1. To the owner that stores a record whose x other owners have, it answers `COINCIDENCE` (status 3): for a new record, for one it
+   holds already (a republish), and for one it does not keep because it is full.
+2. The owner sends `PROVE` with its proof of possession of every record of the STORE that got 3, 8 in a PROVE. The asker of the proof
+   is the custodian and its nonce 32 zero bytes: a copy of it convinces that custodian alone, of what is true. A record whose distance
+   the home does not know yet (after a restart it reads its `dp.bin` again) is not proved, and that custodian does not count as holding
+   it: the record goes there again at the next republish (7.4), and is proved then.
+3. The custodian checks each proof and takes the record as a STORE takes it (only one it may be a custodian of, within the rate of the
+   block), also past the 8 owners of its x, up to 16. It answers an `MBOX` with the pairs: each record proved with every other owner of
+   its x, up to 8, the newest first, as its store has them at that moment.
+4. The owner takes from that answer only the pairs of the records it proved, at most 8 for each (an answer with more pairs than 8
+   times the records proved is refused whole): a custodian cannot make alerts of the owner's other points, nor more than 8 of one.
+5. **The owner tells the other owner itself.** Once its own proof checks out it sends `ALERT(its record, the other record, proof)` to
+   the other owner when it can dial it, and to the other owner's mailboxes (the 5 nodes closest to `SHA256("pznet1/mbox" || owner)`),
+   and again every hour for the day of the alert, also once it is done: a mailbox keeps its pairs in memory and may lose them. A post
+   counts once the other owner or one of its mailboxes took it (answered `OK`); until then the alert waits, and posts at its next try.
+
+What follows from this:
+
+- A copy of another home's point, which its sender cannot prove, alerts nobody: the copier gets `COINCIDENCE` and has nothing to send.
+  Nor can a stranger send the alert itself: an `ALERT` without the proof of its first record is refused.
+- An owner hears of the coincidences of its records from a custodian of its own point, without its mailboxes: those of a home that
+  does not listen sit near a public key, where nodes placed there could keep its alerts from it. The next republish to every custodian
+  (a week at most, 7.4) brings each coincidence again, as every record gets its `COINCIDENCE` again and is proved again.
+- Copies planted before the owner's record cannot hide a coincidence. A custodian that learned a point from its owner's STORE can store
+  copies of it under other identities at the other custodians before the owner's republish reaches them. But a record that its owner
+  proves is kept past the 8 owners of its x (each of the 8 more is a walk that reached the point: a copier cannot prove), the newest
+  first shows it to the owner that comes next, and the owner's proofs and `POSSESS` tell the copies apart. Nor can copies planted on
+  other records of the owner keep it from the real one: it proves every record that got 3.
+- The other owner hears of a coincidence from the owner that proved, not from the custodian. If that owner stops between its PROVE and
+  its ALERT, or never sends it, the other owner hears at its own next republish to every custodian, when its record gets `COINCIDENCE`
+  and it proves it. An owner that proved and keeps silent gains nothing: it cannot use the coincidence alone.
+- A custodian that is itself one of the owners hears of the pair as any owner does, with one difference: when its own record comes
+  second (it stores it to itself), the coincidence is its own alert at once. When another owner's record comes after its own, it
+  answers `COINCIDENCE` as to anyone, and alerts itself only once that owner proves the record, which a copy cannot.
+
+**An ALERT at the node that receives it.** The node checks both records (7.2, the same x, different owners that are nodes) and the
+proof of the first one's owner for the second's, and refuses the alert without them.
+
+- It keeps the pair, with the proof, as a mailbox when it may be a mailbox of one of the owners (the rule of the custodian above, for
+  the key of the mailbox), in memory: 4096 pairs, at most 64 of one owner. Two owners at one point are one pair, whatever the zero bits
+  of their records. When one owner, or the mailbox, has no more room, the oldest of its pairs at the x that has the most of them goes
+  (the oldest, when every x has one). Whoever holds a point can pair it with records under any names, with a valid proof of its own,
+  but only at that x: a flood of such pairs pushes out its own, and to push out a real pair it needs about a point for each pair kept,
+  each one a walk.
+- When one owner is the node itself, the pair is an alert of the node.
+
+**The alert of an owner.** The daemon gets an alert only when both proofs of possession are checked: the node's own (the daemon gives
+the distance of the point) and the other owner's.
+
 - The other owner's proof comes one of two ways. In its `ALERT`, which is how an owner hears of a pair from the other one. Or by
-  `POSSESS`, with a nonce of the asker, which the owner that heard of the pair from a custodian asks the other owner when it listens.
-  The proof of an `ALERT` is over the pair: the asker is the other owner and the nonce is the name of the pair,
+  `POSSESS`, with a nonce of the asker, which the owner that heard of the pair from a custodian asks the other owner when it can dial
+  it. The proof of an `ALERT` is over the pair: the asker is the other owner and the nonce is the name of the pair,
   `SHA256("pznet1/pair" || the names of the two records in the order of their owners)`. It binds the asker, so it proves nothing to
-  anyone else, and a fixed nonce lets it wait in a mailbox; a copier cannot make it without the distance. A mailbox checks it and keeps
-  it with the pair, and `MBOX` carries it. So two homes that do not listen prove their points to each other through their mailboxes.
-- An alert that waits is tried again after a minute, then twice as late each time up to an hour, for a day: then it is forgotten, and
-  the pair is a new alert when it comes again (the other owner's `ALERT`, a mailbox poll, the next republish to every custodian), so
-  proofs that missed each other for a day are not the end of a coincidence (before, the alert was refused, and nothing of that pair
-  counted any more until a restart). Only a wrong proof of the other owner refuses an alert. An alert that is done stays, so the
-  daemon is told of the pair once, and posts its proof every hour for the rest of its day. A node remembers 1024 alerts: when they
-  are all waiting, the oldest goes whose job is not in the queue, so a flood of alerts that will never end cannot shut out the next
-  real one, whose job is queued at once and keeps it while it waits behind the jobs of the flood; an alert pushed out comes back with a
-  mailbox poll, or the next republish to every custodian. An alert has one job at a time, queued
-  or under way. The alerts that came from one address block hold at most 8 places in the queue of the jobs, also when they are tried
-  again, and the kinds of jobs take turns (the alerts of the node, the pings). What can still make such a flood: a custodian of the
-  home's points that lies in its answers to `PROVE` (at most 8 pairs for each record proved; each costs the home a lookup of the owner
-  it names, one of its mailboxes and their ALERTs), and anyone that holds a point and sends it in pairs with a record of that x under
-  the home's name, with valid proofs under any number of names (the home does not hold that point: its job finds no distance and
-  stops there, at no cost on the network).
-- An owner asks its 5 mailboxes for its pairs (`MBOX_GET`): at start, every hour while the others reach it, and every minute when
-  they do not (it does not listen, or nothing comes in at its port). A mailbox answers the owner only (the identity of the connection):
-  the pairs show the points of its coincidences. The owner takes from a mailbox only the pairs that bring the other owner's proof
-  for it: a mailbox cannot make an alert of a pair nobody proved.
+  anyone else, and a fixed nonce lets it wait in a mailbox, which checks it, keeps it with the pair and gives it in `MBOX`. So two
+  homes that do not listen prove their points to each other through their mailboxes.
+- An alert that waits is tried again after a minute, then twice as late each time up to an hour, for a day. Then it is forgotten, and
+  the pair is a new alert when it comes again (the other owner's `ALERT`, a mailbox poll, the next republish to every custodian):
+  proofs that missed each other for a day are not the end of a coincidence. Only a wrong proof of the other owner refuses an alert. An
+  alert that is done stays, so the daemon is told of the pair once, and posts its proof every hour for the rest of its day.
+- A node remembers 1024 alerts. When the table is full the oldest that is done or refused goes, else the oldest that waits with no job
+  in the queue, else the oldest no job is working on: a flood of alerts that will never end cannot shut out the next real one, whose
+  job is queued at once and keeps it while it waits behind the jobs of the flood. An alert pushed out comes back with a mailbox poll,
+  or the next republish to every custodian. An alert has one job at a time, queued or under way; the alerts that came from one address
+  block hold at most 8 places in the queue of the jobs, also when they are tried again, and the kinds of jobs take turns (the alerts of
+  the node, the pings).
+- What can still make such a flood: a custodian of the home's points that lies in its answers to `PROVE` (at most 8 pairs for each
+  record proved; each costs the home a lookup of the owner it names, one of its mailboxes and their ALERTs), and anyone that holds a
+  point and sends it in pairs with a record of that x under the home's name, with valid proofs under any number of names (the home
+  does not hold that point: its job finds no distance and stops there, at no cost on the network).
 
-**The work of everyone, at any time.** Nothing of the table is sent live only. A custodian keeps every record on its disk (`store.bin`),
-without an end, within its limits; every owner sends all its records again every day and as soon as it is back among the others (7.4).
-So each point of a home that joins after months is compared with the points of every home since the first day, at the custodians of
-that point: nothing is downloaded, and every new point has a better chance than the one before. A home away for a time loses nothing
-(it keeps `home.seed` and its campaign): when it is back its records come again, the custodians tell it every coincidence with them
-again, and the session of a pair starts again even if its partner had given up on it (7.7). A home that leaves for good takes its half
-of every key with it: its distances are its secret, so a coincidence with its points can be paid by nobody. Its records stay in the
-table, a walker of another home that meets one is on a path walked already.
+**The mailboxes of an owner.** It asks its 5 mailboxes for its pairs (`MBOX_GET`) at start, every hour while the others reach it, and
+every minute when they do not (it does not listen, or nothing comes in at its port: 7.4). A mailbox answers the owner only (the
+identity of the connection): the pairs show the points of its coincidences. The owner takes from a mailbox only the pairs that bring
+the other owner's proof for it: a mailbox cannot make an alert of a pair nobody proved.
+
+**The work of everyone, at any time.** Nothing of the table is sent live only. A custodian keeps every record on its disk, without an
+end, within its limits; every owner sends its records again every day to the custodians that are new for them, every week to all, and
+as soon as it is back among the others (7.4). So each point of a home that joins after months is compared with the points of every
+home since the first day, at the custodians of that point: nothing is downloaded. A home away for a time loses nothing (it keeps
+`home.seed` and its campaign): when it is back its records come again, the custodians tell it every coincidence with them again, and
+the session of a pair starts again even if its partner had given up on it (7.7). A home that leaves for good takes its half of every
+key with it: its distances are its secret, so a coincidence with its points can be paid by nobody. Its records stay in the table; a
+walker of another home that meets one is on a path walked already.
 
 ### 7.4 Kademlia
 
@@ -414,128 +440,150 @@ k = 20, α = 3, 256 buckets. Messages (inside Noise frames, first byte the type;
 |---|---|---|
 | 1 | PING | 2 PONG |
 | 3 | FIND_NODE(target 32) | 4 NODES(n, n × (node id 32, xonly 32, ip 16, port 2)), n ≤ 20 |
-| 5 | STORE(n, n × the first 34 bytes of a record: the owner is the sender), 1 ≤ n ≤ 255 | 6 STORED(n, n × status byte) |
+| 5 | STORE(n, n × the short form of a record, 34 bytes: the owner is the sender), 1 ≤ n ≤ 255 | 6 STORED(n, n × status byte) |
 | 7 | ALERT(record, record, proof 64): the proof of the first record's owner for the second's (7.3) | 8 OK |
 | 9 | MBOX_GET(owner 32), from the owner | 10 MBOX(n, n × (record, record, flags, proof 64, proof 64)), n ≤ 64, the newest first; the records in the order of their owners, bit i of flags set when the proof of the owner of record i is there (else zeros) |
 | 11 | POSSESS(record, nonce 32) | 12 PROOF(sig 64) |
 | 13 | RELAY(name 32, partner 32) (7.7) | 14 RELAYED, when the partner came; then the bytes of the partner's connection |
-| 15 | PROVE(n, n × (the first 34 bytes of a record, proof 64)), 1 ≤ n ≤ 8, records a STORED said 3 for: the owner is the sender | 10 MBOX with the pairs of those records, each with every other owner of its x (no proofs in them) |
+| 15 | PROVE(n, n × (the short form of a record, proof 64)), 1 ≤ n ≤ 8, records a STORED said 3 for: the owner is the sender | 10 MBOX with the pairs of those records, each with every other owner of its x (no proofs in them) |
 | 32 | CLAIM(a claim of a block, section 11), from its owner | 33 CLAIMED(status) |
 | 34 | CLAIM_GET(index 8) | 35 CLAIMS(n, n × (length 2, claim)), n ≤ 4 |
 | 16–31 | session messages (section 7.5) | |
+
+**The messages.**
 
 - The lengths are exact. In NODES each contact must have the ID of its identity, with the zero bits, a port, and an address the node may
   dial, or the answer is refused whole. The ip is IPv6, an IPv4 address as `::ffff:a.b.c.d`. What an answer names are the candidates of
   a lookup and no more (a contact enters the table only when it answers), and the lookup has its own limit of queries to one address
   block, so an answer may name an address twice or many contacts of one block: the table of an honest node has two identities at one
-  address while a node that left has not yet failed three times. (Before, such answers were refused: a rule that another port passed,
-  and that made every answerer filter its own.)
+  address while a node that left has not yet failed three times.
 - STORED statuses: 0 stored, 1 duplicate, 2 invalid, 3 a coincidence, of which PROVE tells (the record stored, already there, or not
-  kept because the custodian is full), 4 the custodian could not write it,
-  5 refused for now (the custodian is full, or the owners of its x, or its address block is over its rate), 6 not
-  a custodian of it (it knows 10 nodes closer to its key). A record counts as held for 0, 1 and 3.
-- Addresses. On a public network (the chain of the network file is `main`) a node dials and keeps only public addresses: not
-  unspecified, loopback, private (RFC 1918, RFC 4193), shared (RFC 6598), link-local, benchmarking, documentation, multicast or reserved.
-  A NODES answer that points elsewhere is refused (it would make the node connect into the user's own LAN), and so is a contact that
-  asks from such an address (it is answered, not kept). On a test network (`test`, `signet`, `regtest`, or `--allow-private`) they are
-  taken, and the limits by block below do not apply to them: the nodes of a test are on one machine.
-- The limits by address block: the whole address of a loopback, private or link-local one (a machine or a LAN of its own), else the /24
-  of an IPv4 address and the /32 of an IPv6 one, public or not (what one provider gets: with /48, one of them had 65 536 blocks). Before,
-  any address that is not public was a block of its own, 6to4 and Teredo too, which carry an IPv4 address: one IPv4 had 2^80 blocks
-  behind 6to4, each with its own share. They apply to public addresses everywhere, and to all addresses on a public network.
-
-  | Limit | Value |
-  |---|---|
-  | contacts of one block in a bucket, in the table | 2, 4 |
-  | queries of one lookup, to one block | 64, 4 (a candidate that another node named, past them, counts as failed; a contact of the own table is asked all the same) |
-  | connections of one block queued or being answered at a time; new ones | 4; 20 a second, 100 at once (a peer that opens connections and says nothing holds 4 handlers at most, for the 2 seconds the handshake and the request of a connection have together) |
-  | records stored or proved from one block | 50 a second, 100 000 at once (a home that was alone sends them all); a record of an owner the custodian does not know counts as 256 if it takes that owner, else as one |
-  | alerts of the node from one block waiting in its jobs (also when tried again) | 8 |
-  | relays (waiting or under way) of the homes of one block | 2 |
-
-  The two rates, of connections and of records, are all the rates there are. An `ALERT`, a `PROVE` and a `CLAIM` are each the one
-  request of their connection, so the rate of the connections bounds them, and with them the signatures a block can make a node check:
-  one for an ALERT, 8 for a PROVE (each also a record token), that is 160 a second for a block at most, about a hundredth of a
-  processor. (There were two more, of ALERTs and of records with a coincidence: the first bounded what the jobs and the connections
-  bound already, the second protected the memory of the coincidences that a custodian no longer has.) A handler takes the handshake and
-  the request of a connection within the same 2 seconds: before, a peer that finished the handshake late had 2 more for its request, and
-  held a handler twice as long. The rates are buckets of tokens, kept for 4096 blocks (an entry with no connection is reused, the one used longest ago). The place of a
-  block in that table comes from a hash keyed with a secret of the node: blocks chosen to land in one place and push each other out,
-  each back with a full share of tokens, would have to know it (it was FNV, without a key).
+  kept because the custodian is full), 4 the custodian could not write it, 5 refused for now (the custodian is full, or the owners of
+  its x, or its address block is over its rate), 6 not a custodian of it (it knows 10 nodes closer to its key). A record counts as held
+  for 0, 1 and 3.
 - POSSESS is answered only for a record of the node itself, with its signature; the proof binds the asker's identity, which the
   handshake told. A node that cannot prove closes the connection.
-- The routing table: buckets by the number of leading bits an ID shares with the node's own, the least recently seen contact first. A
-  contact goes to the tail when it answers. A full bucket pings its weakest contact (the one that failed most, the oldest among equals)
-  and keeps it if it answers; the newcomer waits, and takes the place of a dead contact once it has answered a ping of its own. Before,
-  a contact that had missed one answer was replaced at once, which an attacker on the path could use to swap good contacts for its own.
-  Three failed exchanges in a row at its own address drop a contact: one at an address that an answer named for it does not count
-  (before, it did, so names of a known node at dead addresses could drop it). A contact enters the table only when it answers, never
-  from a NODES answer, and only within the limits by block: one attacker's nodes, on its few networks, cannot fill a bucket or the
-  table (project 4.2). A known contact moves to the address it answered at only when its own failed since it last answered, and the
-  new one's block has its share: before, a node that named it at an address of its own, which passed the bytes on to it, took its
-  place in the table and could then cut it out (three failures drop a contact).
-- A node that asks tells its port itself, so it is not taken at its word: the node asked pings it at that address (3 seconds, one
-  ping at a time for a bucket, in turn with the alerts that wait) and takes it when it answers. A node that does not listen (port 0) is never
-  put in a table: it dials out, publishes, polls its mailboxes, and is never a custodian. A home whose router lets nothing in listens
-  in vain, and must live the same way: a node counts its port open for an hour after a connection of another node came in (and for its
-  first two minutes). Without one it tells port 0, takes no place in its own lookups, polls its mailboxes every minute and dials its
-  partner or meets it at a relay; for two minutes of every hour it tells its port all the same, and the first node that dials it back
-  gives it its place again. Before, such a home was in the table of every node it had asked, was a custodian of records nobody could
-  ask it for, and found an alert in its mailboxes up to an hour late.
-- Lookups are iterative, with α FIND_NODE always in flight: α workers each take the closest candidate not asked yet, among the `want`
-  closest that did not fail, and the next one as soon as its answer comes, so a slow or dead node holds one worker and not the lookup
-  (before, each round of α waited for its slowest). A lookup ends when those `want` have all answered, or after 64 queries (answers that
-  keep pointing at new nodes cannot make a lookup endless). A lookup asks at most 4 nodes that others named in one address block: answers
-  that all point at one network, a victim or the attacker's own, do not make the node dial it more. The contacts of its own table are
-  asked whatever their block (the table has 4 of a block at most): before, names that fail, placed in the block of a node the lookup
-  knew, used up the 4 queries and kept the lookup from that node. A candidate named again at another address before it answered keeps
-  the last such address, and is asked there when its own fails: an answer that names a node first, at an address where it is not,
-  cannot hide it from the lookup (before, the first address named was the only one, and `dht_find` failed: no direct `ALERT` or
-  `POSSESS`, no dial of a session). The result counts the node itself when it listens.
-  `want` is 20 to find nodes, 5 to find the custodians of a record or the mailboxes of an owner.
-- Publishing: the custodians of each record, then one STORE per custodian with all its records, 16 custodians at a time, and after it
-  the PROVEs of the records it said 3 for, 8 at a time, until one fails. A dead or slow custodian holds one of the 16 for a timeout,
-  or two. A custodian whose PROVE failed counts as not holding those records: they go to it again at the next republish (before, they
-  counted as held, and it was left out until the weekly one). A lookup finds the 20 nodes closest to
-  a target T, and the node keeps it for an hour: the custodians of a key K near T come from it, with no lookup of their own, when it
-  shows that they are the 5 closest of all. A node it does not have is at least D from T, D the distance of the farthest it has; with
-  `d(T, K) < 2^b`, a XOR with it changes only the bits of a distance below b, so that node is at least D with those bits cleared from
-  K. When the 5 closest to K among the 20 are nearer than that, they are the closest of all. Only a whole lookup is kept: one that
-  left no node closer than the farthest of its result unasked (it did not stop at its limit of queries); a whole lookup that found
-  fewer than 20 knows every node that answers. One cut short serves its own key only. The two lookups around K in the order of their
-  targets are tried (the nearest: they share the longest prefix with K), else a lookup of K itself. A custodian that answers "not a
-  custodian", or does not answer, makes the node forget the lookup it came from. A home thus makes a lookup per region of the IDs per
-  hour, not per record: on a test of 31 nodes 2000 records went out in 0.5 s instead of 1.4.
-- `own.bin` keeps the records the node published, in their order: `PZOWN002`, F, then the first 34 bytes of each. A record is written
+
+**Addresses.** On a public network (the chain of the network file is `main`) a node dials and keeps only public addresses: not
+unspecified, loopback, private (RFC 1918, RFC 4193), shared (RFC 6598), link-local, benchmarking, documentation, multicast or reserved.
+A NODES answer that points elsewhere is refused (it would make the node connect into the user's own LAN), and so is a contact that
+asks from such an address (it is answered, not kept). On a test network (`test`, `signet`, `regtest`, or `--allow-private`) they are
+taken, and the limits by block below do not apply to them: the nodes of a test are on one machine.
+
+**The limits by address block.** A block is the whole address of a loopback, private or link-local one (a machine or a LAN of its
+own), else the /24 of an IPv4 address and the /32 of an IPv6 one, public or not (what one provider gets; 6to4 and Teredo too, which
+carry an IPv4 address). The limits apply to public addresses everywhere, and to all addresses on a public network.
+
+| Limit | Value |
+|---|---|
+| contacts of one block in a bucket, in the table | 2, 4 |
+| queries of one lookup, to one block | 64, 4 (a candidate that another node named, past them, counts as failed; a contact of the own table is asked all the same) |
+| connections of one block queued or being answered at a time; new ones | 4; 20 a second, 100 at once (a peer that opens connections and says nothing holds 4 handlers at most, for the 2 seconds the handshake and the request of a connection have together) |
+| records stored or proved from one block | 50 a second, 100 000 at once (a home that was alone sends them all); a record of an owner the custodian does not know counts as 256 if it takes that owner, else as one |
+| alerts of the node from one block waiting in its jobs (also when tried again) | 8 |
+| relays (waiting or under way) of the homes of one block | 2 |
+
+The two rates, of connections and of records, are all the rates there are. An `ALERT`, a `PROVE` and a `CLAIM` are each the one request
+of their connection, so the rate of the connections bounds them, and with them the signatures a block can make a node check: one for
+an ALERT, 8 for a PROVE (each also a record token), that is 160 a second for a block at most, about a hundredth of a processor. A
+handler takes the handshake and the request of a connection within the same 2 seconds. The rates are buckets of tokens, kept for 4096
+blocks (an entry with no connection is reused, the one used longest ago). The place of a block in that table comes from a hash keyed
+with a secret of the node: blocks chosen to land in one place and push each other out, each back with a full share of tokens, would
+have to know it.
+
+**The routing table.** Buckets by the number of leading bits an ID shares with the node's own, the least recently seen contact first.
+
+- A contact enters the table only when it answers, never from a NODES answer, and only within the limits by block: one attacker's
+  nodes, on its few networks, cannot fill a bucket or the table. It goes to the tail of its bucket each time it answers.
+- A full bucket pings its weakest contact (the one that failed most, the oldest among equals) and keeps it if it answers; the newcomer
+  waits, and takes the place of a dead contact once it has answered a ping of its own. So an attacker cannot swap good contacts for
+  its own by making one miss an answer.
+- Three failed exchanges in a row at its own address drop a contact. One at an address that an answer named for it does not count:
+  names of a known node at dead addresses cannot drop it.
+- A known contact moves to the address it answered at only when its own failed since it last answered, and the new one's block has
+  its share: a node that names it at an address of its own, which passes the bytes on to it, cannot take its place in the table and
+  then cut it out.
+
+**Whether the others reach a node.** A node that asks tells its port itself, so it is not taken at its word: the node asked pings it
+at that address (3 seconds, one ping at a time for a bucket, in turn with the alerts that wait) and takes it when it answers. A node
+that does not listen (`--listen 0`) tells port 0 and is never put in a table: it dials out, publishes, polls its mailboxes, and is
+never a custodian. A home whose router lets nothing in listens in vain, and must live the same way:
+
+- A node counts its port as open for an hour after a connection of another node came in, and for its first two minutes, and again
+  for two minutes when it gets its first contacts after having none (the probe: those it asks dial it back).
+- Without a connection in that time it tells port 0, takes no place in its own lookups, polls its mailboxes every minute and dials its
+  partner or meets it at a relay (7.7). For two minutes of every hour it tells its port all the same, and the first node that dials it
+  back gives it its place again.
+- After a quarter of an hour of this (eight probe times) with contacts and no connection, it tells the user on the terminal that
+  other nodes cannot connect to its port, and what to do (7.9), and it no longer announces itself in the table of BitTorrent. The
+  first connection that comes in ends that, and the user is told so too. On a network with homes an open port is dialled within
+  minutes: each home makes a lookup of a random ID every ten minutes for its estimate of the network.
+
+**Lookups** are iterative, with α FIND_NODE always in flight: α workers each take the closest candidate not asked yet, among the `want`
+closest that did not fail, and the next one as soon as its answer comes, so a slow or dead node holds one worker and not the lookup.
+`want` is 20 to find nodes, 5 to find the custodians of a record or the mailboxes of an owner. The result counts the node itself
+while it counts its port as open.
+
+- A lookup ends when those `want` have all answered, or after 64 queries: answers that keep pointing at new nodes cannot make a
+  lookup endless.
+- It asks at most 4 nodes that others named in one address block: answers that all point at one network, a victim or the attacker's
+  own, do not make the node dial it more. The contacts of its own table are asked whatever their block (the table has 4 of a block at
+  most), so names that fail, placed in the block of a node the lookup knows, cannot keep it from that node.
+- A node is believed while the nodes it names answer: when three more of them failed than answered, the rest of what it named is given
+  up. Answers full of closer identities that do not exist cost a hash each to make.
+- A candidate named again at another address before it answered keeps the last such address, and is asked there when its own fails: an
+  answer that names a node first, at an address where it is not, cannot hide it from the lookup.
+
+**Publishing.** The custodians of each record, then one STORE per custodian with all its records, 16 custodians at a time, and after
+it the PROVEs of the records it said 3 for, 8 at a time, until one fails. A dead or slow custodian holds one of the 16 for a timeout,
+or two. A custodian whose PROVE failed, or that told a coincidence the node could not prove yet, counts as not holding those records:
+they go to it again at the next republish. Publishing does not hold a lock across an exchange: a publish goes on while a republish
+waits for a custodian.
+
+- **The custodians of a key without a lookup of its own.** A lookup finds the 20 nodes closest to a target T, and the node keeps it
+  for an hour: the custodians of a key K near T come from it when it shows that they are the 5 closest of all. A node it does not have
+  is at least D from T, D the distance of the farthest it has; with `d(T, K) < 2^b`, a XOR with it changes only the bits of a distance
+  below b, so that node is at least D with those bits cleared from K. When the 5 closest to K among the 20 are nearer than that, they
+  are the closest of all. Only a whole lookup is kept: one that left no node closer than the farthest of its result unasked (it did
+  not stop at its limit of queries); a whole lookup that found fewer than 20 knows every node that answers. One cut short serves its
+  own key only. The two lookups around K in the order of their targets are tried (the nearest: they share the longest prefix with K),
+  else a lookup of K itself. A custodian that answers "not a custodian", or does not answer, makes the node forget the lookup it came
+  from. A home thus makes a lookup per region of the IDs per hour, not per record: on a test of 31 nodes 2000 records go out in 0.5 s
+  instead of 1.4.
+- **`own.bin`** keeps the records the node published, in their order: `PZOWN002`, F, then the short form of each. A record is written
   once its STORE went out (one cut by a stop is given again after the restart). After a restart the home gives its records again from
   the first (it reads its `dp.bin` from the start): those `own.bin` has, in the same order, are not sent again (whatever their zero
   bits), and the first that differs ends that: `own.bin` is cut there, as the records after it are not the home's any more (another
   `dp.bin`).
-- The republish, two minutes after the start and then every day: the custodians of each record again, with new lookups, and a record
-  goes only to those it did not have at the last republish: the nodes that joined since, or that moved up among the closest of a key as
-  others left. It reads `own.bin` 65 536 records at a time and sends them in the order of their keys: a batch of 255 has keys that
-  follow each other and goes to a few custodians (in a simulation, 5, 9 and 47 at 100, 1000 and 10 000 nodes), where the records in
-  the order they were found have random keys (100, 695 and 1183 custodians: a weekly republish of 10^6 records took about 10 days at
-  1000 nodes). Publishing does not hold a lock across an exchange: a publish goes on while a republish waits for a custodian.
-  `own.cust` keeps what the last republish saw: the records `own.bin` had, the time of the last republish to every custodian, and its
-  clean lookups (target and IDs), those whose custodians all took every record they were given; a record that not
-  all its custodians took (one refused, or did not answer, or left its PROVE unanswered) makes unclean every lookup that would show it held, and the records those cover
-  go to all their custodians the next time. The records
-  published since go to all their custodians too. With no node come or gone it sends nothing (`t_dht`: 486 copies, then 0, then 20
-  after a node joined, all of them to it). Once a week every record goes to every custodian: a custodian that lost its store gets it
-  back, and a coincidence lost on the way comes again (a record that comes again gets its `COINCIDENCE` again). At once, and to every
-  custodian, when the node gets its first contacts after having none, if a record went meanwhile to no other node: the points of the
-  first home of a network, or of a home that was cut off, go then. Custodians do not copy records to each other.
-- Bootstrap: the `entry=` lines of the network file, addresses given with `--peer`, the saved `peers.txt` (whose lines name the
-  identity too, which is checked) up to half of the 64 tried, then the addresses found in the table of BitTorrent. A PING to each, 16 at a time, until 8 answer; then a lookup of the own ID fills the buckets. The
-  contacts that answered are saved to `peers.txt` (`address xonly-hex`, one per line) then, every 5 minutes and at stop. A node with an
-  empty table tries again every 30 s.
-- Every hour each bucket that had no lookup in its range gets one, for a random ID in it (from the first bucket a node ID can be in to
-  the one after the deepest that has contacts).
-- Threads: one accepts connections, 8 answer them (a connection that finds them all busy and 64 waiting is closed, and so is one whose
-  block is over its limits), one runs the jobs that take time (the proofs of an alert, the ping of a full
-  bucket: each kind in turn, the oldest first), one does the periodic work above, one copies the bytes of each relay under way (7.7);
-  a publish has 16 of its own while it stores a batch, and a lookup 3.
+- **The republish**, two minutes after the start and then every day: the custodians of each record again, with new lookups, and a
+  record goes only to those it did not have at the last republish: the nodes that joined since, or that moved up among the closest of
+  a key as others left. With no node come or gone it sends nothing (`t_dht`: 486 copies, then 0, then 20 after a node joined, all of
+  them to it). It reads `own.bin` 65 536 records at a time and sends them in the order of their keys: a batch of 255 then has keys
+  that follow each other and goes to a few custodians (in a simulation 5, 9 and 47 at 100, 1000 and 10 000 nodes, where records in the
+  order they were found go to 100, 695 and 1183).
+- **`own.cust`** keeps what the last republish saw: the records `own.bin` had, the time of the last republish to every custodian, and
+  its clean lookups (target and IDs), those whose custodians all took every record they were given. A record that not all its
+  custodians took (one refused, did not answer, or left its PROVE unanswered or unproved), or whose custodians came from a lookup cut
+  short, makes unclean every lookup that would show it held, and the records those cover go to all their custodians the next time. The
+  records published since go to all their custodians too.
+- **To every custodian**: once a week every record goes to every custodian, so a custodian that lost its store gets it back, and a
+  coincidence lost on the way comes again (a record that comes again gets its `COINCIDENCE` again). And at once when the node gets
+  its first contacts after having none, if a record went meanwhile to no other node: the points of the first home of a network, or of
+  a home that was cut off, go then. Custodians do not copy records to each other.
+
+**Bootstrap.** The `entry=` lines of the network file, the addresses given with `--peer`, the saved `peers.txt` (whose lines name the
+identity too, which is checked) up to half of the 64 tried, then the addresses found in the table of BitTorrent (7.9). A PING to each,
+16 at a time, until 8 answer; then a lookup of the own ID fills the buckets. The contacts that answered are saved to `peers.txt`
+(`address xonly-hex`, one per line) then, every 5 minutes and at stop. A node with an empty table tries again every 30 s.
+
+**Refresh.** Every hour each bucket that had no lookup in its range gets one, for a random ID in it (from the first bucket a node ID
+can be in to the one after the deepest that has contacts).
+
+**Threads.** One accepts connections, 8 answer them (a connection that finds them all busy and 64 waiting is closed, and so is one
+whose block is over its limits), one runs the jobs that take time (the proofs of an alert, the ping of a full bucket: each kind in
+turn, the oldest first), one does the periodic work above, one meets the others in the table of BitTorrent and keeps the port open on
+the router (7.9), one copies the bytes of each relay under way (7.7); a publish has 16 of its own while it stores a batch, and a lookup
+3.
 
 ### 7.5 The session of a coincidence
 
@@ -843,57 +891,84 @@ relays at once, the bytes.
 | Missing | Why it is not done |
 |---|---|
 | IPv6 as a way out of NAT | addresses, listening (`::` takes IPv4 too) and NODES carry IPv6 already, but a home does not learn or announce a public IPv6 address of its own: a responder keeps the address it sees. There is no IPv6 on the test machine |
-| Tor, optional (project 2.5) | a SOCKS5 client in `net.c`, and onion addresses in NODES, which has 16 bytes for an address: a new format. A node behind Tor cannot be a custodian, like one that does not listen |
+| Tor, optional | a SOCKS5 client in `net.c`, and onion addresses in NODES, which has 16 bytes for an address: a new format. A node behind Tor cannot be a custodian, like one that does not listen |
 | A defence of the rendezvous key in the BitTorrent DHT | nodes that sit close to the key there can hide the announces (7.9). The rule that ties a node ID of that table to its address (BEP 42) would make it dear; many nodes of that table do not follow it yet |
-| Spot checks of the walks (project 4.2) | they need the previous distinguished point of a walk from its owner, so pzsolve and `dp.bin` would have to keep the chain of each walker; a check costs minutes of a core and needs a protocol of its own (ask, walk, revoke a machine) |
-| Open connections instead of polls | a home that does not listen polls its mailboxes every minute (a lookup and 5 connections); the project wants it to keep a few connections open to reachable nodes and get its alerts on them |
+| Spot checks of the walks | they need the previous distinguished point of a walk from its owner, so pzsolve and `dp.bin` would have to keep the chain of each walker; a check costs minutes of a core and needs a protocol of its own (ask, walk, revoke a machine) |
+| Open connections instead of polls | a home that does not listen polls its mailboxes every minute (a lookup and 5 connections); it could keep a few connections open to reachable nodes and get its alerts on them |
 | More than one relay at a time | a pair tries one relay per slot; two homes that cannot reach the same node in any slot (a network that blocks part of the Internet) get no channel |
 | The cost of an identity | 16 zero bits cost seconds, so thousands of identities are cheap: the limits by block bound what one network can do, not what many networks (a botnet, a cloud) can |
 | An index that fits a home | the index takes 8 bytes a slot, 11 to 23 bytes a record (7.3): 2 GB for the 2^27 records of the default store (5 GB of disk), 4 GB for 2^28 (10 GB); a larger store needs its index on disk |
 
-### 7.9 Finding the network with no server of its own
+### 7.9 Finding and reaching the others
 
-The owner of the network runs no server. Three things make the first contact, used together:
+**The first contact.** The owner of the network runs no server. Three things make the first contact, used together:
 
 - `peers.txt`: the contacts that answered in an earlier run.
-- `--peer HOST:PORT`: an address from someone who is already in.
-- **The Mainline DHT of BitTorrent** (`bt.c`, BEP 5), for who has neither. Every node that listens announces its port there under the
-  key `SHA256("pznet1/bt" || F)` cut to 20 bytes, and every node looks the key up: a round when it starts, then every quarter of an
-  hour, since the nodes of that table forget an announce after about half an hour (every two minutes while it has no contact). A round
-  is a lookup with `get_peers`, eight questions at a time, until the eight closest nodes that answered are closer than any node not
-  asked yet (96 questions and 20 seconds at most), then `announce_peer` to those eight. pzpeer asks and never answers: it is a guest of
-  that table for some tens of packets every quarter of an hour, over UDP and IPv4. A network of
-  the main chain starts from the well-known routers of that table (`router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`,
-  `router.utorrent.com:6881`, `dht.libtorrent.org:25401`), unless `--no-bt`; `--bt-router HOST:PORT` gives others, and is the only
-  way a test network uses it.
+- `--peer HOST:PORT`, or an `entry=` line of a network file: an address from someone who is already in.
+- **The Mainline DHT of BitTorrent** (`bt.c`, BEP 5), for who has neither. A node that listens announces its port there under the key
+  `SHA256("pznet1/bt" || F)` cut to 20 bytes, and every node looks the key up: a round when it starts, then every quarter of an hour,
+  since the nodes of that table forget an announce after about half an hour (every two minutes while it has no contact). A round is a
+  lookup with `get_peers`, eight questions at a time, until the eight closest nodes that answered are closer than any node not asked
+  yet (96 questions and 20 seconds at most), then `announce_peer` to those eight. A node that knows its port shut (7.4) only looks: its
+  announce would send the others to an address that takes no connection. pzpeer asks and never answers: it is a guest of that table
+  for some tens of packets every quarter of an hour, over UDP and IPv4. A network of the main chain starts from the well-known
+  routers of that table (`router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `router.utorrent.com:6881`,
+  `dht.libtorrent.org:25401`), unless `--no-bt`; `--bt-router HOST:PORT` gives others, and is the only way a test network uses it.
 
 Only addresses pass through that table, and none is believed: each is a candidate for the next bootstrap, which dials it with Noise
 and takes it only when it is a node of this network with a valid node ID; an address that is not public is dropped on a network of
 the main chain. The records, the alerts and the sessions never go there. That table takes an announce only for the address it comes
-from (the token of BEP 5), so nobody can announce a third party to make the nodes dial it.
+from (the token of BEP 5), so nobody can announce a third party to make the nodes dial it. A packet from that table counts only when
+it comes from the address asked, with the number of the question, and is read within its bounds; on a network of the main chain a
+node of that table that an answer names at an address that is not public is not asked (the question would go into the user's LAN).
 
 What an attacker can do there: put nodes close to the key, take the announces and give back nothing or only its own nodes. A node
-that enters for the first time then finds nobody, or only the attacker, who can hide records from it and delay its alerts (section
-7.4 says what the table does against that) and can steal nothing: a node stores only its own records, a coincidence is proven by both owners, and
-the payout needs both signatures. `peers.txt` and `--peer` do not depend on that table. A packet from that table counts only when it
-comes from the address asked, with the number of the question, and is read within its bounds (`t_bt` runs nodes that send random
-bytes, answers to other questions, nodes that do not exist, and peers without end).
+that enters for the first time then finds nobody, or only the attacker, who can hide records from it and delay its alerts (7.4 says
+what the table does against that) and can steal nothing: a node stores only its own records, a coincidence is proven by both owners,
+and the payout needs both signatures. `peers.txt` and `--peer` do not depend on that table.
 
 **The port.** A node listens on TCP port 28140 unless `--listen` says otherwise (`--listen 0`: it only dials out). Behind a home
-router it is dialled only when the router lets the port in, and pzpeer asks the router for it unless `--no-portmap`
-(`portmap.c`), as Bitcoin Core does since its version 30: the `--listen` port over TCP, the same port outside, for two hours, asked
-again before half of the time the router gives passes. First by PCP (RFC 6887), one datagram to port 5351 of the router of the default
-route and its answer, which counts only from there; a router that only speaks NAT-PMP (RFC 6886) answers PCP with version 0 and is
-asked in that way. A router that speaks neither is asked by UPnP IGD: a search on the LAN (SSDP), the description of the router, and
-`AddPortMapping`; a router that only takes mappings without end gets one. Nothing the router says there is followed out of the LAN:
-its description and its control address must be at the address its answer came from, and that address must not be a public one.
-The line `router:` of the log says which way worked, or why none did. It is on by default so that a home takes its part of the custody
-without its owner doing anything; pzpeer deletes the mapping when it stops (one left by a crash lasts its two hours). A node that does
-not listen still searches, publishes and signs (through the relay, 7.7); it is not a custodian.
+router it is dialled only when the router lets the port in, and pzpeer asks the router for it unless `--no-portmap` (`portmap.c`), as
+Bitcoin Core does: the `--listen` port over TCP, the same port outside, for two hours, asked again before half of the time the router
+gives passes. First by PCP (RFC 6887), one datagram to port 5351 of the router of the default route and its answer, which counts only
+from there; a router that only speaks NAT-PMP (RFC 6886) answers PCP with version 0 and is asked in that way. A router that speaks
+neither is asked by UPnP IGD: a search on the LAN (SSDP), the description of the router, and `AddPortMapping`; a router that only
+takes mappings without end gets one. Nothing the router says there is followed out of the LAN: its description and its control
+address must be at the address its answer came from, and that address must not be a public one. pzpeer deletes the mapping when it
+stops (one left by a crash lasts its two hours).
 
-`t_bt` and `t_portmap` run against a table and a router made in the tests (one that speaks PCP, one that only speaks NAT-PMP, the UPnP ones); `tests/peer/e2e_meet.sh` starts three nodes that are given
-no address and find each other through `tests/peer/bt_table.py`. Not tried yet against the real table of BitTorrent nor a real
-router: the machine of the tests reaches neither.
+**What two homes need to reach each other.** Nothing has to be let in for a home to search and be paid: it dials out. What it needs is
+that some nodes of the network take connections, because its records go to custodians, its alerts wait in mailboxes, and a pair that
+cannot dial each other meets at a relay: all three are nodes that listen and are reached. The whole network assumes that some nodes
+are always reached from outside: without them nobody keeps a point.
+
+| The two homes of a pair | Their channel |
+|---|---|
+| one of them is reached | the other dials it: a home that is not reached always dials, and of two that are, party 0 |
+| neither is reached | both dial the relay of the minute, a third node, and run their session through it, encrypted end to end (7.7); their clocks must agree within less than a minute |
+| no node of the network is reached | none: no node has a contact; the points of each home wait there, and go out at its first contact |
+
+A node is reached when TCP port 28140 (or the `--listen` port) comes to it from the internet: it has a public address (a rented
+server), or its router forwards the port, at pzpeer's request or set by hand. Where the provider shares one address among customers
+(carrier-grade NAT) no forwarding at home helps; such a home runs as one that does not listen, and loses nothing but the custody. The
+homes that are reached carry the network: the more of them, the more custodians, mailboxes and relays.
+
+What the program tells:
+
+- at the start, whether it listens and the contacts it found; a home says so while it has no contact, and that its points wait;
+- when it has contacts and no connection came in for a quarter of an hour, three lines on the terminal: other nodes cannot connect
+  to this one on its port; a home still searches and gets paid, but keeps no records for others; to let them in, forward the port on
+  the router to this computer. One line when connections come in again;
+- with `--verbose` (and in the file of `--debug`), the line `router:` says which way opened the port on the router, or why none did;
+  the lines `rendezvous:` say whether the table of BitTorrent answered, how many of its nodes took the announce and which addresses
+  it gave; the lines `bootstrap:` say how many of the addresses tried answered.
+
+`t_bt` and `t_portmap` run against a table and a router made in the tests (nodes that send random bytes, answers to other questions,
+nodes that do not exist, peers without end; a router that speaks PCP, one that only speaks NAT-PMP, the UPnP ones);
+`tests/peer/e2e_meet.sh` starts three nodes that are given no address and find each other through `tests/peer/bt_table.py`.
+`tests/peer/meet_mainnet.sh` is the check on the real table: one node of the network of puzzle 140 for three minutes, which prints
+whether the table answered, whether it took the announce, and the addresses under the key of the network; two machines that run it
+at the same time find each other's address there. No real router has been tried.
 
 ## 8. Transactions
 
@@ -1043,28 +1118,36 @@ with three homes that have no node; no session has run on public servers yet.
 ## 9. Status
 
 Everything below works and is tested; `tests/peer/e2e_net.sh` runs the whole of it on one machine with a bitcoind in regtest: a custodian
-node and three homes (`pzpeer run`, each with its pzsolve), a puzzle of 58 bits funded with 1 BTC. With Bitcoin Core 28.1 a coincidence
-between two homes ended in the payout: 45% each of the prize less two fees and 10% to the author, nothing left on the puzzle address.
+node and three homes (`pzpeer run`, each with its pzsolve), a puzzle of 58 bits funded with 1 BTC. On Bitcoin Core 28.1 a coincidence
+between two homes ends in the payout: 45% each of the prize less two fees and 10% to the author, nothing left on the puzzle address.
 With so few homes a home may find the key on its own first (its own walkers meet too): it sends the coins at once, 90% to itself and 10%
-to the author, which the script checks, and then starts a new try with a new puzzle. The cases of the session (the payout, and the cancel when a partner keeps the second transaction) also run on the node
-in `t_session` with `PZ_REGTEST`.
+to the author, which the script checks, and then starts a new try with a new puzzle. The cases of the session (the payout, and the
+cancel when a partner keeps the second transaction) also run on the node in `t_session` with `PZ_REGTEST`.
+
+What the network assumes:
+
+- some nodes are always reached from outside (7.9): they are the custodians, the mailboxes and the relays of all the others;
+- the cost of the walk and of a theft, measured on ranges of 40 bits and in a simulator, hold at 140 bits (section 6);
+- the disk and the traffic of a node stay small on a network of thousands of nodes: neither has been measured there;
+- the creator of the puzzles does not move the coins while the search runs, and miners do not rewrite tens of blocks: a payout
+  counts after a few blocks (7.5).
 
 | Part | State |
 |---|---|
 | pzsolve in network mode (section 6) | done; `tests/e2e.sh`, `kstat net` (net-06 measured on the curve) |
 | pzcore: ChaCha20-Poly1305, the generator of the home seed (section 4.1) | done (`t_aead`: RFC 8439 vectors; `t_seed`) |
 | `noise.c`, `keys.c`, `record.c`, `dpfeed.c` | done (`t_noise`: byte for byte against the noiseprotocol package of Python; `t_record`; `pzpeer dpcheck` on real dp.bin files) |
-| `net.c`, `store.c`, `dht.c` | done (`t_net`, `t_store`, `t_dht`: 33 nodes in one process), with the limits of 7.3 and 7.4 and the relay of 7.7; what a public network still needs is in 7.8 |
+| `net.c`, `store.c`, `dht.c` and its parts | done (`t_net`, `t_store`, `t_dht`: 34 nodes in one process), with the limits of 7.3 and 7.4 and the relay of 7.7; what a public network still needs is in 7.8 |
 | `json.c`, `btc.c`, `btc_rpc.c`, `chain_rpc.c` | done (`t_json`, `t_btc`, `t_btc_rpc`, `t_chain_rpc`, `fuzz_peer`; `t_session` with `PZ_REGTEST` on Bitcoin Core 28.1; the coins also on a pruned node) |
-| `bt.c`, `portmap.c` | done (`t_bt`, `t_portmap`, `tests/peer/e2e_meet.sh`); not tried against the real table of BitTorrent nor a real router |
+| `bt.c`, `portmap.c` | done (`t_bt`, `t_portmap`, `tests/peer/e2e_meet.sh`); `tests/peer/meet_mainnet.sh` is the check on the real table of BitTorrent (7.9); no real router has been tried |
 | `sweep.c` | done (`tests/peer/e2e_sweep.sh`: the node would take the transaction, and pzpeer did not send it); `--private` tried against a stand-in of the pool, not the real one |
 | `block.c`, `claims.c`, `dht_claim.c`, `linear.c` | done (`t_block`, `t_netfile`, `t_dht`; `tests/peer/e2e_linear.sh`: a node and two homes, two blocks of 2^34 keys, the key found and the claims held); the spot checks to come |
-| `spv.c`, `electrum.c`, `chain_spv.c` | done (`t_spv`, `t_chain_spv`, `PZ_E2E_LIGHT=1 tests/peer/e2e_net.sh`); not tried against a public Electrum server |
+| `spv.c`, `electrum.c`, `chain_spv.c` | done (`t_spv`, `t_chain_spv`, `PZ_E2E_LIGHT=1 tests/peer/e2e_net.sh`; `tests/peer/mainnet.sh` reads the coins of two puzzles from the public servers); no session has run on public servers |
 | pzsign, `signer.c`, `pieces.c`, `payout.c`, `session.c` | done (`make signer-test`; `t_pieces`, `t_payout`, `t_session`: the payout and the cancel, in memory and on regtest) |
 | `netfile.c`, `pzpeer netcheck` | done (`t_netfile`) |
 | `sys.c`, `sys_posix.c`, `sys_win.c` | done on Linux (`t_sys`). Windows: `make windows winsigner` builds `pzpeer.exe` and `pzsign.exe` with MinGW-w64, and under Wine the unit tests pass (`make wintest`; all but `t_btc_rpc`, `t_chain_rpc` and `t_session`, whose stand-ins are POSIX programs), three nodes find each other (`PZPEER="wine build/win/pzpeer.exe" tests/peer/e2e_meet.sh`) and `t_pieces` signs with `pzsign.exe`; on the Windows machine of the CI the same unit tests pass, `t_sys` with the Ctrl-Break by which pzpeer stops pzsolve (Wine does not deliver it) and `t_pieces` signing with `pzsign.exe`. macOS: the CI builds pzpeer and pzsign and passes their tests, the signing included, on both architectures (x86_64 under Rosetta). A whole network (pzsolve, the session, a payout) has not been run on a real Windows or on a Mac |
 | `home.c`, `pzpeer run` | done (`tests/peer/e2e_net.sh`) |
-| to come | the restart of the walkers of a merge (now only logged); a session that survives a restart of pzpeer; the spot checks of the walks (project 4.2); a whole network on a real Windows and on a Mac; the public test |
+| to come | the restart of the walkers of a merge (a merge is only logged); a session that survives a restart of pzpeer; the spot checks of the walks; a whole network on a real Windows and on a Mac; the public test |
 
 ## 10. A test network on one machine
 
@@ -1168,14 +1251,15 @@ hashes. A claim shows that at least half of the block was tried, on average; it 
 `CLAIM(claim)` (type 32, answered `CLAIMED(status)`: 0 stored, 1 already held from this owner, 2 nothing new, 3 refused (not a
 custodian of that key, 4 owners of the block already, the store full), 4 not valid or not written), from its owner only (the
 owner in the claim is the identity of the connection), checked before it is kept (a claim is the one request of its connection: the
-rate of the connections of an address block bounds them). The first three leave the claim held. A custodian keeps at most 4 owners of a block, and another owner only with a proof key
+rate of the connections of an address block bounds them). The first three leave the claim held. A custodian keeps at most 4 owners of
+a block, and another owner only with a proof key
 that the claims it holds of the block lack: the proof keys of a block are the same for whoever scans it, so a claim copied under a new
 identity, which costs nothing, brings none ("nothing new"), while the scan of a block that a false claim covered brings the keys the
 false claim left out. 2^21 claims in all, in `claims.bin` (slots of 491 bytes, about 1 GB); a slot that cannot be read (a write cut by
 a crash) ends the file there at the next start. In memory a table of the block of each slot, by the index of the block, at most half
-full: 16 bytes a slot, 64 MB at 2^21 claims, and a few steps to find the claims of a block or add one (before, a sorted array moved
-half of itself for each claim added: 4 ms a claim near the end, against 1 µs). At start the table is made again from the file: 1.5 s
-for 2^21 claims read from the cache of the system. `CLAIM_GET(index)` (34) is answered `CLAIMS(n, n × (length 2, claim))` (35), and whoever asks checks each claim itself.
+full: 16 bytes a slot, 64 MB at 2^21 claims, and a few steps to find the claims of a block or add one. At start the table is made
+again from the file: 1.5 s for 2^21 claims read from the cache of the system. `CLAIM_GET(index)` (34) is answered
+`CLAIMS(n, n × (length 2, claim))` (35), and whoever asks checks each claim itself.
 
 **The home (`linear.c`).** `pzpeer run` on a linear network: no payout, no terms, no chain. The home picks a block at random that it
 did not scan itself, asks its custodians whether anyone claimed it, and tries another one while it is claimed. After 64 claimed ones,
@@ -1187,8 +1271,9 @@ publishes it when it has enough proof keys, and deletes the campaign. Its claims
 start, one a turn of the loop, and then every day. A key found stays in `FOUND.txt` of its campaign, and the home stops. Options of
 pzsolve after `--` are refused when pzpeer sets them itself, `--part` among them (half a block would be claimed).
 
-**The time.** Every 10 minutes a line: the blocks this home scanned, and the claims the network holds, estimated as those this node
-keeps × nodes / 5 (a home that does not listen keeps none, and shows no estimate). A block has one claim, seldom more.
+**The time.** Every 10 minutes the home says the blocks it scanned and its contacts, the block under way, and the claims the network
+holds, estimated as those this node keeps × nodes / 5 (a home that does not listen keeps none, and shows no estimate). A block has one
+claim, seldom more.
 
 **Not done.** Spot checks, where a node scans a random slice of a claimed block and asks the owner for its near misses of that slice (a
 near miss the owner cannot show would be a proof of fraud that everyone can check): they need a protocol of their own. Without them a

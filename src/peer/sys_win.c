@@ -271,8 +271,7 @@ static bool is_dir(const char *path)
 
 /* The rights of a folder for this user alone (LocalFree it; NULL on failure): the user of this process and the system, nothing taken
  * from the folder above (which may let anyone on the machine read), passed on to what is inside. The user's own SID and not the owner's:
- * a folder made from an elevated shell belongs to the group of the administrators, which the same user without elevation is not, and
- * before, that user was shut out of its own folder. */
+ * a folder made from an elevated shell belongs to the group of the administrators, which the same user without elevation is not. */
 static PSECURITY_DESCRIPTOR private_sd(void)
 {
     union { TOKEN_USER u; BYTE b[TOKEN_USER_MAX_SIZE]; } tu;
@@ -300,7 +299,7 @@ bool sys_mkdir(const char *path)
 }
 
 /* A folder, not a link to one, made this user's alone: its rights are set again (a folder made by hand took those of the one above),
- * which takes the right to change them, and the folder of another user does not give it. Before, any folder passed. */
+ * which takes the right to change them, and the folder of another user does not give it. */
 bool sys_private(const char *path)
 {
     const DWORD a = GetFileAttributesA(path);

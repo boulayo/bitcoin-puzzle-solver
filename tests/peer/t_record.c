@@ -159,17 +159,17 @@ static void test_record(void)
     memcpy(r.owner, id.xonly, 32);
     CHECK(record_check(ctx, &net, &r));
     record_encode(&r, enc);
-    CHECK(enc[0] == (uint8_t)(int8_t)r.t && enc[1] == 0 && !memcmp(enc + 2, r.x, 32) && !memcmp(enc + RECORD_WIRE, id.xonly, 32));
-    uint8_t enc2[RECORD_LEN], wire[RECORD_WIRE];
+    CHECK(enc[0] == (uint8_t)(int8_t)r.t && enc[1] == 0 && !memcmp(enc + 2, r.x, 32) && !memcmp(enc + RECORD_SHORT, id.xonly, 32));
+    uint8_t enc2[RECORD_LEN], wire[RECORD_SHORT];
     CHECK(record_decode(enc, &back) && record_check(ctx, &net, &back));
     record_encode(&back, enc2);
     CHECK(!memcmp(enc2, enc, RECORD_LEN));                       /* compared by the encoding: the struct has padding */
-    record_wire_encode(&r, wire);                               /* the first bytes alone, and the owner apart (a STORE, own.bin) */
-    CHECK(!memcmp(wire, enc, RECORD_WIRE) && record_wire_decode(wire, id.xonly, &back));
+    record_short_encode(&r, wire);                               /* the first bytes alone, and the owner apart (a STORE, own.bin) */
+    CHECK(!memcmp(wire, enc, RECORD_SHORT) && record_short_decode(wire, id.xonly, &back));
     record_encode(&back, enc2);
     CHECK(!memcmp(enc2, enc, RECORD_LEN));
     wire[0] = 2;
-    CHECK(!record_wire_decode(wire, id.xonly, &back));
+    CHECK(!record_short_decode(wire, id.xonly, &back));
     uint8_t e2[RECORD_LEN];
     memcpy(e2, enc, sizeof e2), e2[0] = 2;
     CHECK(!record_decode(e2, &back));                           /* no such type */
@@ -177,7 +177,7 @@ static void test_record(void)
     CHECK(!record_decode(e2, &back));                           /* more zero bits than a record may claim */
     memcpy(e2, enc, sizeof e2), e2[2] ^= 1;
     CHECK(!record_decode(e2, &back) || !record_check(ctx, &net, &back) || memcmp(back.x, r.x, 32));
-    memset(e2 + RECORD_WIRE, 0xff, 32);
+    memset(e2 + RECORD_SHORT, 0xff, 32);
     CHECK(record_decode(e2, &back) && !record_check(ctx, &net, &back));   /* an owner that is no key */
     record_net other = net;
     other.dpbits = 1;

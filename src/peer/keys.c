@@ -97,8 +97,7 @@ int keys_file_read(const char *path, uint8_t out[32], char *err, size_t errlen)
     const int fd = sys_open_secret(path);
     if (fd == -1) return 0;
     if (fd < 0)
-        return snprintf(err, errlen, "%.300s must be a file of this user that only this user can read (chmod 600 it, if nobody else has read it)",
-                        path), -1;
+        return snprintf(err, errlen, "%.300s: a secret file must be private to this user (chmod 600)", path), -1;
     char hex[80];
     const long n = read(fd, hex, sizeof hex - 1);
     close(fd);
@@ -106,7 +105,7 @@ int keys_file_read(const char *path, uint8_t out[32], char *err, size_t errlen)
     hex[strcspn(hex, " \t\r\n")] = 0;
     const bool ok = strlen(hex) == 64 && pz_unhex(hex, 64, out);
     pz_secure_zero(hex, sizeof hex);
-    return ok ? 1 : (snprintf(err, errlen, "%.300s is not a secret of 64 hex digits: it is left as it is", path), -1);
+    return ok ? 1 : (snprintf(err, errlen, "%.300s: not a secret of 64 hex digits (left as it is)", path), -1);
 }
 
 /* through a new file, synced, that takes the place of the old one: a crash leaves either */

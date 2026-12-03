@@ -27,7 +27,6 @@ typedef struct {
     uint8_t xonly[32];
 } boot_addr;
 
-
 /* An argument whose thread cannot be made runs on this one. The workers of a lookup and of a publish, the pings of a bootstrap. */
 void parallel(void *(*fn)(void *), void *args, size_t size, int n)
 {
@@ -107,8 +106,8 @@ static void rt_push(bucket *b, const dht_contact *c)
 }
 
 /* Room for a contact at address a in bucket b (rt_mu held), not counting the contact id itself: at most RT_BLOCK_BUCKET of one address
- * block in a bucket and RT_BLOCK_TABLE in the table. One attacker's nodes, on its few networks, cannot fill a bucket or the table (the
- * rule of Bitcoin, and of the project, 4.2). */
+ * block in a bucket and RT_BLOCK_TABLE in the table. One attacker's nodes, on its few networks, cannot fill a bucket or the table (as
+ * Bitcoin Core spreads its peers over the networks). */
 static bool rt_room(const dht *d, const bucket *b, const net_addr *a, const uint8_t id[32])
 {
     if (!limited(d, a)) return true;
@@ -176,7 +175,7 @@ void rt_seen(dht *d, const dht_contact *c) { rt_note(d, c, true); }
 void rt_asked(dht *d, const dht_contact *c) { rt_note(d, c, false); }
 
 /* An exchange with c that failed counts against the contact of the table with its ID only at the address the table has: an answer that
- * names a known node at an address where it is not cannot drop it, nor let it move to another (rt_note). Before, any address counted. */
+ * names a known node at an address where it is not cannot drop it, nor let it move to another (rt_note). */
 void rt_failed(dht *d, const dht_contact *c)
 {
     if (is_me(d, c->id)) return;
@@ -302,7 +301,7 @@ typedef struct {
 static const uint8_t OWN[32];
 
 /* a candidate out of the lookup that a node named at another address is asked there: one answer that names it first, at an address
- * where it is not, cannot hide it (before, the later names were dropped) */
+ * where it is not, cannot hide it */
 static void cand_alt(cand *e)
 {
     if (e->state < C_FAIL || !e->alt.port) return;
@@ -518,7 +517,7 @@ static int boot_list(dht *d, boot_addr *out, int max)
     int n = 0;
     for (int i = 0; i < d->cfg.nbootstrap && n < max; i++) {
         if (net_parse_addr(d->cfg.bootstrap[i], &out[n].a)) out[n++].has_id = false;
-        else dlog(d, "bootstrap: cannot resolve %s", d->cfg.bootstrap[i]);
+        else dlog(d, "bootstrap: cannot resolve %.40s", d->cfg.bootstrap[i]);
     }
     /* the contacts of the last run, with their identities, up to half of what is left: addresses that anyone can announce in the table of
      * BitTorrent do not push them out, nor do they push those out */
@@ -647,4 +646,3 @@ int dht_contacts(dht *d, dht_contact *out, int max)
     pthread_mutex_unlock(&d->rt_mu);
     return n;
 }
-

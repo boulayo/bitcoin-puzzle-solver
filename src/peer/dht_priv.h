@@ -31,7 +31,7 @@
 #define PING_MS 3000               /* the answer to a ping: a node that listens gives it at once */
 #define REACH_MS 3600000           /* a node believes its port open for this long after a connection came in */
 #define QUEUE_MAX 64               /* accepted connections waiting for a handler: more are closed at once */
-#define PROVE_ENTRY (RECORD_WIRE + 64)   /* a record in PROVE: its first bytes and its owner's proof */
+#define PROVE_ENTRY (RECORD_SHORT + 64)  /* a record in PROVE: its short form and its owner's proof */
 #define PARALLEL_MAX 16            /* arguments of parallel(): the custodians a publish stores to at a time */
 #define RELAY_WAITING 256          /* homes waiting at this relay for their partner: open connections, no thread (2 a block: 128 blocks to fill) */
 #define QUERY_STACK (256 << 10)
@@ -104,7 +104,9 @@ typedef struct {
 struct dht {
     dht_config cfg;
     net_cfg ncfg, ncfg0;           /* ncfg0: the same, telling no port (dial_cfg) */
-    atomic_llong in_ms;            /* when the last connection of another node came in */
+    atomic_llong in_ms;            /* when the last connection of another node came in; 0: none yet */
+    atomic_llong probe;            /* when this node last began to tell its port unasked: its start, its first contacts after none */
+    atomic_bool shut;              /* the others have not reached the port for SHUT_PROBES probes: the user was told (dht.c) */
     int64_t t0;
     dht_contact me;
     char *dir;
@@ -168,7 +170,7 @@ static inline bool stopping(dht *d) { return atomic_load(&d->stop); }
 
 static inline bool is_me(const dht *d, const uint8_t id[32]) { return !memcmp(id, d->me.id, 32); }
 
-static inline bool mine(const dht *d, const record *r) { return !memcmp(r->owner, d->me.xonly, 32); }
+static inline bool is_mine(const dht *d, const record *r) { return !memcmp(r->owner, d->me.xonly, 32); }
 
 /* whether a and b are one record, whatever their zero bits */
 static inline bool same_record(const record *a, const record *b)
@@ -186,12 +188,19 @@ static inline bool addr_ok(const dht *d, const net_addr *a) { return a->port != 
  * loopback or a LAN, all in one block) */
 static inline bool limited(const dht *d, const net_addr *a) { return !d->cfg.allow_private || net_addr_public(a); }
 
-/* Whether the others reach the port of this node: a connection of another node came in within REACH_MS, or the node started less than
- * probe_ms ago. A home behind a router that lets nothing in listens in vain: it lives as a node that does not listen (no place in the
- * table, its mailboxes asked every minute, its partner dialled or met at a relay). */
-static inline bool reached(const dht *d) { return d->port && sys_now_ms() - atomic_load(&d->in_ms) < REACH_MS; }
+/* whether a connection of another node came in within REACH_MS: the port of this node is open */
+static inline bool dialled(const dht *d)
+{
+    const int64_t in = atomic_load(&d->in_ms);
+    return in && sys_now_ms() - in < REACH_MS;
+}
 
-/* What a connection this node opens tells: its port while the others reach it, and for probe_ms of every REACH_MS all the same. A node
+/* Whether this node counts its port open: the others dialled it, or it began a probe less than probe_ms ago. A home behind a router that
+ * lets nothing in listens in vain: it lives as a node that does not listen (no place in the table, its mailboxes asked every minute,
+ * its partner dialled or met at a relay). */
+static inline bool reached(const dht *d) { return d->port && (dialled(d) || sys_now_ms() - atomic_load(&d->probe) < d->probe_ms); }
+
+/* What a connection this node opens tells: its port while it counts it open, and for probe_ms of every REACH_MS all the same. A node
  * asked that does not know this one dials it back, and that connection is how this one learns that its port is open. */
 static inline const net_cfg *dial_cfg(const dht *d)
 {
@@ -256,7 +265,7 @@ bool owner_ok(const dht *d, const record *r);
 bool pair_ok(const dht *d, const record *a, const record *b);
 bool alert_in(dht *d, const record *a, const record *b, const uint8_t *proof, const net_addr *from);
 extern const uint8_t CUSTODY_NONCE[32];
-bool prove_to(dht *d, const dht_contact *c, const record *r, int n);
+int prove_to(dht *d, const dht_contact *c, const record *r, int n);
 /* The proof of possession of r from its owner at its contact c (POSSESS): 1 it checks out, 0 a wrong proof, -1 none (offline,
  * unreachable, or it closed without one). */
 int ask_proof(dht *d, const dht_contact *c, const record *r);

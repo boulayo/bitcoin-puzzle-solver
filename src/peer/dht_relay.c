@@ -11,7 +11,6 @@
 #define RELAY_IDLE_MS 180000       /* a relay with no byte for this long is closed: a session says it is alive every minute */
 #define RELAY_MS (4 * 3600 * 1000LL)   /* the life of one relay */
 
-
 typedef struct {
     dht *d;
     relay_slot *slot;
@@ -63,14 +62,14 @@ bool relay_in(dht *d, net_conn *c, const uint8_t *m, size_t len)
     const uint8_t *name = m + 1, *to = m + 33;
     uint8_t blk[16];
     net_addr_block(&c->addr, blk);
-    const bool lim = limited(d, &c->addr);
+    const bool counted = limited(d, &c->addr);                 /* against the relays of its address block */
     net_conn *other = NULL;
     relay_slot *act = NULL;
     bool kept = false;
     pthread_mutex_lock(&d->r_mu);
     relay_sweep(d);
     int in_block = relay_count(d, blk);
-    const bool room = !lim || in_block < RELAY_PER_BLOCK;      /* for the home that waits and for the one that joins it */
+    const bool room = !counted || in_block < RELAY_PER_BLOCK;  /* for the home that waits and for the one that joins it */
     for (int i = 0; i < RELAY_WAITING && !other && room; i++) {
         relay_slot *w = &d->waiting[i];
         if (!w->used || memcmp(w->name, name, 32) || memcmp(w->from, to, 32) || memcmp(w->to, c->remote, 32)) continue;
@@ -85,7 +84,7 @@ bool relay_in(dht *d, net_conn *c, const uint8_t *m, size_t len)
         if (act) {
             *act = *w;
             act->used = true;
-            act->limited[1] = lim;
+            act->limited[1] = counted;
             memcpy(act->block[1], blk, 16);
             act->c = NULL;
             d->nactive++;
@@ -102,12 +101,12 @@ bool relay_in(dht *d, net_conn *c, const uint8_t *m, size_t len)
             }
             if (!w->used && free_at < 0) free_at = i;
         }
-        if (free_at >= 0 && (!lim || in_block < RELAY_PER_BLOCK)) {
+        if (free_at >= 0 && (!counted || in_block < RELAY_PER_BLOCK)) {
             relay_slot *w = &d->waiting[free_at];
             memset(w, 0, sizeof *w);
             w->used = kept = true;
             memcpy(w->name, name, 32), memcpy(w->from, c->remote, 32), memcpy(w->to, to, 32), memcpy(w->block[0], blk, 16);
-            w->limited[0] = lim;
+            w->limited[0] = counted;
             w->c = c;
             w->until = sys_now_ms() + d->slot_ms + d->slot_ms / 4;  /* a slot, and a quarter for clocks a little apart */
         }
@@ -157,7 +156,7 @@ static bool relay_of(dht *d, const uint8_t name[32], const uint8_t partner[32], 
     return false;
 }
 
-/* joins the relay r and waits there for the partner until until: the channel, its handshake end to end done (party 0 initiates) */
+/* the partner's own connection, awaited for ms (wait is the daemon's; without one, only the time passes) */
 static net_conn *await(void *arg, dht_wait_fn wait, int64_t ms, bool *give_up)
 {
     if (wait) return wait(arg, (int)ms, give_up);
@@ -165,8 +164,8 @@ static net_conn *await(void *arg, dht_wait_fn wait, int64_t ms, bool *give_up)
     return NULL;
 }
 
-/* The relay r for this slot, until its end: its channel, or the partner's own connection if that comes meanwhile (the partner may have
- * dialled this side after its first slot) */
+/* Joins the relay r and waits there for the partner until `until`, the end of its slot: the channel, its handshake end to end done (party
+ * 0 initiates), or the partner's own connection if that comes meanwhile (the partner may have dialled this side after its first slot) */
 static net_conn *relay_join(dht *d, const dht_contact *r, const uint8_t partner[32], const uint8_t name[32], int64_t until,
                             dht_wait_fn wait, void *arg, bool *give_up)
 {

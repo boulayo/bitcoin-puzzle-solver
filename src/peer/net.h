@@ -21,7 +21,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define NET_TIMEOUT_MS 10000       /* default limit of a connect, a handshake message, a frame */
+#define NET_TIMEOUT_MS 10000       /* default limit of a connect, a handshake, a frame */
 #define NET_HS1 33                 /* -> e                                      (the handshake messages have fixed lengths) */
 #define NET_HS2 98                 /* <- e, ee, s, es: e, the encrypted static key, the tag of an empty payload */
 #define NET_HS3 67                 /* -> s, se: the encrypted static key and the encrypted listening port (2 bytes, big-endian) */

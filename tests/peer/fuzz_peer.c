@@ -404,7 +404,7 @@ static record_net g_net;
 static block_net g_blocks;
 static unsigned long g_rec_taken, g_rec_runs, g_claim_taken, g_claim_runs, g_net_parsed, g_net_runs;
 
-/* a record (RECORD_LEN bytes, or the RECORD_WIRE of a STORE): what decodes is those bytes again; the checks take it */
+/* a record (RECORD_LEN bytes, or the RECORD_SHORT of a STORE): what decodes is those bytes again; the checks take it */
 static void fuzz_record(buf *seeds, size_t ns)
 {
     buf b;
@@ -414,10 +414,10 @@ static void fuzz_record(buf *seeds, size_t ns)
     uint8_t in[RECORD_LEN], out[RECORD_LEN];
     record r;
     g_rec_runs++;
-    if (b.len == RECORD_LEN || b.len == RECORD_WIRE) {
+    if (b.len == RECORD_LEN || b.len == RECORD_SHORT) {
         memcpy(in, b.p, b.len);
         static const uint8_t SENDER[32] = {2};                 /* the owner of the records of a STORE */
-        const bool ok = b.len == RECORD_LEN ? record_decode(in, &r) : record_wire_decode(in, SENDER, &r);
+        const bool ok = b.len == RECORD_LEN ? record_decode(in, &r) : record_short_decode(in, SENDER, &r);
         if (ok) {
             g_rec_taken++;
             record_encode(&r, out);
@@ -527,7 +527,7 @@ int main(int argc, char **argv)
         uint8_t e[RECORD_LEN];
         CHECK(sys_random(r.x, 32) && sys_random(r.owner, 32));
         record_encode(&r, e);
-        load(&rs[2 * i], e, RECORD_LEN, 0), load(&rs[2 * i + 1], e, RECORD_WIRE, 0);
+        load(&rs[2 * i], e, RECORD_LEN, 0), load(&rs[2 * i + 1], e, RECORD_SHORT, 0);
     }
     for (int i = 0; i < 3; i++) {
         block_claim c = {.index = 7u << i, .n = i ? (i == 1 ? 3 : BLOCK_PROOFS_MAX) : 0};

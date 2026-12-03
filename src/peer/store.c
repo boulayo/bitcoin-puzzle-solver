@@ -6,8 +6,7 @@
  * table, which every record of that run would then walk. A record is read back from the file only when its 4-byte key matches: that
  * is, for a duplicate or a coincidence, or about one time in 2^32 otherwise (8 bytes a slot keep the index small). The opening reads the
  * entries in chunks, finds their owners by number, and fetches the slots of a chunk together into a table made at its size at once:
- * about 50 s for a full store of 2^27 records, where a SHA-256 for every entry, an owner looked up by its identity and a table that grew
- * took two minutes. */
+ * about 50 s for a full store of 2^27 records. */
 #include "store.h"
 #include "sys.h"
 #include <pzcore/hash.h>
@@ -38,7 +37,7 @@ struct store {
     uint64_t hkey[2];              /* of SipHash, drawn at the opening */
     islot *idx;                    /* the index, one place of the memory a slot */
     size_t cap, used;
-    uint32_t *own;                 /* the owners by identity: their numbers (EMPTY: a free place) */
+    uint32_t *by_id;               /* the owners by identity: their numbers (EMPTY: a free place) */
     size_t ocap, oused;
     uint8_t (*ids)[32];            /* the owners by number: the entries name them so, and at the opening nothing is looked up (zeros: a
                                     * number whose line a crash lost) */
@@ -118,16 +117,16 @@ static bool index_room(store *st, size_t want)
 /* the number of an owner, EMPTY when the store has none of it */
 static uint32_t owner_find(const store *st, const uint8_t id[32])
 {
-    for (size_t s = st->ocap ? (size_t)sip32(st, id) & (st->ocap - 1) : 0; st->ocap && st->own[s] != EMPTY; s = (s + 1) & (st->ocap - 1))
-        if (!memcmp(st->ids[st->own[s]], id, 32)) return st->own[s];
+    for (size_t s = st->ocap ? (size_t)sip32(st, id) & (st->ocap - 1) : 0; st->ocap && st->by_id[s] != EMPTY; s = (s + 1) & (st->ocap - 1))
+        if (!memcmp(st->ids[st->by_id[s]], id, 32)) return st->by_id[s];
     return EMPTY;
 }
 
 static void owner_place(store *st, uint32_t num)
 {
     size_t s = (size_t)sip32(st, st->ids[num]) & (st->ocap - 1);
-    while (st->own[s] != EMPTY) s = (s + 1) & (st->ocap - 1);
-    st->own[s] = num;
+    while (st->by_id[s] != EMPTY) s = (s + 1) & (st->ocap - 1);
+    st->by_id[s] = num;
     st->oused++;
 }
 
@@ -150,10 +149,10 @@ static bool owner_index(store *st, const uint8_t id[32], uint32_t num)
 {
     if (!st->ocap || (st->oused + 1) * 10 > st->ocap * 7) {
         const size_t oc = st->ocap, nc = oc ? oc * 2 : 64;
-        uint32_t *old = st->own, *n = malloc(nc * sizeof *n);
+        uint32_t *old = st->by_id, *n = malloc(nc * sizeof *n);
         if (!n) return false;
         memset(n, 0xff, nc * sizeof *n);
-        st->own = n, st->ocap = nc, st->oused = 0;
+        st->by_id = n, st->ocap = nc, st->oused = 0;
         for (size_t i = 0; i < oc; i++)
             if (old[i] != EMPTY) owner_place(st, old[i]);
         free(old);
@@ -176,17 +175,17 @@ static uint32_t owner_add(store *st, const uint8_t id[32])
 
 static void entry_encode(const record *r, uint32_t num, uint8_t e[STORE_ENTRY])
 {
-    record_wire_encode(r, e);                                  /* the type, the zero bits and x: the record of a STORE */
-    for (int i = 0; i < 4; i++) e[RECORD_WIRE + i] = (uint8_t)(num >> (8 * i));
+    record_short_encode(r, e);                                 /* the type, the zero bits and x */
+    for (int i = 0; i < 4; i++) e[RECORD_SHORT + i] = (uint8_t)(num >> (8 * i));
 }
 
 static bool entry_decode(const store *st, const uint8_t e[STORE_ENTRY], record *r)
 {
     uint32_t num = 0;
-    for (int i = 0; i < 4; i++) num |= (uint32_t)e[RECORD_WIRE + i] << (8 * i);
+    for (int i = 0; i < 4; i++) num |= (uint32_t)e[RECORD_SHORT + i] << (8 * i);
     static const uint8_t none[32];
     if (num >= st->nids || !memcmp(st->ids[num], none, 32)) return false;   /* an owner whose line a crash lost */
-    return record_wire_decode(e, st->ids[num], r);
+    return record_short_decode(e, st->ids[num], r);
 }
 
 static bool read_at(store *st, uint64_t i, record *r)
@@ -289,7 +288,7 @@ store *store_open(const char *path, const secp256k1_context *ctx, const record_n
         for (size_t j = 0; j < n; j++) {
             record r;
             uint32_t num = 0;
-            for (int b = 0; b < 4; b++) num |= (uint32_t)buf[j * STORE_ENTRY + RECORD_WIRE + b] << (8 * b);
+            for (int b = 0; b < 4; b++) num |= (uint32_t)buf[j * STORE_ENTRY + RECORD_SHORT + b] << (8 * b);
             if (num < EMPTY && num + 1 > refs) refs = num + 1;
             if (!entry_decode(st, buf + j * STORE_ENTRY, &r)) continue;   /* damaged on disk: not indexed */
             if (i + j + STORE_CHECK_TAIL >= st->count && !record_check(ctx, net, &r)) continue;   /* the tail, where a crash cuts */
@@ -326,7 +325,7 @@ void store_close(store *st)
         const int fd = i ? st->ofd : st->fd;
         if (fd >= 0) (void)sys_sync(fd), close(fd);
     }
-    free(st->idx), free(st->own), free(st->ids);
+    free(st->idx), free(st->by_id), free(st->ids);
     pthread_mutex_destroy(&st->mu);
     free(st);
 }
@@ -462,7 +461,7 @@ static int by_x(const void *a, const void *b)
 /* Room for one more pair among those of owner (among all when NULL), which may be limit: of them, the oldest at the x that has the most
  * goes (the oldest, when every x has one). Whoever holds a point can pair it with records under any names, but only at its x: such a
  * flood pushes out its own pairs, and to push out a real one it needs about a point for each pair kept, each one 2^dpbits steps of a
- * walk. Before, the oldest went, and one point was enough to empty the mailbox of an owner. */
+ * walk. */
 static void make_room(mbox *m, const uint8_t *owner, size_t limit)
 {
     size_t k = 0, out = 0, most = 0;

@@ -119,7 +119,7 @@ static bool upnp(char *body, uint16_t port, unsigned lease_s, const char *ssdp, 
     size_t ll = 0;
 
     /* 1. the search */
-    if (!net_parse_addr(ssdp ? ssdp : "239.255.255.250:1900", &to) || to.ip[10] != 0xff) return fail(why, cap, "no IPv4 address to search at");
+    if (!net_parse_addr(ssdp ? ssdp : "239.255.255.250:1900", &to) || to.ip[10] != 0xff) return fail(why, cap, "no address to search at");
     memcpy(&dst.sin_addr, to.ip + 12, 4), dst.sin_port = htons(to.port);
     const int fd = sys_socket(AF_INET, SOCK_DGRAM);
     if (fd < 0) return fail(why, cap, "no socket");
@@ -144,13 +144,13 @@ static bool upnp(char *body, uint16_t port, unsigned lease_s, const char *ssdp, 
         loc = NULL;
     }
     sys_close(fd);
-    if (!path) return fail(why, cap, "no router answered the search (UPnP off, or none on this network)");
+    if (!path) return fail(why, cap, "no router answered");
 
     /* 2. the description: the control address of the WAN connection service */
     int rl = snprintf(req, sizeof req, "GET %s HTTP/1.1\r\nHost: %s:%u\r\nConnection: close\r\n\r\n", path, inet_ntoa(router.sin_addr),
                       ntohs(router.sin_port));
     if (rl <= 0 || (size_t)rl >= sizeof req || !http(&router, req, (size_t)rl, body, BODY_MAX, &local))
-        return fail(why, cap, "the router did not give its description");
+        return fail(why, cap, "no description");
     type[0] = ctl[0] = 0;
     for (const char *s = body; (s = strstr(s, "<service>")) != NULL; s++) {
         const char *end = strstr(s, "</service>"), *t, *c;
@@ -166,27 +166,27 @@ static bool upnp(char *body, uint16_t port, unsigned lease_s, const char *ssdp, 
         router = at;
         break;
     }
-    if (!ctl[0] || strpbrk(ctl, " \r\n") || strpbrk(type, "\"\r\n")) return fail(why, cap, "the router has no service that opens ports");
+    if (!ctl[0] || strpbrk(ctl, " \r\n") || strpbrk(type, "\"\r\n")) return fail(why, cap, "no port service");
 
     /* 3. the mapping; a router that only takes mappings without end (error 725) is asked for one. Lease 0: the mapping goes */
     if (!lease_s) {
         const bool ok = soap(body, &router, ctl, type, "DeletePortMapping", port, "", &local) == 1;
-        snprintf(why, cap, ok ? "the router at %s closed port %u" : "the router at %s did not close port %u", inet_ntoa(router.sin_addr), (unsigned)port);
-        return ok;
+        if (ok) snprintf(why, cap, "port %u closed at %s", (unsigned)port, inet_ntoa(router.sin_addr));
+        return ok || fail(why, cap, "not closed");
     }
     for (int attempt = 0; attempt < 2; attempt++) {
         snprintf(more, sizeof more, "<NewInternalPort>%u</NewInternalPort><NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled>"
                  "<NewPortMappingDescription>pzpeer</NewPortMappingDescription><NewLeaseDuration>%u</NewLeaseDuration>", (unsigned)port,
                  inet_ntoa(local), attempt ? 0 : lease_s);
         const int got = soap(body, &router, ctl, type, "AddPortMapping", port, more, &local);
-        if (got < 0) return fail(why, cap, "the router did not answer the request");
+        if (got < 0) return fail(why, cap, "no answer");
         if (got) {
-            snprintf(why, cap, "the router at %s sends port %u to this machine%s", inet_ntoa(router.sin_addr), (unsigned)port, attempt ? " without end" : "");
+            snprintf(why, cap, "port %u open at %s%s", (unsigned)port, inet_ntoa(router.sin_addr), attempt ? ", without end" : "");
             return true;
         }
         if (!strstr(body, "<errorCode>725</errorCode>")) break;
     }
-    return fail(why, cap, "the router refused to open the port");
+    return fail(why, cap, "refused");
 }
 
 static void put16(uint8_t *p, unsigned v) { p[0] = (uint8_t)(v >> 8), p[1] = (uint8_t)v; }
@@ -239,23 +239,25 @@ static unsigned pcp(const struct sockaddr_in *router, uint16_t port, unsigned le
         else n = 0;
     } else n = 0;
     sys_close(fd);
-    if (!n) snprintf(why, cap, "%s: no answer from %s", proto, inet_ntoa(router->sin_addr));
-    else if (result) snprintf(why, cap, "%s: the router refused (result %u)", proto, result);
-    else if (!lease_s) return snprintf(why, cap, "the router at %s closed port %u (%s)", inet_ntoa(router->sin_addr), (unsigned)port, proto), 1;
-    else if (inner != port || outer != port || !life) snprintf(why, cap, "%s: the router offers port %u instead", proto, outer);
-    else return snprintf(why, cap, "the router at %s sends port %u to this machine for %u s (%s)", inet_ntoa(router->sin_addr),
-                         (unsigned)port, life, proto), life < lease_s ? life : lease_s;     /* never asked again later than meant */
+    if (!n) snprintf(why, cap, "%s: no answer", proto);
+    else if (result) snprintf(why, cap, "%s: refused (%u)", proto, result);
+    else if (!lease_s) return snprintf(why, cap, "port %u closed at %s (%s)", (unsigned)port, inet_ntoa(router->sin_addr), proto), 1;
+    else if (inner != port || outer != port || !life) snprintf(why, cap, "%s: port %u offered", proto, outer);
+    else {
+        if (life > lease_s) life = lease_s;                    /* never asked again later than meant */
+        return snprintf(why, cap, "port %u open at %s for %u s (%s)", (unsigned)port, inet_ntoa(router->sin_addr), life, proto), life;
+    }
     return 0;
 }
 
 unsigned portmap(uint16_t port, unsigned lease_s, const uint8_t nonce[12], const char *router, char *why, size_t cap)
 {
     struct sockaddr_in at = {.sin_family = AF_INET, .sin_port = htons(PCP_PORT)};
-    char first[160], second[160];
+    char first[64], second[64];
     net_addr a;
     unsigned got = 0;
     if (router ? !net_parse_addr(router, &a) || a.ip[10] != 0xff : !sys_gateway(&at.sin_addr))
-        snprintf(first, sizeof first, "PCP: no router (no default route)");
+        snprintf(first, sizeof first, "PCP: no default route");
     else {
         if (router) memcpy(&at.sin_addr, a.ip + 12, 4), at.sin_port = htons(a.port);
         if ((got = pcp(&at, port, lease_s, nonce, first, sizeof first))) return snprintf(why, cap, "%s", first), got;

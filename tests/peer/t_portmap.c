@@ -152,19 +152,19 @@ int main(void)
     CHECK(last_has("<NewExternalPort>4242</NewExternalPort>") && last_has("<NewInternalPort>4242</NewInternalPort>") &&
           last_has("<NewInternalClient>127.0.0.1</NewInternalClient>") && last_has("<NewProtocol>TCP</NewProtocol>") &&
           last_has("<NewLeaseDuration>7200</NewLeaseDuration>"));
-    CHECK(portmap(4242, 0, nonce, router, why, sizeof why) == 1 && g_deletes == 1 && strstr(why, "closed port 4242"));   /* at the end */
+    CHECK(portmap(4242, 0, nonce, router, why, sizeof why) == 1 && g_deletes == 1 && strstr(why, "port 4242 closed"));   /* at the end */
     g_kind = PCP;
-    CHECK(portmap(4240, 0, nonce, router, why, sizeof why) == 1 && strstr(why, "closed port 4240 (PCP)"));
+    CHECK(portmap(4240, 0, nonce, router, why, sizeof why) == 1 && strstr(why, "port 4240 closed") && strstr(why, "(PCP)"));
     g_kind = ABSOLUTE_CTL;
     CHECK(portmap(4243, 7200, nonce, router, why, sizeof why) && g_maps == 2 && last_has("<NewExternalPort>4243<"));
     g_kind = PERMANENT_ONLY;
     CHECK(portmap(4244, 7200, nonce, router, why, sizeof why) && g_maps == 3 && last_has("<NewLeaseDuration>0<") && strstr(why, "without end"));
     g_kind = REFUSES;
-    CHECK(!portmap(4245, 7200, nonce, router, why, sizeof why) && strstr(why, "refused to open"));
+    CHECK(!portmap(4245, 7200, nonce, router, why, sizeof why) && strstr(why, "UPnP: refused"));
     g_kind = ELSEWHERE;                                        /* a description on another machine is not fetched */
     CHECK(!portmap(4245, 7200, nonce, router, why, sizeof why) && strstr(why, "no router"));
     g_kind = NO_SERVICE;
-    CHECK(!portmap(4245, 7200, nonce, router, why, sizeof why) && strstr(why, "no service"));
+    CHECK(!portmap(4245, 7200, nonce, router, why, sizeof why) && strstr(why, "no port service"));
     g_kind = ENDLESS;
     CHECK(!portmap(4245, 7200, nonce, router, why, sizeof why));
     CHECK(g_maps == 3);

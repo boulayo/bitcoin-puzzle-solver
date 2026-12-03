@@ -4,7 +4,7 @@
  *
  * Records live in an append-only file, a 40-byte header ("PZSTORE2" and the fingerprint F of the network) and 38-byte entries one after
  * the other: the type, the zero bits, x and the number of the owner, whose identity is the entry of that number in a second file beside it
- * (PATH.owners: "PZOWNER2", F, then 32 bytes a owner, in the order they came). In memory there is only an index by a keyed hash of x
+ * (PATH.owners: "PZOWNER2", F, then 32 bytes an owner, in the order they came). In memory there is only an index by a keyed hash of x
  * and the owners with their records held; both are rebuilt from the files when they are opened, and an entry cut by a crash at the end
  * of a file is dropped. A store refuses a second record with the same x from the same owner. Records with the same x
  * from different owners are a coincidence: store_put gives them to the caller. A custodian's store has limits (store_limit): records
@@ -35,7 +35,7 @@ typedef enum {
     STORE_DUP,                     /* this owner's record with this x is already there (kept as it was) */
     STORE_INVALID,                 /* record_check refuses it */
     STORE_FAIL,                    /* the file could not be written */
-    STORE_FULL                     /* over a limit: records in all, records of its owner, owners of its x */
+    STORE_FULL                     /* over a limit: records in all, owners in all, owners of its x */
 } store_status;
 
 typedef struct store store;

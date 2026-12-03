@@ -155,22 +155,18 @@ static void claim(lin *l, uint64_t i, const char *campdir)
     free(keys);
     if (!made) return;                                         /* never: i is a block of the range */
     if (claims_put(l->own, &c) == CLAIM_FAILED) home_say("cannot write %s/own_claims.bin: a restart may scan block %llu again", l->dir, (unsigned long long)i);
-    if (c.n < min)
-        home_say("block %llu scanned, with %d proof keys of the %d a claim needs (about one block in a hundred has so few): not claimed, and"
-            " others may scan it again", (unsigned long long)i, c.n, min);
+    if (c.n < min) home_say("block %llu scanned: %d proof keys, a claim needs %d. It is not claimed", (unsigned long long)i, c.n, min);
     else home_say("block %llu scanned and claimed with %d proof keys: %d custodians hold the claim", (unsigned long long)i, c.n, dht_claim_publish(l->d, &c));
 }
 
 static void status(const lin *l, bool have, uint64_t i, int64_t since)
 {
     const double nodes = dht_nodes(l->d), held = (double)dht_claims_held(l->d);
-    char net[200] = "";
+    home_say("linear search: %llu blocks scanned by this home, %d contacts", (unsigned long long)claims_count(l->own), dht_count(l->d));
+    if (have) home_say("block %llu under way for %lld minutes", (unsigned long long)i, (long long)((mono_s() - since) / 60));
     if (held > 0 && nodes > 0)                                 /* a claim goes to DHT_KSTORE custodians; a block has one claim, seldom more */
-        snprintf(net, sizeof net, "; the network holds about %.0f claims for %llu blocks (%.4f%%)", held * nodes / DHT_KSTORE,
-                 (unsigned long long)l->nblocks, 100 * held * nodes / DHT_KSTORE / (double)l->nblocks);
-    home_say("linear search: %s, %llu blocks scanned by this home, %d contacts%s", have ? "a block under way" : "no block under way",
-        (unsigned long long)claims_count(l->own), dht_count(l->d), net);
-    if (have) home_say("block %llu for %lld minutes", (unsigned long long)i, (long long)((mono_s() - since) / 60));
+        home_say("the network holds about %.0f claims for %llu blocks (%.4f%%)", held * nodes / DHT_KSTORE, (unsigned long long)l->nblocks,
+                 100 * held * nodes / DHT_KSTORE / (double)l->nblocks);
 }
 
 int linear_run(const home_cfg *cfg, const netfile *nf, const char *dir)
@@ -185,7 +181,7 @@ int linear_run(const home_cfg *cfg, const netfile *nf, const char *dir)
     snprintf(path, sizeof path, "%s/home.seed", dir);
     const int got = keys_seed_file(path, seed, err, sizeof err);
     if (got <= 0) return fprintf(stderr, "%s\n", err), 1;
-    if (got == 2) home_say("a new home seed in %s: keep a copy of it, it is the identity of this home and of its claims", path);
+    if (got == 2) home_say("a new home seed in %s. Keep a copy: it is the identity of this home", path);
     const bool have_id = keys_identity(keys_ctx(), seed, nf->fp, cfg->id_bits, &id);
     pz_secure_zero(seed, sizeof seed);
     if (!have_id) return fprintf(stderr, "no identity\n"), 1;
@@ -200,8 +196,9 @@ int linear_run(const home_cfg *cfg, const netfile *nf, const char *dir)
     sys_on_stop(on_signal);
     const int nc = dht_start(l.d);
     if (nc < 0) return dht_stop(l.d), claims_close(l.own), 1;   /* dht_start said why */
-    home_say("home on the linear network %s (%s, blocks of 2^%u keys, %llu of them): %d contact%s, %llu blocks scanned by this home before",
-        nf->net, nf->address, nf->blockbits, (unsigned long long)l.nblocks, nc, nc == 1 ? "" : "s", (unsigned long long)claims_count(l.own));
+    home_say("home on network %s: a linear search for %s", nf->net, nf->address);
+    home_say("%llu blocks of 2^%u keys, %llu scanned by this home; %d contact%s", (unsigned long long)l.nblocks, nf->blockbits,
+             (unsigned long long)claims_count(l.own), nc, nc == 1 ? "" : "s");
     uint64_t i = 0;
     bool have = state_read(&l, &i), again = false, found = false;
     sys_proc ps = 0;
@@ -214,8 +211,7 @@ int linear_run(const home_cfg *cfg, const netfile *nf, const char *dir)
                 i = pick(&l, &again);
                 if (g_stop) break;
                 have = true, state_write(&l, &i);
-                if (again) home_say("every block looked at is claimed: block %llu, whose claims show the fewest proof keys, is scanned again",
-                               (unsigned long long)i);
+                if (again) home_say("every block tried is claimed: block %llu, the least proven, is scanned again", (unsigned long long)i);
             }
             if (!(ps = start(&l, i, &in))) {
                 home_say("cannot start %s", cfg->pzsolve);
@@ -233,9 +229,9 @@ int linear_run(const home_cfg *cfg, const netfile *nf, const char *dir)
             snprintf(fpath, sizeof fpath, "%s/FOUND.txt", camp);
             sys_pipe_close(in), in = -1, ps = 0;
             if (st == 0 && access(fpath, F_OK) == 0) {
-                home_say("THE KEY OF THE PUZZLE IS IN %s. Do not spend it with a wallet: its transaction shows the public key, and with it anyone"
-                    " finds the key at once and sends the coins elsewhere first. pzpeer sweep --to ADDRESS --private, with the key on its input,"
-                    " makes the transaction and gives it to a mining pool only", fpath);
+                home_say("THE KEY OF THE PUZZLE IS IN %s", fpath);
+                home_say("Do not spend it with a wallet: whoever sees that transaction takes the coins first");
+                home_say("To move the coins: pzpeer sweep --to ADDRESS --private, with the key on its input");
                 found = true;
             } else if (st == 1) {
                 claim(&l, i, camp);
@@ -243,7 +239,7 @@ int linear_run(const home_cfg *cfg, const netfile *nf, const char *dir)
                 state_write(&l, NULL), have = false;
                 if (cfg->exit_when_done) break;
             } else {
-                home_say("pzsolve ended with status %d (all of it in %s/pzsolve.out): this home goes on as a custodian, without a search", st, dir);
+                home_say("pzsolve ended with status %d (see %s/pzsolve.out): this home searches no more, and keeps claims", st, dir);
                 search = false;
             }
         }

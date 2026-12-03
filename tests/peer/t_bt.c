@@ -173,10 +173,16 @@ static void test_rendezvous(int liars, int min_took)
     b.port = 0;                                                /* a node that does not listen looks, and announces nothing */
     n = bt_rendezvous(&b, peers, 1, &took);
     CHECK(n == 1 && took == 0);
+    /* on a public network a node that an answer names at an address that is not public is not asked (a packet into the LAN of the
+     * user): here every node is on the loopback, so only the routers are asked, and only they take the announce */
+    bt_config p = a;
+    p.port = 3333, p.public_only = true;
+    n = bt_rendezvous(&p, peers, BT_PEERS_MAX, &took);
+    CHECK(n >= 0 && took >= 1 && took <= 2);
     table_stop();
     int stored = 0;
     for (int i = 0; i < NODES; i++) stored += F[i].npeers;
-    CHECK(stored >= 2 * min_took && stored <= 3 * 8);
+    CHECK(stored >= 2 * min_took && stored <= 3 * 8 + 2);     /* three announces to the eight closest, one to the routers */
 }
 
 static void test_alone(void)

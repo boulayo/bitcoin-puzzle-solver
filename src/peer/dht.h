@@ -75,7 +75,8 @@ typedef struct {
     int timeout_ms;                /* 0: NET_TIMEOUT_MS */
     int handlers;                  /* threads that answer; 0: 8 */
     unsigned mbox_poll_s;          /* mailbox polls; 0: 3600 while the others reach this node, 60 otherwise */
-    unsigned probe_s;              /* how long a node that listens goes without a connection coming in before it doubts its port; 0: 120 */
+    unsigned probe_s;              /* how long a node that listens goes without a connection coming in before it doubts its port, and
+                                    * eight times as long before it tells the user that the port is shut; 0: 120 */
     unsigned retry_s;              /* an alert whose other owner did not answer is retried after this, then twice as late each time up to an
                                     * hour, for alert_s; 0: 60 */
     unsigned alert_s;              /* the life of an alert that waits, after which it is forgotten (its pair is new when it comes again);

@@ -38,7 +38,7 @@ bool keys_id_ok(const uint8_t id[32], unsigned zero_bits);
 
 /* The files of the secrets of a home (home.seed, start.key): 64 hex digits and a newline. keys_file_read takes only a regular file of this
  * user that no one else may read or write (not a link): a secret others could read may be known already, so the file is left for its owner
- * to look at (chmod 600 it, if nobody else has read it). 1 read, 0 no such file, -1 refused or malformed, with the reason in err. */
+ * to look at (and to chmod 600, if nobody else has read it). 1 read, 0 no such file, -1 refused or malformed, with the reason in err. */
 int keys_file_read(const char *path, uint8_t out[32], char *err, size_t errlen);
 /* Writes a secret to a new file of mode 0600 that then takes the place of path, synced with its folder: whatever was at path (a file
  * others could read, a link) is replaced, never kept or followed. */

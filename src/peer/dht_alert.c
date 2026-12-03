@@ -107,8 +107,9 @@ static own_alert *alert_add_locked(dht *d, const record *m, const record *t, con
     return e;
 }
 
-/* the job of the alert h, which the caller marked queued: with no room in the queue the mark goes, and the maintenance thread retries it */
-static void alert_job(dht *d, const uint8_t h[32], const record *m, const record *t, const uint8_t *block)
+/* queues the job of the alert h, which the caller marked queued: with no room in the queue the mark goes, and the maintenance thread
+ * queues it again */
+static void queue_alert(dht *d, const uint8_t h[32], const record *m, const record *t, const uint8_t *block)
 {
     if (job_push(d, JOB_ALERT, m, t, NULL, block)) return;
     pthread_mutex_lock(&d->a_mu);
@@ -126,8 +127,8 @@ bool alert_in(dht *d, const record *a, const record *b, const uint8_t *proof, co
     uint8_t ka[32], kb[32], h[32], blk[16];
     dht_mbox_key(a->owner, ka), dht_mbox_key(b->owner, kb);
     if (proof && (responsible(d, ka) || responsible(d, kb)) && mbox_put(d->mb, a, b, proof)) dlog(d, "an alert pair in the mailbox");
-    if (!mine(d, a) && !mine(d, b)) return false;
-    const record *m = mine(d, a) ? a : b, *t = m == a ? b : a;
+    if (!is_mine(d, a) && !is_mine(d, b)) return false;
+    const record *m = is_mine(d, a) ? a : b, *t = m == a ? b : a;
     const bool blocked = from && limited(d, from);
     bool fresh, go = false;
     if (blocked) net_addr_block(from, blk);
@@ -139,7 +140,7 @@ bool alert_in(dht *d, const record *a, const record *b, const uint8_t *proof, co
     if (push) e->queued = true;
     pthread_mutex_unlock(&d->a_mu);
     if (fresh) dlog(d, "an alert for this node: checking the proofs");
-    if (push) alert_job(d, h, m, t, blocked ? blk : NULL);
+    if (push) queue_alert(d, h, m, t, blocked ? blk : NULL);
     return fresh;
 }
 
@@ -255,19 +256,18 @@ void job_alert(dht *d, const record *a, const record *b)
         e = *p;
     }
     pthread_mutex_unlock(&d->a_mu);
-    dlog(d, was == AL_DONE     ? "alert: done, this node's proof sent again (a mailbox may have lost it)"
+    dlog(d, was == AL_DONE     ? "alert: done, this node's proof sent again"
             : st == AL_DONE    ? "alert: both proofs check out"
             : st == AL_REFUSED ? "alert refused: the other owner's proof does not check out"
-            : !e.mine_ok       ? "alert: this node does not know the distance of its point (yet), retried later"
-            : !e.posted        ? "alert: this node's proof reached neither the other owner nor a mailbox of it, retried later"
-                               : "alert: the other owner's proof has not come, retried later");
+            : !e.mine_ok       ? "alert: the distance of the own point is not known yet"
+            : !e.posted        ? "alert: this node's proof reached nobody, tried again later"
+                               : "alert: the other owner's proof has not come yet");
     if (st == AL_DONE && was != AL_DONE && d->cfg.on_alert) d->cfg.on_alert(d->cfg.user, &e.mine, &e.theirs, e.mine.t == e.theirs.t);
 }
 
 /* The alerts that wait, and those done within their life: those that are due queued again (one done posts this node's proof again, for
  * a mailbox that may have lost it). Those that wait past their life forgotten, so that the pair is a new alert when it comes again (the
- * other owner's ALERT, a mailbox, the next republish to every custodian); before, they were refused as for a wrong proof, and nothing
- * of the pair counted any more. One done stays, so the daemon is told once. */
+ * other owner's ALERT, a mailbox, the next republish to every custodian). One done stays, so the daemon is told once. */
 void retry_alerts(dht *d)
 {
     own_alert due[16];
@@ -286,7 +286,7 @@ void retry_alerts(dht *d)
         }
     }
     pthread_mutex_unlock(&d->a_mu);
-    for (int i = 0; i < n; i++) alert_job(d, due[i].h, &due[i].mine, &due[i].theirs, due[i].blocked ? due[i].block : NULL);
+    for (int i = 0; i < n; i++) queue_alert(d, due[i].h, &due[i].mine, &due[i].theirs, due[i].blocked ? due[i].block : NULL);
 }
 
 /* The pairs of an MBOX answer from c that concern this node. From a mailbox, each that brings the other owner's proof becomes an alert:
@@ -303,7 +303,7 @@ static bool mbox_take(dht *d, const dht_contact *c, const uint8_t *ans, size_t l
         uint8_t h[32];
         bool theirs_ok;
         if (!record_decode(q, &r[0]) || !record_decode(q + RECORD_LEN, &r[1]) || flags > 3) continue;
-        const int me = mine(d, &r[0]) ? 0 : mine(d, &r[1]) ? 1 : -1;
+        const int me = is_mine(d, &r[0]) ? 0 : is_mine(d, &r[1]) ? 1 : -1;
         int of = 0;                                            /* after PROVE: which record proved it is of */
         while (proved && me >= 0 && of < n && !same_record(&r[me], &proved[of])) of++;
         if (me < 0 || (proved && (of == n || took[of]++ >= STORE_X_OWNERS))) continue;
@@ -343,9 +343,10 @@ int dht_mbox_poll(dht *d)
  * it convinces that custodian alone, of what is true. */
 const uint8_t CUSTODY_NONCE[32];
 
-/* A custodian c told COINCIDENCE for the n records r (at most DHT_PROVE_MAX): one PROVE with this node's proof of each (of those whose
- * distance it knows), and the pairs it answers become alerts of this node. False when the custodian did not answer it as it should. */
-bool prove_to(dht *d, const dht_contact *c, const record *r, int n)
+/* A custodian c told COINCIDENCE for the n records r (at most DHT_PROVE_MAX): one PROVE with this node's proof of each of those whose
+ * distance it knows (after a restart the daemon reads its points again: some may be missing), and the pairs it answers become alerts of
+ * this node. The records proved; -1 when the custodian did not answer it as it should. */
+int prove_to(dht *d, const dht_contact *c, const record *r, int n)
 {
     uint8_t req[2 + DHT_PROVE_MAX * PROVE_ENTRY], *ans = malloc(MBOX_LEN);
     record proved[DHT_PROVE_MAX];
@@ -354,8 +355,8 @@ bool prove_to(dht *d, const dht_contact *c, const record *r, int n)
     for (int i = 0; i < n && i < DHT_PROVE_MAX; i++) {
         uint8_t dd[32], *q = req + 2 + (size_t)k * PROVE_ENTRY;
         if (d->cfg.own_distance && d->cfg.own_distance(d->cfg.user, r[i].x, r[i].t, dd) &&
-            record_prove(d->cfg.ctx, d->cfg.net, &r[i], dd, c->xonly, CUSTODY_NONCE, q + RECORD_WIRE))
-            record_wire_encode(&r[i], q), proved[k++] = r[i];
+            record_prove(d->cfg.ctx, d->cfg.net, &r[i], dd, c->xonly, CUSTODY_NONCE, q + RECORD_SHORT))
+            record_short_encode(&r[i], q), proved[k++] = r[i];
         pz_secure_zero(dd, sizeof dd);
     }
     req[0] = DHT_PROVE, req[1] = (uint8_t)k;
@@ -364,5 +365,5 @@ bool prove_to(dht *d, const dht_contact *c, const record *r, int n)
     if (k) heard(d, c, ok);
     free(ans);
     if (fresh) dlog(d, "%d alerts from a custodian of the point", fresh);
-    return ok;
+    return ok ? k : -1;
 }

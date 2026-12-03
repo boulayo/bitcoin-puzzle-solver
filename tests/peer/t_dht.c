@@ -487,13 +487,13 @@ static void test_copied_point(void)
     CHECK(brute(k, 1, &who) == 1);
     node *cu = &nodes[who];
     a.port = dht_port(cu->d);
-    uint8_t req[2 + RECORD_WIRE + 64];
-    req[0] = DHT_STORE, req[1] = 1, record_wire_encode(&mine, req + 2);
-    CHECK(net_exchange(&cli, &a, cu->id.xonly, req, 2 + RECORD_WIRE, ans, sizeof ans, &n, NULL) && n == 3 && ans[2] == DHT_ST_COINCIDENCE);
+    uint8_t req[2 + RECORD_SHORT + 64];
+    req[0] = DHT_STORE, req[1] = 1, record_short_encode(&mine, req + 2);
+    CHECK(net_exchange(&cli, &a, cu->id.xonly, req, 2 + RECORD_SHORT, ans, sizeof ans, &n, NULL) && n == 3 && ans[2] == DHT_ST_COINCIDENCE);
     req[0] = DHT_PROVE;                                        /* PROVE(1, the record, the proof) */
-    CHECK(record_prove(ctx, &net, &mine, d2, P->id.xonly, zero, req + 2 + RECORD_WIRE));   /* for another asker: refused */
+    CHECK(record_prove(ctx, &net, &mine, d2, P->id.xonly, zero, req + 2 + RECORD_SHORT));   /* for another asker: refused */
     CHECK(!net_exchange(&cli, &a, cu->id.xonly, req, sizeof req, ans, sizeof ans, &n, NULL));
-    CHECK(record_prove(ctx, &net, &mine, d2, cu->id.xonly, zero, req + 2 + RECORD_WIRE));
+    CHECK(record_prove(ctx, &net, &mine, d2, cu->id.xonly, zero, req + 2 + RECORD_SHORT));
     CHECK(net_exchange(&cli, &a, cu->id.xonly, req, sizeof req, ans, sizeof ans, &n, NULL) && n == 2 + DHT_MBOX_ENTRY && ans[0] == DHT_MBOX && ans[1] == 1);
     record g0, g1;
     CHECK(record_decode(ans + 2, &g0) && record_decode(ans + 2 + RECORD_LEN, &g1));
@@ -536,8 +536,8 @@ static void test_malformed(void)
     req[0] = 200;
     CHECK(!net_exchange(&cli, &a, NULL, req, 1, ans, sizeof ans, &n, NULL));                 /* an unknown type */
     req[0] = DHT_STORE, req[1] = 2;
-    record_wire_encode(&recs[0], req + 2);
-    CHECK(!net_exchange(&cli, &a, NULL, req, 2 + RECORD_WIRE, ans, sizeof ans, &n, NULL));   /* two records announced, one sent */
+    record_short_encode(&recs[0], req + 2);
+    CHECK(!net_exchange(&cli, &a, NULL, req, 2 + RECORD_SHORT, ans, sizeof ans, &n, NULL));   /* two records announced, one sent */
     req[1] = 0;
     CHECK(!net_exchange(&cli, &a, NULL, req, 2, ans, sizeof ans, &n, NULL));                 /* none */
     req[0] = DHT_ALERT;
@@ -580,8 +580,8 @@ static void test_malformed(void)
     mk[0].dp = 40;
     uint8_t big[2 + 3 * RECORD_LEN];
     big[0] = DHT_STORE, big[1] = 3;
-    for (int i = 0; i < 3; i++) record_wire_encode(&mk[i], big + 2 + i * RECORD_WIRE);
-    CHECK(net_exchange(&cli, &a, NULL, big, 2 + 3 * RECORD_WIRE, ans, sizeof ans, &n, NULL) && n == 5 && ans[0] == DHT_STORED && ans[1] == 3 &&
+    for (int i = 0; i < 3; i++) record_short_encode(&mk[i], big + 2 + i * RECORD_SHORT);
+    CHECK(net_exchange(&cli, &a, NULL, big, 2 + 3 * RECORD_SHORT, ans, sizeof ans, &n, NULL) && n == 5 && ans[0] == DHT_STORED && ans[1] == 3 &&
           ans[2] == DHT_ST_INVALID && ans[3] == DHT_ST_FAR && ans[4] == DHT_ST_STORED);
     home_identity nob;
     for (int i = 0;; i++) {
@@ -594,7 +594,7 @@ static void test_malformed(void)
     net_cfg cnob;
     net_cfg_init(&cnob, ctx, &nob, FP, 0, 0, 2000);
     big[1] = 1;
-    CHECK(!net_exchange(&cnob, &a, NULL, big, 2 + RECORD_WIRE, ans, sizeof ans, &n, NULL) || (n == 3 && ans[2] == DHT_ST_INVALID));
+    CHECK(!net_exchange(&cnob, &a, NULL, big, 2 + RECORD_SHORT, ans, sizeof ans, &n, NULL) || (n == 3 && ans[2] == DHT_ST_INVALID));
 }
 
 static void test_restart(void)
@@ -642,7 +642,7 @@ static void test_republish(void)
     const record *mine = recs + n;                              /* node 2's records (test_records) */
     record again[100];
     const int64_t size = file_size(o->dir, "own.bin");
-    CHECK(size == STORE_HDR + (int64_t)n * RECORD_WIRE);
+    CHECK(size == STORE_HDR + (int64_t)n * RECORD_SHORT);
     dht_stop(o->d);
     o->d = NULL;
     CHECK(start_node(o, port, -1));
@@ -653,9 +653,9 @@ static void test_republish(void)
     record fresh = {.t = 0, .dp = net.dpbits};
     hashed("a point after the restart", dk);
     even_point(dk, fresh.x);
-    CHECK(dht_publish(o->d, &fresh, 1) == 1 && file_size(o->dir, "own.bin") == STORE_HDR + 101 * RECORD_WIRE);
+    CHECK(dht_publish(o->d, &fresh, 1) == 1 && file_size(o->dir, "own.bin") == STORE_HDR + 101 * RECORD_SHORT);
     memcpy(again, mine + 100, sizeof again);
-    CHECK(dht_publish(o->d, again, 1) == 1 && file_size(o->dir, "own.bin") == STORE_HDR + 102 * RECORD_WIRE);   /* the replay is over */
+    CHECK(dht_publish(o->d, again, 1) == 1 && file_size(o->dir, "own.bin") == STORE_HDR + 102 * RECORD_SHORT);   /* the replay is over */
     const uint64_t first = dht_republish(o->d, false), next = dht_republish(o->d, false);
     CHECK(first >= 102 * (DHT_KSTORE - 1) && next == 0);
     CHECK(start_node(r, DHT_ANY_PORT, 0));
@@ -868,15 +868,15 @@ static void linear_checks(dht *const ln[LINEAR], const home_identity ids[LINEAR]
     memcpy(r.owner, cid.xonly, 32), memcpy(r2.owner, ids[1].xonly, 32);
     r2.t = r.t == 1 ? 0 : 1;
     uint8_t m[1 + 2 * RECORD_LEN];
-    m[0] = DHT_STORE, m[1] = 1, record_wire_encode(&r, m + 2);
+    m[0] = DHT_STORE, m[1] = 1, record_short_encode(&r, m + 2);
     a.port = dht_port(nodes[0].d);
-    CHECK(net_exchange(&cli, &a, nodes[0].id.xonly, m, 2 + RECORD_WIRE, ans, sizeof ans, &n, NULL) && n == 3);
+    CHECK(net_exchange(&cli, &a, nodes[0].id.xonly, m, 2 + RECORD_SHORT, ans, sizeof ans, &n, NULL) && n == 3);
     a.port = dht_port(ln[0]);
-    CHECK(!net_exchange(&cli, &a, ids[0].xonly, m, 2 + RECORD_WIRE, ans, sizeof ans, &n, NULL));
+    CHECK(!net_exchange(&cli, &a, ids[0].xonly, m, 2 + RECORD_SHORT, ans, sizeof ans, &n, NULL));
     m[0] = DHT_ALERT, record_encode(&r, m + 1), record_encode(&r2, m + 1 + RECORD_LEN);
     CHECK(!net_exchange(&cli, &a, ids[0].xonly, m, 1 + 2 * RECORD_LEN, ans, sizeof ans, &n, NULL));
-    m[0] = DHT_PROVE, m[1] = 1, record_wire_encode(&r, m + 2), memset(m + 2 + RECORD_WIRE, 1, 64);
-    CHECK(!net_exchange(&cli, &a, ids[0].xonly, m, 2 + RECORD_WIRE + 64, ans, sizeof ans, &n, NULL));
+    m[0] = DHT_PROVE, m[1] = 1, record_short_encode(&r, m + 2), memset(m + 2 + RECORD_SHORT, 1, 64);
+    CHECK(!net_exchange(&cli, &a, ids[0].xonly, m, 2 + RECORD_SHORT + 64, ans, sizeof ans, &n, NULL));
     CHECK(dht_local_count(ln[0]) == 0 && file_size(dir0, "store.bin") < 0 && file_size(dir0, "claims.bin") > 0);
     /* nor a relay: that search has no sessions (before, a home waited there as at any node) */
     uint8_t rq[65] = {DHT_RELAY};
@@ -1347,6 +1347,10 @@ static void test_first_contact(void)
     while (ms() - t0 < 10000 && dht_local_count(b) < 20) nap(50);
     CHECK(dht_local_count(b) == 20);
     printf("t_dht: the points of a home that was alone held by the first node it met in %.1f s\n", (double)(ms() - t0) / 1000);
+    /* and it tells its first contact its port, though its probe is over: b dials it back, and it knows its port open now, not an hour
+     * later */
+    while (ms() - t0 < 10000 && !dialled(a)) nap(50);
+    CHECK(dialled(a));
     scratch_end(a, "s-first-a");
     scratch_end(b, "s-first-b");
 }
@@ -1703,9 +1707,9 @@ static void test_planted_copies(void)
         make_id(label, &pid);
         net_cfg_init(&cli, ctx, &pid, FP, BITS, 0, 2000);
         const record cp = rec_of(1, x, pid.xonly);
-        uint8_t req[2 + RECORD_WIRE] = {DHT_STORE, 1}, ans[4];
+        uint8_t req[2 + RECORD_SHORT] = {DHT_STORE, 1}, ans[4];
         size_t n;
-        record_wire_encode(&cp, req + 2);
+        record_short_encode(&cp, req + 2);
         for (int j = 0; j < m; j++) {
             net_addr a;
             CHECK(net_parse_addr("127.0.0.1:1", &a));
@@ -1753,7 +1757,7 @@ static void test_starved_coincidence(void)
     int got = 0;
     for (int i = 0; found && got < COPIES && i < 200000; i++) { /* eight points with the same custodians, a copy planted at each */
         char label[32];
-        uint8_t ki[32], req[2 + RECORD_WIRE] = {DHT_STORE, 1}, ans[4];
+        uint8_t ki[32], req[2 + RECORD_SHORT] = {DHT_STORE, 1}, ans[4];
         size_t n;
         snprintf(label, sizeof label, "starving %d", i);
         hashed(label, d[got]), even_point(d[got], batch[got].x);
@@ -1763,7 +1767,7 @@ static void test_starved_coincidence(void)
         for (int j = 0; j < m; j++) shared += has(cc, m, cs[j].id, NULL);
         if (shared != m) continue;
         const record cp = rec_of(1, batch[got].x, pid.xonly);
-        record_wire_encode(&cp, req + 2);
+        record_short_encode(&cp, req + 2);
         for (int j = 0; j < m; j++)
             CHECK(net_exchange(&cli, &cs[j].addr, cs[j].xonly, req, sizeof req, ans, sizeof ans, &n, NULL) && n == 3 && ans[2] == DHT_ST_STORED);
         got++;
@@ -1779,6 +1783,74 @@ static void test_starved_coincidence(void)
     CHECK(alerts_of(A, &mine, &theirs, &merge) == 1 && same(&mine, &batch[COPIES]) && same(&theirs, &rB) && !merge);
     CHECK(alerts_of(B, &mine, &theirs, &merge) == 1 && same(&mine, &rB) && same(&theirs, &batch[COPIES]) && !merge);
     printf("t_dht: a coincidence behind %d copies planted on other points of its owner, alerted in %.1f s\n", COPIES, (double)(ms() - t0) / 1000);
+}
+
+/* A point whose distance its home does not know when its custodians tell a coincidence there (after a restart a home reads its dp.bin
+ * again, and a republish may come before the point): nothing is proved then, so those custodians do not count as holding the record,
+ * and it goes to them again at the next republish. Counted as held, its coincidence waited for the weekly republish. */
+static void test_late_distance(void)
+{
+    node *A = &nodes[18], *B = &nodes[20];
+    uint8_t dA[32], dB[32], x[32], k[32];
+    dht_contact cs[DHT_K];
+    record rA, rB, mine, theirs;
+    bool merge, found = false;
+    for (int i = 0; i < 100 && !found; i++) {                   /* a point A is no custodian of: its own custody would alert it */
+        char label[32];
+        snprintf(label, sizeof label, "late distance %d", i);
+        hashed(label, dA), even_point(dA, x);
+        store_key(x, k);
+        found = dht_lookup(A->d, k, cs, DHT_K) >= DHT_KSTORE && !has(cs, DHT_KSTORE, A->id.id, NULL);
+    }
+    CHECK(found);
+    wild_of(dA, dB);
+    give_point(B, 1, x, dB);
+    CHECK(publish_one(B, 1, x, &rB) && publish_one(A, 0, x, &rA));
+    (void)dht_republish(A->d, false);                           /* the first republish of A, to every custodian: still no distance */
+    nap(300);
+    CHECK(alerts_of(A, NULL, NULL, NULL) == 0 && alerts_of(B, NULL, NULL, NULL) == 0);
+    give_point(A, 0, x, dA);
+    CHECK(dht_republish(A->d, false) > 0);
+    const int64_t t0 = ms();
+    while (ms() - t0 < 20000 && (alerts_of(A, NULL, NULL, NULL) < 1 || alerts_of(B, NULL, NULL, NULL) < 1)) nap(50);
+    CHECK(alerts_of(A, &mine, &theirs, &merge) == 1 && same(&mine, &rA) && same(&theirs, &rB) && !merge);
+    CHECK(alerts_of(B, &mine, &theirs, &merge) == 1 && same(&mine, &rB) && same(&theirs, &rA) && !merge);
+    printf("t_dht: a coincidence told before its home knew the distance, proved at the next republish\n");
+}
+
+/* A node that listens in vain: it has a contact (a stand-in that answers and never dials back) and no connection comes in. Past its
+ * probes it counts its port as shut, which the user is told on stderr, and it no longer announces itself; the first connection of
+ * another node opens it again. */
+static void test_shut_port(void)
+{
+    home_identity aid, cid;
+    hostile h;
+    pthread_t th;
+    probe_s = 1;
+    dht *a = scratch("s-shut", true, DHT_ANY_PORT, -1, &aid);
+    probe_s = 0;
+    CHECK(a && hostile_start(&h, &th, "never dials back", NULL, NULL, 0));
+    if (!a) return;
+    seen_port(a, &h.id, h.port);
+    int64_t t0 = ms();
+    while (ms() - t0 < 20000 && !atomic_load(&a->shut)) nap(100);
+    CHECK(atomic_load(&a->shut) && ms() - t0 > 5000 && dht_count(a) == 1);
+    make_id("dials in", &cid);
+    net_cfg cli;
+    net_cfg_init(&cli, ctx, &cid, FP, BITS, 0, 2000);
+    net_addr to;
+    const uint8_t ping = DHT_PING;
+    uint8_t ans[4];
+    size_t n;
+    CHECK(net_parse_addr("127.0.0.1:1", &to));
+    to.port = dht_port(a);
+    CHECK(net_exchange(&cli, &to, aid.xonly, &ping, 1, ans, sizeof ans, &n, NULL) && n == 1 && ans[0] == DHT_PONG);
+    for (t0 = ms(); ms() - t0 < 5000 && atomic_load(&a->shut);) nap(50);
+    CHECK(!atomic_load(&a->shut));
+    atomic_store(&h.stop, true);
+    pthread_join(th, NULL);
+    sys_close(h.lfd);
+    scratch_end(a, "s-shut");
 }
 
 /* A node of the table at an address of its own that answers as a custodian would, except: every record of a STORE is a coincidence, and
@@ -2238,13 +2310,13 @@ static void test_alert_queue(void)
 /* STORE of the n records of r by the identity of cli to V, from 127.0.0.1: the status of each into st; false when V did not answer */
 static bool store_to(const net_cfg *cli, const node *V, const record *r, int n, uint8_t *st)
 {
-    uint8_t req[2 + DHT_STORE_MAX * RECORD_WIRE] = {DHT_STORE, (uint8_t)n}, ans[2 + DHT_STORE_MAX];
+    uint8_t req[2 + DHT_STORE_MAX * RECORD_SHORT] = {DHT_STORE, (uint8_t)n}, ans[2 + DHT_STORE_MAX];
     size_t len;
     net_addr a;
-    for (int i = 0; i < n; i++) record_wire_encode(&r[i], req + 2 + i * RECORD_WIRE);
+    for (int i = 0; i < n; i++) record_short_encode(&r[i], req + 2 + i * RECORD_SHORT);
     CHECK(net_parse_addr("127.0.0.1:1", &a));
     a.port = dht_port(V->d);
-    const bool ok = net_exchange(cli, &a, V->id.xonly, req, 2 + (size_t)n * RECORD_WIRE, ans, sizeof ans, &len, NULL) && len == 2 + (size_t)n;
+    const bool ok = net_exchange(cli, &a, V->id.xonly, req, 2 + (size_t)n * RECORD_SHORT, ans, sizeof ans, &len, NULL) && len == 2 + (size_t)n;
     if (ok) memcpy(st, ans + 2, (size_t)n);
     return ok;
 }
@@ -2285,15 +2357,15 @@ static void test_owner_cost(void)
         CHECK(store_to(&fresh, &V, same_x, DHT_STORE_MAX, st) && st[0] == DHT_ST_COINCIDENCE && st[DHT_STORE_MAX - 1] == DHT_ST_COINCIDENCE);
     }
     /* the new home proves what got COINCIDENCE: the answer has the pairs */
-    uint8_t req[2 + DHT_PROVE_MAX * (RECORD_WIRE + 64)] = {DHT_PROVE, DHT_PROVE_MAX}, ans[2 + DHT_MBOX_MAX * DHT_MBOX_ENTRY];
+    uint8_t req[2 + DHT_PROVE_MAX * (RECORD_SHORT + 64)] = {DHT_PROVE, DHT_PROVE_MAX}, ans[2 + DHT_MBOX_MAX * DHT_MBOX_ENTRY];
     static const uint8_t custody_nonce[32];
     size_t n;
     net_addr a;
     for (int i = 0; i < DHT_PROVE_MAX; i++) {
         const record r = rec_of(0, valid[i].x, yid.xonly);
-        uint8_t *q = req + 2 + (size_t)i * (RECORD_WIRE + 64);
-        record_wire_encode(&r, q);
-        CHECK(record_prove(ctx, &net, &r, d[i], V.id.xonly, custody_nonce, q + RECORD_WIRE));
+        uint8_t *q = req + 2 + (size_t)i * (RECORD_SHORT + 64);
+        record_short_encode(&r, q);
+        CHECK(record_prove(ctx, &net, &r, d[i], V.id.xonly, custody_nonce, q + RECORD_SHORT));
     }
     CHECK(net_parse_addr("127.0.0.1:1", &a));
     a.port = dht_port(V.d);
@@ -2448,6 +2520,7 @@ int main(void)
     test_named_dead();
     test_planted_copies();                                     /* after the eviction: its alerts that wait make lookups */
     test_starved_coincidence();
+    test_late_distance();
     test_policy();
     test_nodes_answer();
     test_slowloris();
@@ -2466,6 +2539,7 @@ int main(void)
     printf("t_dht: the relay in %.1f s\n", (double)(ms() - t0) / 1000);
     test_partner_back();
     test_first_contact();
+    test_shut_port();
     /* last: they leave nodes in the tables of the others that are gone, and every dial to them costs a timeout (on Windows two seconds
      * even on loopback, where a refused connection is tried again) */
     test_asker();
