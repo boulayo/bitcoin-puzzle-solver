@@ -7,7 +7,8 @@ Each release is tagged `vX.Y.Z` (see [`docs/RELEASING.md`](https://github.com/bo
 
 Two new programs come with pzsolve: pzpeer, which joins the pzsolve of many computers in one search, over a network without servers, and
 pays the prize to the two whose walks meet, and pzsign, the two-party signer of that payout. Campaigns of 1.23.4 resume as they are.
-pzpeer and pzsign have not run on a public network yet:
+On public networks they ran only in the workflow `mainnet.yml` (the chain from public servers, the table of BitTorrent); two homes on
+two home networks, and a payout on the main chain, did not:
 [`docs/TODO.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/TODO.md) lists what is not tested for real.
 
 ### Added

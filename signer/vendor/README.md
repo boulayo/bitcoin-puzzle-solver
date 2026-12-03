@@ -16,12 +16,13 @@ Schnorr protocols, HD keysets, oblivious transfer, PVE, TDH2, ML-KEM, which no o
 `base_ecc_secp256k1.cpp` includes, from Coinbase's own copy of it (`vendors/secp256k1`, MIT, [COPYING](cb-mpc/vendors/secp256k1/COPYING)).
 The `CMakeLists.txt` files are left out too: the Makefile builds the sources (`src/peer/peer.mk`).
 
-Upstream supports Linux and macOS only. Two changes make it build and run on Windows with MinGW-w64; each is marked `pzsign patch`:
+Upstream supports Linux and macOS only. Three changes make it build and run on Windows with MinGW-w64; each is marked `pzsign patch`:
 
 | File | Change |
 |---|---|
 | `include/cbmpc/core/precompiled.h` | on Windows, the Windows headers in place of the Unix ones (sockets, `mmap`, `termios` and the like, which the code that pzsign builds does not use) |
 | `src/cbmpc/crypto/base_bn256.cpp` | `support_x64_mulx()` is false on Windows: the four `mulx` routines in assembly that it switches on (`mul256` and `barrett_reduce256` here, the field product and square of `ec25519_core.cpp`) take their arguments in the registers of the System V calling convention, not those of Windows, and would compute garbage there (seen: three tests of cb-mpc fail, then a crash) |
+| `src/cbmpc/crypto/base_bn.cpp` | the `BN_CTX` of a thread is a plain pointer, which no destructor frees when the thread ends. A program that GCC builds for Windows keeps the variables of a thread in memory of its own (emulated TLS) and frees it before the destructors of those variables run: the destructor of the `scoped_ptr_t` read freed memory, and `pzsign.exe selftest`, the only place with a second thread, crashed now and then. `pzsign sign` is one thread |
 
 With these, all 1454 unit tests of cb-mpc pass under Wine as on Linux (1453 passed, 1 skipped on both: a file of test vectors that the
 repository keeps outside git).

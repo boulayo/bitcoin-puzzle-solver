@@ -4,7 +4,10 @@ extern "C" void bn_correct_top(BIGNUM* a);
 
 namespace coinbase::crypto {
 
-static thread_local scoped_ptr_t<BN_CTX> g_tls_bn_ctx = nullptr;
+// pzsign patch: a plain pointer, in place of a scoped_ptr_t whose destructor freed the context when its thread ended. A program
+// that GCC builds for Windows frees the variables of a thread before it runs their destructors, so that one read freed memory.
+// The context of a thread that ends stays allocated
+static thread_local BN_CTX* g_tls_bn_ctx = nullptr;
 
 static thread_local const mod_t* g_thread_local_storage_modo = nullptr;
 const mod_t* thread_local_storage_mod() { return g_thread_local_storage_modo; }

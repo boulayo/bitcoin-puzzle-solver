@@ -357,7 +357,7 @@ static int selftest() {
   bytes id(32), digests(96, 0xff);
   RAND_bytes(id.data(), 32), RAND_bytes(digests.data(), 64);
   // OpenSSL keeps the algorithms it fetches in a cache that it fills at their first use, and the two parties below would fill it at
-  // the same time (on Windows that crashed now and then; `pzsign sign` is one party a process): the first use is here
+  // the same time (ThreadSanitizer reports it; `pzsign sign` is one party a process): the first use is here
   (void)crypto::ro::hash_string(id).bitlen(256);
   for (int p1 = 0; p1 < 2; p1++) {
     job_t jobs[2];
