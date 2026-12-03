@@ -114,4 +114,7 @@ static int coin(void *ctx, const uint8_t txid[32], uint32_t vout, const uint8_t 
 
 static int ready(void *ctx, char *why, size_t cap) { return chain_rpc_ready(ctx, why, cap); }
 
-session_chain chain_rpc_iface(chain_rpc *c) { return (session_chain){c, coins, broadcast, confirmations, height, feerate, coin, ready, false}; }
+session_chain chain_rpc_iface(chain_rpc *c)
+{
+    return (session_chain){c, coins, broadcast, confirmations, height, feerate, coin, ready, false, NULL};
+}

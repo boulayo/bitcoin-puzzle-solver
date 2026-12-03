@@ -157,18 +157,25 @@ dpbits=30
 chain=main                   # main, test, signet or regtest
 ```
 
-**The networks written in the program.** Every puzzle of the table of pzsolve whose public key is known has its network in pzpeer, as
-a chain's parameters are in a node of that chain: `pzpeer run --puzzle N`, and without `--puzzle` or `--network` the first puzzle whose
+**The networks written in the program.** Every puzzle of the table of pzsolve whose public key is known has its network in pzpeer, as a
+chain's parameters are in a node of that chain: `pzpeer run --puzzle N`, and without `--puzzle` or `--network` the first puzzle whose
 public key is known and whose key is not (today 140). Its lines come from the puzzle alone: `net=pN`, its public key, the range
 `2^(N-1)` to `2^N - 1`, `jumpseed = SHA256("pznet1/jumps" || public key)`, `schema=net-06`, `dpbits = max(8, (N - 1) / 2 - 44)` and
 `chain=main` (`pzpeer netcheck 140` prints them with their fingerprint). The seed comes from the public key, which the creator of the
 puzzles fixed in 2015: nobody chose it, so nobody could have picked one that suits them, and everybody computes the same one. A home
 that starts the day it gets the program and one that starts a year later are on the same network, and the second meets the walks of the
-first. Knowing the seed before others is only being able to walk before them: the same work, which counts the same. The least zero
-bits are the delay rule of section 6 for a network of 2^40 walkers (a million GPUs): each home adds up to 8 to them. A puzzle of the
-table whose public key is not known has the network of a linear search instead (section 11): `address=` (its P2PKH address, of its
-chain) and `blockbits=44` in place of `pubkey=`, `jumpseed=`, `schema=` and `dpbits=`. A network file is for tests (a puzzle of one's
-own, another chain) and for a puzzle that is not in the table.
+first. Knowing the seed before others is only being able to walk before them: the same work, which counts the same. The least zero bits
+are the delay rule of section 6 for a network of 2^40 walkers (a million GPUs): each home adds up to 8 to them. A solved puzzle, which
+only `--allow-solved` gives, is a test of a few homes: `dpbits = max(8, (N - 1) / 2 - 22)`, some three million points a home in the
+whole search (section 10). A puzzle of the table whose public key is not known has the network of a linear search instead (section 11): `address=` (its P2PKH address, of its chain) and
+`blockbits=44` in place of `pubkey=`, `jumpseed=`, `schema=` and `dpbits=`. A network file is for tests (a puzzle of one's own, another
+chain) and for a puzzle that is not in the table.
+
+**A solved puzzle** has its network too, made the same way from its public key, for tests: `run`, `node` and `netcheck` take it only
+with `--allow-solved`, and say so when they refuse it, as there is nothing to search. A network file whose public key is that of a
+solved puzzle is such a network as well (`solved` in `netfile.h`). On it a home does all it does on an open one; only, an address with
+no coin worth a payout holds no prize that could be hidden or taken: it is empty, a session there pays nothing (7.5), and `pzpeer
+piece` shows the pieces without a payout. Section 10 has the test.
 
 Their fingerprint `F = SHA256("pznet1/file" || canonical lines)` **is** the network: every key, record, message and the rendezvous key
 are bound to it, so two nodes are on the same network exactly when their files have the same `F`. Nobody signs a file. Whoever changes
@@ -177,15 +184,15 @@ the program, as the parameters of a chain come with a node of that chain.
 
 The other lines are settings of the node that reads them, and each is checked where it is used: `entry=host:port` (a node to start
 from), `electrum=host:port` and `checkpoint=HEIGHT:HASH` (section 8.2), `prize=txid:vout:sats` (a named coin of the puzzle address,
-found even when no scan of the address lists it; its value and script are read from the chain). Any number of each, at most 16 `prize=`. The
-networks written in the program, of either kind, carry as `prize=` lines the coins the creator put at their address (`data/prizes.csv`;
-`pzpeer netcheck 140` lists them): three a puzzle, of 2015, 2017 and 2023, history that never changes. What others send there is in no
-table: every coin of a puzzle address is above the checkpoint of the servers, and their scans show it as a node's does (8.2). The named
-coins are a defence of a home without a node: servers that all hide a coin of the prize cannot make it look gone.
+found even when no scan of the address lists it; its value and script are read from the chain). Any number of each, at most 16
+`prize=`. The networks written in the program, of either kind, carry as `prize=` lines the coins the creator put at their address
+(`data/prizes.csv`; `pzpeer netcheck 140` lists them): three a puzzle, of 2015, 2017 and 2023, history that never changes. What others
+send there is in no table: every coin of a puzzle address is above the checkpoint of the servers, and their scans show it as a node's
+does (8.2). The named coins are a defence of a home without a node: servers that all hide a coin of the prize cannot make it look gone.
 
-A line is `key=value`; from `#` on it is a comment, and spaces at the ends of the key and of the value do not count. Canonical lines: the
-defining lines rebuilt as `key=value`, sorted bytewise, joined with `\n` (no `\n` at the end). An unknown key, or a repeated or missing
-defining key, refuses the file. `puzzle=0` is a target of its own (tests); `dpbits` is 8 to 60; `schema` is `net-06`.
+A line is `key=value`; from `#` on it is a comment, and spaces at the ends of the key and of the value do not count. Canonical lines:
+the defining lines rebuilt as `key=value`, sorted bytewise, joined with `\n` (no `\n` at the end). An unknown key, or a repeated or
+missing defining key, refuses the file. `puzzle=0` is a target of its own (tests); `dpbits` is 8 to 60; `schema` is `net-06`.
 
 ## 6. pzsolve in network mode
 
@@ -592,176 +599,226 @@ chain given as interfaces). Party 0 is the owner with the smaller identity; `eid
 F, the party whose tiny coin goes into the second transaction, is the record of the smaller type when the last bit of
 `SHA256("pznet1/first" || F || x || the two types, the smaller first)` is 0 and the other when it is 1; S is the other party. The point
 and the types come from the walks, so neither home can choose its part (a new identity changes the order of the parties, not F). Every
-step is a message both sides send and then read (types 16 to 22: `S_HELLO`, `S_PROOF`, `S_PLAN`, `S_SIGNER`, `S_SIGNED`, `S_TINYSIG`,
-`S_ABORT`, and 25 to 27, `S_SECOND`, `S_FEE` and `S_COINS`; 24 is kept unused, earlier test builds gave the pieces of the key in it; an
-`S_ABORT` with its reason can come instead of any of them; type 23, `S_ALIVE`, empty, goes every minute while a side waits for blocks, so
-that NATs and relays do not cut the channel as idle, and the reader skips it):
+step is a message both sides send and then read (types 16 to 26: `S_HELLO`, `S_PROOF`, `S_PLAN`, `S_SIGNER`, `S_SIGNED`, `S_TINYSIG`,
+`S_ABORT`, `S_ALIVE`, `S_SECOND`, `S_FEE` and `S_COINS`; an `S_ABORT` with its reason can come instead of any of them; `S_ALIVE`,
+empty, goes every minute while a side waits for blocks or for an answer of its chain, so that the partner does not give up and NATs and
+relays do not cut the channel as idle, and the reader skips it):
 
-1. `S_HELLO`: my record, your record, a nonce, the script of my tiny coin, the latest version of the terms of the payout I know (1 byte),
-   my payout script. Each side
-   checks the records, that they are a useful coincidence, that they belong to the two ends of the channel and that the other hello is
-   about the same pair. The tiny coin, F's only (the script S sends is not used), grows with the fee rate (step 2): twice the fee of F's
-   cancel at the lower of the two rates the homes propose, but at half the rate of the session at least, and the dust limit, 10 000
-   satoshis at least, so F can cancel at any rate (were its coin worth less than that fee, S could hold the second transaction back with
-   nothing to fear). F keeps it when a try fails, so it is not sized by the higher rate: a partner F that proposed 4 times the other's rate
-   had a coin 4 times as large, and gained by stopping after the first transaction. It comes from the prize, and the second transaction
-   spends it with the prize: the share of the author of what its fee leaves, the rest half each (below); the payout scripts must be of
-   standard addresses. The pair pays by the older of
-   the two versions of the terms; one that neither home knows ends the session. The nonce is 32 bytes from the system, new in every session: the partner's
-   proof is made over it, and the two nonces make the ids of the signings (step 5), which must never repeat.
+1. `S_HELLO`: my record, your record, a nonce, the script of my tiny coin, the latest version of the terms of the payout I know (1
+   byte), my payout script. Each side checks the records, that they are a useful coincidence, that they belong to the two ends of the
+   channel and that the other hello is about the same pair. The tiny coin, F's only (the script S sends is not used), grows with the
+   fee rate (step 2): twice the fee of F's cancel at the lower of the two rates the homes propose, but at half the rate of the session
+   at least, and the dust limit, 10 000 satoshis at least, so F can cancel at any rate (were its coin worth less than that fee, S could
+   hold the second transaction back with nothing to fear). F keeps it when a try fails, so it is not sized by the higher rate: a
+   partner F that proposed 4 times the other's rate would have a coin 4 times as large, and gain by stopping after the first
+   transaction. It comes from the prize, and the second transaction spends it with the prize: the share of the author of what its fee
+   leaves, the rest half each (below); the payout scripts must be of standard addresses. The pair pays by the older of the two versions
+   of the terms; one that neither home knows ends the session. The nonce is 32 bytes from the system, new in every session: the
+   partner's proof is made over it, and the two nonces make the ids of the signings (step 5), which must never repeat.
 2. `S_PROOF`: the proof of possession of my record over your nonce. Then, and not before, each side asks its chain whether it is up to
-   date, and sends `S_SECOND`: the second transaction of a payout of this pair it signed in an earlier session (empty when none). A side
-   without one takes the partner's, checked as in step 7, and so does a side whose own is in no block when the partner's spends the same
-   coins at a higher fee (a bump this side did not get whole, step 8): both decide from the same one. Then each side asks what fee its
-   chain estimates, and sends `S_FEE`, the fee rate it proposes (8 bytes): a stranger's hello makes a home ask its chain nothing. When
-   either side has a second transaction in no block yet, the session settles that payout first (step 8): a home stopped after it signed
-   a second transaction, or one that lost its record of it, still gets paid. The fee rate is
-   the higher of the two. Each proposes twice the estimate of its chain for a confirmation within 2 blocks, at least 20 and at most 1000
-   sat/vB: these transactions move a
-   prize, and no such fee is large beside it. A rate above the home's limit ends the session, and so does a partner's rate more than 4
-   times the home's own: every try of the payout pays it from the prize. It shows the distance, hence the piece, so no other proof of the piece
-   is needed. The pieces (`src/peer/pieces.c`): with `D = t0 − t1`, `x0 = base − d0/D`, `x1 = d1/D` (mod n); either public piece is
-   computed by anyone from the record (`d·G = R − t·Q'`), and `X0 + X1 = P`. The hello and the proof of the partner are awaited 30 s at
-   most (it makes them at once); every later message 5 minutes. Until the partner proved its distance a wait counts from its start,
-   and `S_ALIVE` does not move it; after, each `S_ALIVE` gives another wait, for 2 hours at most (the partner's chain may be behind).
+   date, and sends `S_SECOND`: the second transaction of a payout of this pair it signed in an earlier session (empty when none). A
+   side without one takes the partner's, checked as in step 7, and so does a side whose own is in no block when the partner's spends
+   the same coins at a higher fee (a bump this side did not get whole, step 8): both decide from the same one. Then each side asks what
+   fee its chain estimates, and sends `S_FEE`, the fee rate it proposes (8 bytes): a stranger's hello makes a home ask its chain
+   nothing. When either side has a second transaction in no block yet, the session settles that payout first (step 8): a home stopped
+   after it signed a second transaction, or one that lost its record of it, still gets paid. The fee rate is the higher of the two.
+   Each proposes twice the estimate of its chain for a confirmation within 2 blocks, at least 20 and at most 1000 sat/vB: these
+   transactions move a prize, and no such fee is large beside it. A rate above the home's limit ends the session, and so does a
+   partner's rate more than 4 times the home's own: every try of the payout pays it from the prize. It shows the distance, hence the
+   piece, so no other proof of the piece is needed. The pieces (`src/peer/pieces.c`): with `D = t0 − t1`, `x0 = base − d0/D`, `x1 =
+   d1/D` (mod n); either public piece is computed by anyone from the record (`d·G = R − t·Q'`), and `X0 + X1 = P`. The hello and the
+   proof of the partner are awaited 30 s at most (it makes them at once); every later message 5 minutes. Until the partner proved its
+   distance a wait counts from its start, and `S_ALIVE` does not move it; after, each `S_ALIVE` gives another wait, for 2 hours at most
+   (the partner's chain may be behind).
 3. `S_COINS`: the outpoints of the confirmed coins of the puzzle my chain shows (36 bytes each, the txid in internal order and the
    index, big-endian), at most 64. Each side keeps those both lists hold: two chains a block apart, or a coin that came to the address
    in a block during the session, would give two first transactions (and anyone could keep that up with a coin a block); a coin only
    one side sees is left to a later session. Then `S_PLAN`: `SHA256("pznet1/plan" || the first transaction)`, which each side built on
-   its own from those coins (section 8); a different hash stops the session. A light chain whose servers show no coin at the puzzle
-   address proves nothing (the servers may hide them): the session ends and a later one asks again, while on a node of its own an empty
-   address means the prize was taken; after a payout of the pair (step 8), an address with nothing a payout takes ends the session,
-   paid. Then the two-party signing of its inputs (step 5; only now, when the partner has proved its distance and builds the same
-   transaction), the broadcast by both, sent again at every block, and one confirmation. F first sends to its payout address its tiny
-   coins of earlier sessions of the pair whose first transaction's prize output is spent in a block (a failure or a restart left them:
-   no second transaction can take them any more).
-4. `S_PLAN` again for the second transaction, built from the first; then F sends `S_TINYSIG`, the scriptSig of its tiny coin, which S checks.
-5. The two-party signing: pzsign on each side, its messages (0x81) relayed as `S_SIGNER(more, bytes)` in pieces of at most 65 000 bytes,
-   `more` = 1 on all but the last piece; `S_SIGNED(status)` ends the messages of a side. Each signing has its id
-   `SHA256("pznet1/run/" || 'A', 'B' or 'R' (a bump, step 8) || eid || nonce_0 || nonce_1)` (the nonces of party 0 and party 1).
-   **S is the party of pzsign
-   that gets the signatures first** (section 7.6): its pzsign has them at the end of the protocol, and F's only from S's last message,
-   which carries them. So in the second transaction S has the whole signature first, and F, whose tiny coin is in it, holds the cancel;
-   a last message of F that is garbage, or missing, leaves S without a signature, and F without one too. The first transaction, which
-   only gives the prize back to the puzzle, is signed the same way. pzpeer never relays an error of pzsign: its reason would say which
-   check failed (project 4.6); the `S_SIGNED` with no signatures that follows stops the partner. A signing ends when no whole message
-   of the partner came for 5 minutes, and after 15 minutes in all, whatever else comes on the channel (one more wait at most);
-   signatures that verify are kept whatever the partner sends after them, or however it leaves.
-6. S keeps the second transaction (`HOME/paid`) and sends it, again at every block until the prize moves (and every 10 minutes while
-   the pair has no session, from the home itself); it stops waiting when F's tiny coin is spent alone in a block, the cancel, which voids
-   it. F waits 3 blocks for the prize to move; if it does not, F sends the cancel,
-   its tiny coin to its payout address, and the transaction S may be holding is worth nothing; it sends the cancel again at every block
-   until it is in a block, or the prize moves. A spend counts only once it is in a block: one in the mempool can still leave it, and S
-   hold the second transaction again. F also sends the second transaction itself when it got the whole signature, and then does not
-   cancel. A wait asks the chain once a block (and again every minute while it does not answer: Electrum servers answer so for a
-   transaction none of them has, the cancel while the second waits in the mempools); a wait for n blocks counts them from the first height
-   the node gives, and gives up after (n + 6) × 20 minutes if the chain stops (a node that stops answering keeps its last height): the
-   session ends instead of waiting for ever, and F, then, tries its cancel. A wait also gives up two blocks after the coins it waits on
-   went another way in a block (an old copy of the first transaction, another pair's). The inputs of the second transaction signal that
-   it may be replaced (sequence 0xfffffffd, BIP 125), for its bump (step 8).
+   its own from those coins (section 8); a different hash stops the session. When the chain of a home shows nothing a payout takes at
+   the address (no coin, or dust alone: coins worth less than 3 times the fee of their input, as a puzzle address collects them), the
+   session ends there, before `S_COINS`: after a payout of the pair (step 8), paid; on a solved puzzle (section 5), with nothing to
+   pay; on a node of one's own, with the prize taken, by another pair or by whoever has the key; through servers it proves nothing
+   (they may hide the prize), and a later session asks again. With nothing to pay or the prize taken the home starts no other session
+   and stops pzsolve. Then the two-party signing of its inputs (step 5; only now, when the partner has proved its distance and builds
+   the same transaction), the broadcast by both, sent again at every block, and one confirmation. F first sends to its payout address
+   its tiny coins of earlier sessions of the pair whose first transaction's prize output is spent in a block (a failure or a restart
+   left them: no second transaction can take them any more).
+4. `S_PLAN` again for the second transaction, built from the first; then F sends `S_TINYSIG`, the scriptSig of its tiny coin, which S
+   checks.
+5. The two-party signing: pzsign on each side, its messages (0x81) relayed as `S_SIGNER(more, bytes)` in pieces of at most 65 000
+   bytes, `more` = 1 on all but the last piece; `S_SIGNED(status)` ends the messages of a side. Each signing has its id
+   `SHA256("pznet1/run/" || 'A', 'B' or 'R' (a bump, step 8) || eid || nonce_0 || nonce_1)` (the nonces of party 0 and party 1). **S is
+   the party of pzsign that gets the signatures first** (section 7.6): its pzsign has them at the end of the protocol, and F's only
+   from S's last message, which carries them. So in the second transaction S has the whole signature first, and F, whose tiny coin is
+   in it, holds the cancel; a last message of F that is garbage, or missing, leaves S without a signature, and F without one too. The
+   first transaction, which only gives the prize back to the puzzle, is signed the same way. pzpeer never relays an error of pzsign:
+   its reason would say which check failed, and a failure must tell the partner nothing of where it happened; the `S_SIGNED` with no
+   signatures that follows stops the partner. A signing ends when no whole message of the partner came for 5 minutes, and after 15
+   minutes in all, whatever else comes on the channel (one more wait at most); signatures that verify are kept whatever the partner
+   sends after them, or however it leaves.
+6. S keeps the second transaction (`HOME/pairs`) and sends it, again at every block until the prize moves (and every 10 minutes while
+   the pair has no session, from the home itself); it stops waiting when F's tiny coin is spent alone in a block, the cancel, which
+   voids it. F waits 3 blocks for the prize to move; if it does not, F sends the cancel, its tiny coin to its payout address, and the
+   transaction S may be holding is worth nothing; it sends the cancel again at every block until it is in a block, or the prize moves.
+   A signature held back so costs F about half an hour, 3 blocks and the block of the cancel, only when blocks come on time. A spend
+   counts only once it is in a block: one in the mempool can still leave it, and S hold the second transaction again. F also sends the
+   second transaction itself when it got the whole signature, and then does not cancel. A wait asks the chain once a block (and again
+   every minute while it does not answer: Electrum servers answer so for a transaction none of them has, the cancel while the second
+   waits in the mempools); a wait for n blocks counts them from the first height the node gives, and gives up after (n + 6) × 20
+   minutes if the chain stops (a node that stops answering keeps its last height): the session ends instead of waiting for ever, and F,
+   then, tries its cancel. A wait also gives up two blocks after the coins it waits on went another way in a block (an old copy of the
+   first transaction, another pair's). The inputs of the second transaction signal that it may be replaced (sequence 0xfffffffd, BIP
+   125), for its bump (step 8).
 7. The payout counts only when the spend of output 0 of the first transaction is this pair's second transaction: another pair's first
-   transaction can spend it too, the prize going back to the puzzle address. Each side checks that F's tiny coin, output 1, is spent in
-   a block too: only the second transaction spends it along with the prize (F's cancel spends it alone). The check needs neither the
-   whole signature nor the outputs of the second: after a bump the one mined may not be the one kept, and a node shows nothing of a
-   transaction whose outputs are all spent. The second transaction F gets in the `S_SECOND` of a later session is checked: it spends
-   outputs 0 and 1 of one first transaction (the one F saw paid, if it saw it), and both its inputs are validly signed, which only the
-   two homes together can do for the first; that signature covers every output, so they are the ones the home signed for then (they are
-   not compared with the payout addresses of the later session: a home may have changed its own since).
-8. A second transaction of an earlier session that is in no block yet (the chain did not take it, or a home stopped before its block) is
-   settled before anything else. One whose two coins are still unspent and whose fee is less than half of what the rate of this session
-   gives (the chain asks more now, and it could wait for ever) is bumped first (`payout_bump`): both sides build it again from the same
-   coins to the same outputs, those of the kept transaction and not the payout addresses of the day, at the rate of the session, its
-   values by the same split; then its plan, F's `S_TINYSIG` and the two-party signing as in steps 4 and 5, and the new one is kept and
-   sent, and replaces the old one in the mempools. Whichever of the two is mined pays each side its share. No try of the payout counts
-   (no prize moves); the signing counts as any. A partner can raise the rate of a session to 4 times the home's, so a bump comes at most
-   once each time the rate doubles, about 6 times between 20 and 1000 sat/vB. Then the kept one is sent at every block, for 144 blocks at
-   most, until output 0 of its first transaction is spent in a block: paid (step 7), or taken by another pair. One whose coins went
-   another way (F's cancel, or another pair) is forgotten. Then the session goes on with what is at the address: coins sent there after
-   a payout are paid out by a new payout of the pair, whose second transaction, once signed, is then the one each home keeps.
+   transaction can spend it too, the prize going back to the puzzle address, and a reorganization can leave the first transaction out.
+   A side tells by what its chain shows, the surest first (`by_second`). The transaction that spent the prize output, where the chain
+   gives it (`spender` of `session_chain`: a light chain proves a spend by that very transaction, a node keeps no index of the spends):
+   it is the second, in whatever version, when it also spends F's tiny coin, output 1. Then an output of the second transaction the
+   side holds, in a block: a node lists it while it is unspent, and a light chain also proves its spend. Then F's tiny coin, which only
+   the second spends along with the prize (F's cancel spends it alone): unspent on a node, nothing was paid; through servers, which may
+   hide its spend, that says nothing, and a later session settles it; spent, it is the payout for F without the second, which signed no
+   other spend of it. A side that holds the second and sees none of its outputs on a node takes the pair for not paid. A second
+   transaction that comes in the `S_SECOND` of a later session is checked (`second_ok`): it spends outputs 0 and 1 of one first
+   transaction, and both its inputs are validly signed, which only the two homes together can do for the first; that signature covers
+   every output, so they are the ones the home signed for then (they are not compared with the payout addresses of the later session: a
+   home may have changed its own since). The joint signature is by the key of the puzzle, the same for every pair of the network, so
+   the transaction is this pair's only when it spends the first transaction the home recorded, or, for a home without a record, when
+   its tiny coin is the home's own (F) or it pays the home (S): the second of another pair is not taken.
+8. A second transaction of an earlier session that is in no block yet (the chain did not take it, or a home stopped before its block)
+   is settled before anything else. One whose two coins are still unspent and whose fee is less than half of what the rate of this
+   session gives (the chain asks more now, and it could wait for ever) is bumped first (`payout_bump`): both sides build it again from
+   the same coins to the same outputs, those of the kept transaction and not the payout addresses of the day, at the rate of the
+   session, its values by the same split; then its plan, F's `S_TINYSIG` and the two-party signing as in steps 4 and 5, and the new one
+   is kept and sent, and replaces the old one in the mempools. Whichever of the two is mined pays each side its share. No try of the
+   payout counts (no prize moves); the signing counts as any. A partner can raise the rate of a session to 4 times the home's, so a
+   bump comes at most once each time the rate doubles, about 6 times between 20 and 1000 sat/vB. Then the kept one is sent at every
+   block, for 144 blocks at most, until output 0 of its first transaction is spent in a block: paid (step 7), or taken by another pair.
+   One whose coins went another way (F's cancel, or another pair) is forgotten. Then the session goes on with what is at the address:
+   coins sent there after a payout are paid out by a new payout of the pair, whose second transaction, once signed, is then the one
+   each home keeps.
 
-   The two homes never learn the key of the puzzle: the two transactions pay the prize, 45% to each and 10% to the author, with the joint
-   signature alone. What only the key would open stays under the joint key: the coins of the address on the chains that split from
-   Bitcoin in 2017 and after (the prizes of 2015 and of July 2017 are there too: 1.40 BCH and 1.40 BSV at #140, about 300 euros in
-   November 2026, against 14 BTC), and the dust that no payout takes.
+   The payout needs the key nowhere: the two transactions pay the prize, 45% to each and 10% to the author, with the joint signature
+   alone, and each home keeps its piece. What only the key opens stays under the joint key: the coins of the address on the chains that
+   split from Bitcoin in 2017 and after (the prizes of 2015 and of July 2017 are there too: 1.40 BCH and 1.40 BSV at #140, about 300
+   euros in November 2026, against 14 BTC), and the dust that no payout takes.
 
-**The limit of failed signings** (project 4.6). A bug of the signer could leak a bit of a piece through each signing that fails (a selective
+**Publishing the pieces** (`pzpeer piece` and `pzpeer key`: `home_piece` in `src/peer/home.c`, `src/peer/pieces.c`). Each home can
+publish its piece of the key of a pair, on its own, when and if it wants; once both have, anyone has the key. `pzpeer piece`, with the
+`--puzzle`, `--network` and `--dir` of the home or started in its folder, needs no partner and no network, and the home may be running.
+For each pair of `HOME/pairs` it prints one line, to paste where others read it:
+
+```
+pzpiece1:<public key of the puzzle, 66 hex digits>:<pair, 8 hex digits>:<piece, 64 hex digits>
+```
+
+The pair is the start of its eid, as the terminal names it; the piece is `x0` or `x1` of step 2, 32 bytes, big-endian. The home reads
+the distance of its point from the `dp.bin` of the campaign, and prints the line only when its piece and the public piece the partner
+proved it holds add up to the key of the puzzle. `pzpeer key LINE LINE` (or the lines on the standard input, among other text or not,
+any number of them) is for anyone, with no home: it takes two lines of one public key and one pair, adds the pieces, checks the sum
+against the public key, and prints the private key, its WIF, its address and the number of the puzzle. It says when the lines are of
+two puzzles or two pairs, when they hold the same piece, and when they do not add up to the key (a wrong digit). Without pzpeer, with
+any tool of secp256k1: the key is
+
+```
+k = (a + b) mod n      n = FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+```
+
+with a and b the pieces of the two lines, and `k·G` is the public key in them.
+
+A pair is in `HOME/pairs` once its partner proved, in a session, that it holds the other piece (step 2), paid or not. A piece published
+before the prize is paid lets the partner take the whole prize alone, and so does any home whose walk joined this one's. So `pzpeer
+piece` shows the piece of a pair only once its payout is in a block, and names the pairs it leaves out; on a solved puzzle, which has
+nothing to protect, it shows them all, and `--unpaid` shows them all anywhere. It does not ask the chain: a payout a few blocks deep is
+the time to publish. Once both pieces are public, whoever is first takes what is at the address, or comes to it later, on Bitcoin and
+on the chains that split from it. What else a piece gives away: the partner has the whole key from the first of the two publications,
+alone until it publishes too, so the home that publishes first leaves it what only the key opens. And a piece is the distance of one
+point of a walk of the home, from which anyone computes the distance of every other point of that walk and of the walks that joined it
+(the jumps are public), and can then prove those points as its own (7.2): on a network that still searches, the home gives away its
+place in the pairs they make.
+
+**The limit of failed signings.** A bug of the signer could leak a bit of a piece through each signing that fails (a selective
 failure), so the home counts them in `HOME/failed-signings`, lines `<hex of the network fingerprint, of SHA256("pznet1/fail" ||
-fingerprint || x of an own point), or of SHA256("pznet1/ever" || fingerprint || identity of the home)> <failures>`, and on the line of a network the time of its first failure (a line at 0 is left out): every run of pzsign counts as failed before it starts (written
-through a new file, synced, that replaces the old one) and is taken off when it gives valid signatures, so a crash or a kill in the middle
-counts; a pzsign that could not start counts nothing, nor one that got no whole message of the partner's pzsign (a partner late or gone:
-what may leak is in the answers to its messages), and neither does P2 (F) when it gave all its messages and only the signatures of
-P1 did not come or do not verify (pzsign ends with 0x84): nothing it answered depends on that, and a partner that keeps them could
-otherwise use up the home's count. At 10 failures on a network in 30 days, with any partner, 3 on one own point for ever, with any
-partner (the piece at stake is that of the point, and whoever knows the distance of the other point can name it again under new
-identities, each a new eid), or 64 of the home on the network for ever, the home signs no more there, and says so
-before the plan of the first transaction, so that the partner's pzsign does not start (it would count a failure of its own). Runs may
-overlap: each counts on the line of the network before it starts, so at most 10 are under way. The count of a network starts again 30 days
-after its first failure: a partner that spoils its messages, with the points of a merger, could otherwise stop an honest home on the
-network for ever. The count of a point does not bound what leaks of a walk: once a tame and a wild walk of two homes have met, both
-find every later distinguished point of that path, each a new coincidence of the same pair, and the pieces of the home there differ
-from one another by sums of jumps that anyone computes from the public seed. A leak about one is a leak about all, and each new
-point would give the partner three more failures. What bounds it is the count of the network, ten every 30 days, and, since that one
-starts again, the count of the home: at 64 failures in all (kept under the identity of the home, which comes from its seed) the home
-signs nothing more on the network, and the reason it gives says what to do: move `home.seed` away and start again. A new seed is new
-walks and new pieces, and what may have leaked of the old ones is worth nothing; the points of the old seed are lost to the search.
+fingerprint || x of an own point), or of SHA256("pznet1/ever" || fingerprint || identity of the home)> <failures>`, and on the line of
+a network the time of its first failure (a line at 0 is left out): every run of pzsign counts as failed before it starts (written
+through a new file, synced, that replaces the old one) and is taken off when it gives valid signatures, so a crash or a kill in the
+middle counts; a pzsign that could not start counts nothing, nor one that got no whole message of the partner's pzsign (a partner late
+or gone: what may leak is in the answers to its messages), and neither does P2 (F) when it gave all its messages and only the
+signatures of P1 did not come or do not verify (pzsign ends with 0x84): nothing it answered depends on that, and a partner that keeps
+them could otherwise use up the home's count. At 10 failures on a network in 30 days, with any partner, 3 on one own point for ever,
+with any partner (the piece at stake is that of the point, and whoever knows the distance of the other point can name it again under
+new identities, each a new eid), or 64 of the home on the network for ever, the home signs no more there, and says so before the plan
+of the first transaction, so that the partner's pzsign does not start (it would count a failure of its own). Runs may overlap: each
+counts on the line of the network before it starts, so at most 10 are under way. The count of a network starts again 30 days after its
+first failure: a partner that spoils its messages, with the points of a merger, could otherwise stop an honest home on the network for
+ever. The count of a point does not bound what leaks of a walk: once a tame and a wild walk of two homes have met, both find every
+later distinguished point of that path, each a new coincidence of the same pair, and the pieces of the home there differ from one
+another by sums of jumps that anyone computes from the public seed. A leak about one is a leak about all, and each new point would give
+the partner three more failures. What bounds it is the count of the network, ten every 30 days, and, since that one starts again, the
+count of the home: at 64 failures in all (kept under the identity of the home, which comes from its seed) the home signs nothing more
+on the network, and the reason it gives says what to do: move `home.seed` away and start again. A new seed is new walks and new pieces,
+and what may have leaked of the old ones is worth nothing; the points of the old seed are lost to the search.
 
-**The limit of payouts.** Each first transaction pays a fee and F's tiny coin from the prize, so a payout counts, in the same file under
-`SHA256("pznet1/paid" || fingerprint || x of the own point)` and `SHA256("pznet1/pays" || fingerprint || identity of the home)`, from
-the signing of its first transaction until the prize is paid. At 5 on one own point the home tries no more there, and at 10 of the home
-on the network, for ever, it tries no more on the network (the reason says to move `home.seed` away, as for failed signings). Without
-them a partner could make the pair try again and again: F spending its tiny coin before the second transaction, S keeping either
-signature back, an old copy of the first transaction sent before the new one; each try cost the prize a fee and a tiny coin, and a partner
-F gained by it (it keeps its tiny coin whole, and loses only its share of the fee). The count of a point alone did not bound it: each
-later point of a walk that met the partner's gave 5 more tries, and left a line in the file, which held 1024. Ten: a prize is paid once,
-so an honest home has a few tries that did not pay at most (a restart, a partner gone, two pairs of the same homes at once), and ten
-fees and tiny coins are about 0.005 BTC at 80 sat/vB and 0.06 BTC at the ceiling of 1000. A line of an own point is above 0 only while
-that of the home is, so a network has at most 3 + 64 + 10 lines in the file. Not done yet: the count published in the network
-and countersigned by the partner, so that it survives a restore of the seed; the file is next to the seed and goes with it in a copy.
+**The limit of payouts.** Each first transaction pays a fee and F's tiny coin from the prize, so a payout counts, in the same file
+under `SHA256("pznet1/paid" || fingerprint || x of the own point)` and `SHA256("pznet1/pays" || fingerprint || identity of the home)`,
+from the signing of its first transaction until the prize is paid. At 5 on one own point the home tries no more there, and at 10 of the
+home on the network, for ever, it tries no more on the network (the reason says to move `home.seed` away, as for failed signings).
+Without them a partner can make the pair try again and again: F spending its tiny coin before the second transaction, S keeping either
+signature back, an old copy of the first transaction sent before the new one; each try costs the prize a fee and a tiny coin, and a
+partner F gains by it (it keeps its tiny coin whole, and loses only its share of the fee). The count of a point alone does not bound
+it: each later point of a walk that met the partner's gives 5 more tries. Ten: a prize is paid once, so an honest home has a few tries
+that did not pay at most (a restart, a partner gone, two pairs of the same homes at once), and ten fees and tiny coins are about 0.005
+BTC at 80 sat/vB and 0.06 BTC at the ceiling of 1000. A line of an own point is above 0 only while that of the home is, so a network
+has at most 3 + 64 + 10 lines in the file. Not done yet: the count published in the network and countersigned by the partner, so that
+it survives a restore of the seed; the file is next to the seed and goes with it in a copy.
 
 **The share of the author** (`src/peer/payout.c`). The second transaction has a third output: 10% of what its fee leaves goes to the
 author of pzpeer, at `bc1qfw2y5xzvsy6w70rwqfq6n65tahk906678c7tvz`, and each home gets 45%. The share and the address are in the code,
-by version of the terms (`payout_author`), not in the network file nor in an option: nobody sets them, and they are outside the fingerprint
-of the network, so a later version may change the address or lower the share without a new network and without losing a point. A pair
-pays by the older version of its two homes, which a newer one knows: from this version on, an older home and a newer one always pay each
-other. The second
-transaction is signed by both homes together, and a home checks its outputs before it signs (the plan; one it gets later from the
-partner, `second_ok`, carries that signature over all of them): a home that runs a
-program changed to leave the share out pays it all the same when its partner runs this one, and the session fails otherwise. A home whose
-pzsolve finds the key on its own sends the coins of the puzzle at once, 90% to its payout address and 10% to the author (`solo_payout`,
-`sweep_tx`), but only once its own sessions are over and no second transaction it signed waits for its block: one of them may be paying
-it with a partner, whose share it would otherwise take.
-The public key of the puzzle is known, so that transaction shows nothing and goes to the public mempool; it is tried again every minute
-for an hour while the chain does not take it, and the key goes on the terminal once the coins are sent (or at the last try). The coins
-are those of a session, the scan of the address and its named coins, all of them or none (8.2: when the chain does not answer about
-every coin, it sends nothing, and says why). A key
-pzsolve encrypted is not read, and its line says so. The terms are shown
-at the first start of a home, which asks to accept them (or `--accept-terms`), and in one line at every start.
+by version of the terms (`payout_author`), not in the network file nor in an option: nobody sets them, and they are outside the
+fingerprint of the network, so a later version may change the address or lower the share without a new network and without losing a
+point. A pair pays by the older version of its two homes, which a newer one knows: from this version on, an older home and a newer one
+always pay each other. The second transaction is signed by both homes together, and a home checks its outputs before it signs (the
+plan; one it gets later from the partner, `second_ok`, carries that signature over all of them): a home that runs a program changed to
+leave the share out pays it all the same when its partner runs this one, and the session fails otherwise. A home whose pzsolve finds
+the key on its own sends the coins of the puzzle at once, 90% to its payout address and 10% to the author (`solo_payout`, `sweep_tx`),
+but only once its own sessions are over and no second transaction it signed waits for its block: one of them may be paying it with a
+partner, whose share it would otherwise take. The public key of the puzzle is known, so that transaction shows nothing and goes to the
+public mempool; it is tried again every minute for an hour while the chain does not take it, and the key goes on the terminal once the
+coins are sent (or at the last try). The coins are those of a session, the scan of the address and its named coins, all of them or none
+(8.2: when the chain does not answer about every coin, it sends nothing, and says why). A key pzsolve encrypted is not read, and its
+line says so. The terms are shown at the first start of a home, which asks to accept them (or `--accept-terms`), and in one line at
+every start.
 
-**After the payout** (`src/peer/home.c`). The pair, the first and the second transaction and the height go into `HOME/paid`, a line
-each, as soon as the second transaction is signed (height 0 until it is seen in a block), so that the payout is settled after a restart;
-the pair has a session at each start of the home, which pays out the coins sent to the address since (step 8). With the prize paid
+**The pairs of a home** (`HOME/pairs`, `src/peer/home.c`). A pair goes into the file when its partner proves its piece: a line `<eid>
+<txid of the first transaction> <height of the payout> <second transaction, or -> <record of the home> <record of the partner>` (hex),
+the txid all zeros and the height 0 before a payout. The first and the second transaction are written as soon as the second is signed,
+the height once the payout is seen in a block; the file is written again whole, through a new file, at each change of a pair. `pzpeer
+piece` publishes from it. At a start the pairs with a payout have a session, which settles a second transaction that was in no block
+and pays out the coins sent to the address since (step 8); the others start again with the alerts of the table. With the prize paid
 pzsolve has nothing more to search: the home stops it, and does not start it again at the next start; it stays on, a custodian.
 
-**What the terminal shows.** At the start the terms and the payout address. A home that finds points faster than it publishes them
-(a few hundred a second on a test machine: at dpbits 30, tens of graphics cards in one home) says so with the status line, with the
-number of points that wait in its dp.bin. Then one line with the time for each step that matters: the
-coincidence and its partner, the proofs, each transaction sent (its txid) and confirmed, the payout with the amounts (to each home and to
-the author), F's wait and cancel, and the end of the session with its reason (`session ID: ended: paid`, `... ended: failed: REASON`). A
-coincidence that comes after the prize was taken is not signed (one line says so), and pzsolve stops: a home that paid stays on, a
-custodian; one whose session finds the puzzle address empty stops searching too. When pzsolve ends on its own the line
-says whether it found the key (and where it is) or why it stopped; one that found it sends the coins, and a line gives the amounts and
-the txid. Every 10 minutes a line of the network: its nodes, the points in all, its jumps a second and the share of this home, with what
-it gets of the prize on average (its share of the work times the 90% the terms leave to the homes: two homes split a prize, one alone
-takes it whole, so either way the share of the work), and the time within which the key comes with half the chance and with 9 in 10. The network is estimated from what this home
-keeps as a custodian, so only a home that listens shows it: a record goes to the 5 nodes closest to its key, so the network holds about
-`held × nodes / 5` records (`held` those this home keeps), each worth `2^dp` jumps on average with dp its zero bits, and its rate is the
-growth of their worth over the last hour. The nodes come from the distances of the 20 closest to a random point (`dht_nodes`: the j-th of N nodes is at about
-j / (N + 1) of the space of the IDs), a fifth off for one lookup, the mean of the last six used. Then the model of pzsolve: the key comes
-after n jumps with `P = 1 − exp(−(n/c)^2)`, `c = 1.18 / 0.8862 × √W` (1.18 is the cost of the walk of `net-06`,
-section 6), and given the work done (`done`) half the chance is within
-`√(done² + c² ln 2) − done` more jumps, 9 in 10 within `√(done² + c² ln 10) − done`. `t_dht` checks the estimate on 30 nodes and 2000
-records (about 32 and 2120). It saturates when the custodians are full (`--store-gb`), and it trusts nothing a node says about itself: a
-point costs the work of a point, real or not.
+**What the terminal shows.** Every line has its time, is at most 80 columns wide and goes on under its own text; a path, a txid or a
+key that does not fit gets a line of its own (`home_wrap`, the one function that breaks the lines of pzpeer). At the start the terms,
+the payout address, the chain, the home and its network. A home that finds points faster than it publishes them (a few hundred a second
+on a test machine: at dpbits 30, tens of graphics cards in one home) says so with the status line, with the number of points that wait
+in its dp.bin. Then one line for each step that matters, with the pair it is of (`pair 1a2b3c4d: ...`, the 8 digits `pzpeer piece`
+shows too): the coincidence and its partner, the proofs, each transaction sent (its txid) and confirmed, F's wait and cancel, and the
+end of the session: `paid: 0.44997 BTC to the payout address of this home`, `not paid: REASON`, `cancelled: REASON`, or that nothing is
+at the address to pay; after a payout, and on a solved puzzle, one more line gives the command that publishes the piece (`pzpeer piece`
+with the options of the home). With the prize paid, taken, or nothing to pay, pzsolve stops; a coincidence that comes after starts no
+session, which one line says, and a meeting of two walkers of the same kind is told once. A home that paid stays on, a custodian. When
+pzsolve ends on its own the line says whether it found the key (and where it is) or why it stopped; one that found it sends the coins,
+and a line gives the amounts and the txid, or says that nothing is at the address. Every 10 minutes a line of the network: its nodes,
+the points in all, its jumps a second and the share of this home, with what it gets of the prize on average (its share of the work
+times the 90% the terms leave to the homes: two homes split a prize, one alone takes it whole, so either way the share of the work),
+and the time within which the key comes with half the chance and with 9 in 10. The network is estimated from what this home keeps as a
+custodian, so only a home that listens shows it: a record goes to the 5 nodes closest to its key, so the network holds about `held ×
+nodes / 5` records (`held` those this home keeps), each worth `2^dp` jumps on average with dp its zero bits, and its rate is the growth
+of their worth over the last hour. The nodes come from the distances of the 20 closest to a random point (`dht_nodes`: the j-th of N
+nodes is at about j / (N + 1) of the space of the IDs), a fifth off for one lookup, the mean of the last six used. Then the model of
+pzsolve: the key comes after n jumps with `P = 1 − exp(−(n/c)^2)`, `c = 1.18 / 0.8862 × √W` (1.18 is the cost of the walk of `net-06`,
+section 6), and given the work done (`done`) half the chance is within `√(done² + c² ln 2) − done` more jumps, 9 in 10 within `√(done²
++ c² ln 10) − done`. `t_dht` checks the estimate on 30 nodes and 2000 records (about 32 and 2120). It saturates when the custodians are
+full (`--store-gb`), and it trusts nothing a node says about itself: a point costs the work of a point, real or not.
 
 **The daemon** (`src/peer/home.c`). A session starts on the alert of the table (both proofs checked there) or on a hello that names the
 pair; anyone can copy the x of a published record into a record of its own, so a session started by a hello alone costs little before
@@ -771,21 +828,24 @@ partner proved its distance on an own point, the point has its pair: no other pa
 ends at its own proof, and the slots other pairs hold on it are given back when their sessions end (the records of one partner named
 under other identities, which a custodian alerts together, and copies that nobody can prove); while a session runs on a point a hello
 for another pair on it is refused. The rule lives in memory: after a restart another identity of the same partner may be the pair of
-the point, and it finds the same counts of failed signings and of payouts, which are by the own point, not by the pair. A pair
-that the table alerted, or whose partner proved its distance, and whose session did not pay starts again 10 minutes after it ends, up to
-144 times (a session may wait for blocks for a day); then its slot is given back, and an alert that comes again starts it afresh, within
-the limits above.
+the point, and it finds the same counts of failed signings and of payouts, which are by the own point, not by the pair. A pair that the
+table alerted, or whose partner proved its distance, and whose session did not pay starts again 10 minutes after it ends, up to 144
+times (a session may wait for blocks for a day); then its slot is given back, and an alert that comes again starts it afresh, within
+the limits above. Two walks that met give a coincidence at every later point of their path, each a pair of the same two homes: their
+sessions run one at a time (a pair whose partner is in a session waits for its end, unless the partner's hello comes for it), as each
+would build its first transaction from the same coins. Once the prize is paid, taken, or there is nothing to pay, the pairs that wait
+give their slots back; those that paid, or signed a second transaction, go on.
 
 `tests/peer/t_session.c` runs both homes against each other with the real pzsign, on a chain in memory that checks every input or on a
 bitcoind in regtest; each of its cases says what it checks.
 
-Not yet handled: a first transaction whose signature encoding a third party changes before it is mined (its txid changes: the session waits
-for its own txid and gives up); the state of a session is in memory only (after a restart the pair starts again from the coins as they are),
-but for a payout (`HOME/paid`);
-two sessions of one puzzle at once build their first transactions from the same coins, and the one that loses gives up two blocks after
-the other's is in a block; a payout is read from the coins of the first transaction (step 7), so another session of the same puzzle that
-took its prize output, F's tiny coin swept since, would look like one; on a node of one's own, a reorganization that takes the first
-transaction back to the mempool while the second waits there too looks like a spend in a block (neither output is in the node's set).
+Not yet handled: a first transaction whose signature encoding a third party changes before it is mined (its txid changes: the session
+waits for its own txid and gives up); the state of a session is in memory only (after a restart the pair starts again from the coins as
+they are), but for a payout (`HOME/pairs`); two sessions of one puzzle at once build their first transactions from the same coins, and
+the one that loses gives up two blocks after the other's is in a block; on a node, a second transaction whose outputs are all spent
+before the home looks again (it was stopped meanwhile) is taken for not paid, as nothing tells it from one that was never mined: the
+home then finds the prize gone; F without the second (the partner kept the signature) reads the payout from its tiny coin, which a node
+also shows as spent after a reorganization that left the first transaction out for good.
 
 ### 7.6 pzsign
 
@@ -841,15 +901,16 @@ audit of how this network uses it.
 
 ### 7.7 The relay
 
-Most homes are behind a router that takes no connection from outside, and a session needs a channel between the two homes of a pair. When
-neither can dial the other, a node that listens joins their connections (`src/peer/dht.c`, the copy in `net_splice`).
+Most homes are behind a router that takes no connection from outside, and a session needs a channel between the two homes of a pair.
+When neither can dial the other, a node that listens joins their connections (`src/peer/dht.c`, the copy in `net_splice`).
 
 - **Which relay.** Time is cut in slots of 60 s (`s = unix time / 60`). The relay of a pair in slot s is the node closest to
   `SHA256("pznet1/relay" || name || s)` (s as 8 bytes, big-endian; name: the eid of the session) that is neither home, found by a
   lookup: both homes find the same one without a word between them. A relay that is down, full or lying costs one slot, and the next
   slot has a relay of its own under another key. A fixed list tried in order would not do: its first relay could hold both homes for
   ever by answering nothing, and two homes that fail on different relays of the list would never meet. So no node placed near one key
-  can stop a pair. The clocks of the two homes must agree within a few seconds (a wait lasts a slot and a quarter).
+  can stop a pair. The clocks of the two homes must differ by less than a slot: each home waits at the relay of its slot until that
+  slot ends, so the two waits overlap (the relay keeps a home that waits a slot and a quarter).
 - **The joins.** Each home dials the relay (checking its identity), sends `RELAY(name, partner)` and waits until the end of its slot.
   The relay matches two joins with the same name where each names the other as its partner (the handshake told the relay who joined),
   so a third party that names the pair is joined to nobody. It answers `RELAYED` to both, and from then on copies the bytes of each
@@ -857,22 +918,25 @@ neither can dial the other, a node that listens joins their connections (`src/pe
   partner did not come is closed after a slot and a quarter, and a join whose partner left meanwhile is not matched.
 - **End to end.** After `RELAYED` the two homes run a Noise XX handshake through the relay, on the same sockets: party 0 (the smaller
   identity) initiates, and each side checks that the other's static key is the partner (the initiator before it shows its own). The
-  relay sees ephemeral keys and ciphertext only: it can stop or delay the channel, not read or change it. The session then runs on it as
-  on a direct one.
-- **Limits at the relay:** 32 relays under way at once and 256 homes waiting (a waiting home is an open connection, without a thread; with 2 per block, 16 and 128 blocks to take them all, where 8 and 32 took 4 and 16;
-  pzpeer raises the files it may have open to 4096 where the system lets it, as macOS gives a program 256); 2 relays (waiting or under
-  way) per address block of the homes, counted for the home that waits and for the one that joins it (no limit per identity: an identity costs less than an address); 32 MiB per relay, both ways together
-  (a session moves about 100 KB, the largest message of pzsign 36 KB); 4 hours per relay (the channel stays open while the session
-  waits for the confirmation of its first transaction), and 3 minutes without a byte (a session says it is alive every minute): pairs
-  that join and say nothing do not hold the relays. A relay under way is one thread that copies through the receive buffers of the two connections.
-  A node of a linear search (section 11) relays nothing: that search has no sessions, and its relays would serve strangers only.
+  relay sees ephemeral keys and ciphertext only: it can stop or delay the channel, not read or change it. The session then runs on it
+  as on a direct one.
+- **Limits at the relay:** 32 relays under way at once and 256 homes waiting (a waiting home is an open connection, without a thread;
+  with 2 per block it takes 16 and 128 address blocks to fill them; pzpeer raises the files it may have open to 4096 where the system
+  lets it, as macOS gives a program 256); 2 relays (waiting or under way) per address block of the homes, counted for the home that
+  waits and for the one that joins it (no limit per identity: an identity costs less than an address); 32 MiB per relay, both ways
+  together (a session moves about 100 KB, the largest message of pzsign 36 KB); 4 hours per relay (the channel stays open while the
+  session waits for the confirmation of its first transaction), and 3 minutes without a byte (a session says it is alive every minute):
+  pairs that join and say nothing do not hold the relays. A relay under way is one thread that copies through the receive buffers of
+  the two connections. A node of a linear search (section 11) relays nothing: that search has no sessions, and its relays would serve
+  strangers only.
 - **The channel of a session:** `dht_channel(partner, eid)` gives the daemon one connection with the partner, whichever way it comes.
   Party 0 dials the partner it finds in the table, and so does a side nobody reaches (nobody can dial it). A side the others reach
   gives the partner's own connection (the one `on_session` got) the first slot, then dials the partner too: the partner may not reach
   it, or may wait for nothing (its session gave up on the pair long ago, and a home back after an absence starts it again). Then the
   relay of each slot, slot after slot, while the partner's connection is still taken if it comes, also during the wait at a relay; for
-  10 minutes. `home.c` asks it for every session once its chain is ready and its fee rate known: the partner closes a connection whose
-  hello does not come within 2 seconds of the connection, handshake included, and a chain without a node can take longer to answer.
+  10 minutes. `home.c` asks it for every session with its hello ready: the partner closes a connection whose hello does not come within
+  2 seconds of the connection, handshake included; the chain, which can take longer to answer, is asked only once the partner proved
+  its piece (7.5).
 - The relay carries sessions only: the proofs of an alert go through the mailboxes (7.3), the requests of the table are not relayed.
 
 `tests/peer/t_net.c` splices two connections, runs 6 MB through them end to end, and checks both identities and the limit of bytes.
@@ -888,7 +952,7 @@ relays at once, the bytes.
 | Tor, optional | a SOCKS5 client in `net.c`, and onion addresses in NODES, which has 16 bytes for an address: a new format. A node behind Tor cannot be a custodian, like one that does not listen |
 | A defence of the rendezvous key in the BitTorrent DHT | nodes that sit close to the key there can hide the announces (7.9). The rule that ties a node ID of that table to its address (BEP 42) would make it dear; many nodes of that table do not follow it yet |
 | Spot checks of the walks | they need the previous distinguished point of a walk from its owner, so pzsolve and `dp.bin` would have to keep the chain of each walker; a check costs minutes of a core and needs a protocol of its own (ask, walk, revoke a machine) |
-| Open connections instead of polls | a home that does not listen polls its mailboxes every minute (a lookup and 5 connections); it could keep a few connections open to reachable nodes and get its alerts on them |
+| Open connections instead of polls | a home that does not listen polls its mailboxes every minute (a lookup and 5 connections); it should keep a few connections open to reachable nodes and get its alerts on them |
 | More than one relay at a time | a pair tries one relay per slot; two homes that cannot reach the same node in any slot (a network that blocks part of the Internet) get no channel |
 | The cost of an identity | 16 zero bits cost seconds, so thousands of identities are cheap: the limits by block bound what one network can do, not what many networks (a botnet, a cloud) can |
 | An index that fits a home | the index takes 8 bytes a slot, 11 to 23 bytes a record (7.3): 2 GB for the 2^27 records of the default store (5 GB of disk), 4 GB for 2^28 (10 GB); a larger store needs its index on disk |
@@ -1165,22 +1229,41 @@ make peer-test                              # the unit tests, the signing ones w
 bitcoind -regtest -daemon -rpcuser=pz -rpcpassword=pz -fallbackfee=0.0002
 PZ_REGTEST=127.0.0.1:18443:pz:pz PZSIGN=build/pzsign build/peer/t_session    # the session on the node
 PZ_REGTEST=127.0.0.1:18443:pz:pz tests/peer/e2e_net.sh   # the whole network: a custodian node, three homes, a payout, the key
+tests/peer/try_solved.sh                    # two homes on a solved puzzle of the main chain: a session, nothing to pay, the key
 ```
 
-By hand, every home runs, with the same network file (section 5),
+**A test on a solved puzzle**, with nothing to win and nothing to lose: on each of two computers,
 
 ```sh
-pzpeer run --network FILE
+pzpeer run --puzzle 48 --allow-solved            # the chain from public servers; or --rpc ..., a bitcoind of one's own
 ```
 
+The homes find each other as on any network of the main chain and search the key from the public key. When a walk of one meets a walk
+of the other they prove their pieces to each other, look up the coins of the address, find none worth a payout and say so: nothing is
+signed, nothing is sent, and pzsolve stops. Then `pzpeer piece --puzzle 48` on each prints its piece, and `pzpeer key` with the two
+lines gives the key, the one `pzsolve puzzle 48` shows. A home whose pzsolve finds the key before the two walks meet says so, finds
+nothing at the address, sends nothing and shows the key: a home has tame and wild walkers, which meet each other too, so with two
+homes alike that is the end about one time in two. To see the session every time, give one home only tame walkers and the other only
+wild ones, `PZ_TEST_HERD=tame` and `PZ_TEST_HERD=wild` in the environment of pzpeer (pzsolve reads it; for tests): neither finds the
+key alone.
+
+The size to take. The two homes make about `2^(N/2 + 1)` jumps between them (`pzsolve bench` tells the jumps a second of a machine):
+seconds on puzzle 48, some hours on puzzle 90 with two graphics cards. The network of a solved puzzle N has `max(8, (N - 1) / 2 - 22)`
+zero bits: about three million points a home in the whole search, whatever N, so a search of an hour publishes under a thousand a
+second. On a puzzle the machines search in a few minutes a home finds its points faster than it publishes them (it says so): the
+other sees its walks late, and the session comes later than the walks met. Up to about 50 bits that is still within a minute.
+`tests/peer/try_solved.sh [N]` is that test on one machine, two homes in two folders on puzzle 48: it checks the key of the two
+pieces against the table, and the end of a home that found the key alone. `PZ_RPC=H:P:USER:PASSWORD` runs it on a node. It is part of
+`tests/peer/mainnet.sh`, which the workflow `mainnet.yml` runs on Linux, macOS and Windows against the public servers.
+
 The first start shows the terms of the payout and asks to accept them, then asks the payout address (any standard address); both are
-kept in the folder (`HOME/terms`, `HOME/payout`), so the next start needs neither. A service, which has no terminal, takes
-`--payout ADDRESS --accept-terms` once. The home has pzsolve hunting, its points published, the records of others kept and its coincidences paid. What it adds on its own: the
-folder `pznet-NAME` (`--dir`), pzsolve and pzsign beside pzpeer, port 28140 opened on the router, the other nodes found in the table
-of BitTorrent and the chain read from Electrum servers (on the main chain a built-in list and checkpoint; on a test chain
-`--electrum`, `--bt-router` or `--peer`, and `--rpc` for a node of one's own). `--debug FILE` writes every message, step and answer
-of the chain with its time, and no secret: the file to read when something went wrong. Options after `--` go to pzsolve
-(`-- -t 2 --no-gpu`).
+kept in the folder (`HOME/terms`, `HOME/payout`), so the next start needs neither. A service, which has no terminal, takes `--payout
+ADDRESS --accept-terms` once. The home has pzsolve hunting, its points published, the records of others kept and its coincidences paid.
+What it adds on its own: the folder `pznet-NAME` (`--dir`), pzsolve and pzsign beside pzpeer, port 28140 opened on the router, the
+other nodes found in the table of BitTorrent and the chain read from Electrum servers (on the main chain a built-in list and
+checkpoint; on a test chain `--electrum`, `--bt-router` or `--peer`, and `--rpc` for a node of one's own). `--debug FILE` writes every
+message, step and answer of the chain with its time, and no secret: the file to read when something went wrong. Options after `--` go
+to pzsolve (`-- -t 2 --no-gpu`).
 
 **A home that starts with the computer** is a task of the system: start it once by hand (the terms and the payout address), then add,
 with the full paths and `--dir`:
@@ -1190,30 +1273,32 @@ with the full paths and `--dir`:
 With a bitcoind of its own and no `rpcpassword`, `--rpc 127.0.0.1:8332 --rpc-cookie ~/.bitcoin/.cookie` takes its credentials from its
 cookie file instead (section 8.1).
 
-The home seed is made on the first run in `HOME/home.seed` (keep a copy: it is the key of every point of the home); pzpeer refuses a seed
-file that others may read, or a link, and a home folder that others can open (on Windows it gives the folder the rights of this user and
-of the system alone, also when the folder was made from an elevated shell). A folder is for one pzpeer at a time (`HOME/lock`,
+The home seed is made on the first run in `HOME/home.seed` (keep a copy: it is the key of every point of the home); pzpeer refuses a
+seed file that others may read, or a link, and a home folder that others can open (on Windows it gives the folder the rights of this
+user and of the system alone, also when the folder was made from an elevated shell). A folder is for one pzpeer at a time (`HOME/lock`,
 held while it runs: a second one on it stops at once; two would write over each other's records, journals and sessions).
-`HOME/start.key` is the start key pzpeer gives to pzsolve, written at every start through a new file of mode 0600; `HOME/terms` and `HOME/payout` keep the terms accepted and the payout address;
-`HOME/failed-signings` counts the failed signings (section 7.5); the campaign is
-in `HOME/campaigns/net-NAME`, its output in `HOME/pzsolve.out`, and what pzsign says in `HOME/pzsign.out`. After a payout `HOME/paid`
-keeps the pair, whose session at each start pays out what came to the address since; the node of the home keeps its contacts and the
-records it holds for others in `HOME/node/`.
+`HOME/start.key` is the start key pzpeer gives to pzsolve, written at every start through a new file of mode 0600; `HOME/terms` and
+`HOME/payout` keep the terms accepted and the payout address; `HOME/failed-signings` counts the failed signings (section 7.5); the
+campaign is in `HOME/campaigns/net-NAME`, its output in `HOME/pzsolve.out`, and what pzsign says in `HOME/pzsign.out`. `HOME/pairs`
+keeps the pairs whose partner proved its piece of the key, with their payout (section 7.5): `pzpeer piece` publishes from it, and after
+a payout the session of the pair at each start pays out what came to the address since. `HOME/dpbits.txt` keeps the zero bits of the
+points of pzsolve (section 6), and without `--rpc` `HOME/headers.bin` the block headers (section 8.2); the node of the home keeps its
+contacts and the records it holds for others in `HOME/node/`.
 
 ### A node that stays on
 
 What a Bitcoin node does is the model.
-- **Where.** A machine with no personal data on it (a small rented server, a small computer of its own) rather than one that holds them,
-  such as a NAS: the port is open to everyone, and a fault of pzpeer would give whoever used it what pzpeer can reach.
-- **How.** `pzpeer node --network FILE`: no pzsolve, a custodian and a relay only; its identity is `DIR/node.seed`, made at the first
-  start (as a Bitcoin node keeps its keys in its data folder, never on the command line). As its own user that sees only its folder:
-  [`tools/pzpeer-node.service`](../tools/pzpeer-node.service) is the systemd unit, with the protections of the unit of Bitcoin Core
-  (`systemd-analyze security` rates it 1.3, where 10 is a service with none).
-- **The port.** Only TCP 28140: a rented server has it open already; at home it is opened by hand on the router toward that machine,
-  so the request to the router is off (`--no-portmap`). The node shows the others its address and port, as every node of the table
-  does, and nothing else.
-- **Disk and memory.** `--store-gb N` (5 by default): once the store is full its index takes 30 to 60 % of N GB in RAM, depending
-  on N (2 GB at the default, two fifths; section 7.3).
+- **Where.** A machine with no personal data on it (a small rented server, a small computer of its own) rather than one that holds
+  them, such as a NAS: the port is open to everyone, and a fault of pzpeer would give whoever used it what pzpeer can reach.
+- **How.** `pzpeer node` (`--puzzle N` for another puzzle than the first open one): no pzsolve, a custodian and a relay only; its
+  identity is `DIR/node.seed`, made at the first start (as a Bitcoin node keeps its keys in its data folder, never on the command
+  line). As its own user that sees only its folder: [`tools/pzpeer-node.service`](../tools/pzpeer-node.service) is the systemd unit,
+  with the protections of the unit of Bitcoin Core (`systemd-analyze security` rates it 1.3, where 10 is a service with none).
+- **The port.** Only TCP 28140: a rented server has it open already; at home it is opened by hand on the router toward that machine, so
+  the request to the router is off (`--no-portmap`). The node shows the others its address and port, as every node of the table does,
+  and nothing else.
+- **Disk and memory.** `--store-gb N` (5 by default): once the store is full its index takes 30 to 60 % of N GB in RAM, depending on N
+  (2 GB at the default, two fifths; section 7.3).
 - **A VPN such as Tailscale** is for reaching the machine, not for the network: the other nodes reach a custodian only at a public
   address. Bitcoin Core also takes connections through a Tor onion service, with no open port and no address shown; in a table such as
   this one every node must reach every custodian, so a custodian behind Tor would serve only the nodes that have Tor too: not now.

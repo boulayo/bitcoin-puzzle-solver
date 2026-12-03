@@ -15,8 +15,8 @@
 /* The messages of a session (the first byte of a frame; docs/NETWORK.md 7.4 keeps 16 to 31 for them). S_ALIVE keeps the channel busy
  * while a session waits for blocks, and is skipped by the reader. S_SECOND carries the second transaction of an earlier payout (empty from
  * a side that does not have it); S_FEE, after the proofs, the fee rate a side proposes; S_COINS the outpoints of the coins of the puzzle
- * it sees. 24 is kept unused: earlier test builds gave each other the pieces of the key in it after the payout. */
-enum { S_HELLO = 16, S_PROOF, S_PLAN, S_SIGNER, S_SIGNED, S_TINYSIG, S_ABORT, S_ALIVE, S_SECOND = 25, S_FEE, S_COINS };
+ * it sees. */
+enum { S_HELLO = 16, S_PROOF, S_PLAN, S_SIGNER, S_SIGNED, S_TINYSIG, S_ABORT, S_ALIVE, S_SECOND, S_FEE, S_COINS };
 
 typedef struct {
     void *ctx;
@@ -43,7 +43,11 @@ typedef struct {
     /* 1 when the chain is up to date (one that is behind reports coins that are not the chain's), else 0 with the reason; asked only once
      * the partner proved its point, so a stranger's hello makes this home ask its chain nothing */
     int (*ready)(void *ctx, char *why, size_t cap);
-    bool light;                             /* servers, not a node of one's own: an empty scan proves nothing, they may hide the coins */
+    bool light;                             /* servers, not a node of one's own: they may hide a coin, so a scan without one proves nothing */
+    /* The transaction, in a block, that spends an output: 1 with it whole in raw (cap bytes, its length in *len); -1 when the chain does
+     * not show one (it is unspent, or the chain cannot tell). NULL on a chain that never can: a node keeps no index of the spends, while a
+     * light chain proves a spend by this very transaction. It tells a payout for sure (by_second in session.c). */
+    int (*spender)(void *ctx, const uint8_t txid[32], uint32_t vout, uint8_t *raw, size_t cap, size_t *len);
 } session_chain;
 
 #define SESSION_PRIZES_MAX 16               /* the named coins of a puzzle address (prize= of the network file, data/prizes.csv) */
@@ -57,7 +61,7 @@ typedef struct {
 int session_coins(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *named, int nnamed, payout_coin *out,
                   int max, int *unseen);
 
-/* The limit of failed signings of a home (docs/NETWORK.md 7.5, project 4.6). A bug of the two-party signer could leak a bit of a piece
+/* The limit of failed signings of a home (docs/NETWORK.md 7.5). A bug of the two-party signer could leak a bit of a piece
  * through each signing that fails, so every run of pzsign counts as failed, in a file, before it starts, and is taken off once it gave valid
  * signatures; at max failures on the network in 30 days, pair_max for one own point (with any partner, for ever) or ever_max of the home
  * on the network (for ever: the pieces of the points of one walk differ by sums of jumps anyone can compute, so what leaks of one is
@@ -80,7 +84,6 @@ typedef struct {
     uint8_t first[32];                      /* the txid of the first transaction, whose output 0 the payout spent */
     uint8_t second[PAID_TX_MAX];            /* the second transaction, signed (second_len 0: not known here yet) */
     size_t second_len;
-    bool empty;                             /* out: the chain shows the puzzle address empty, and no prize of the network file: taken */
 } session_paid;
 
 typedef struct {
@@ -88,6 +91,8 @@ typedef struct {
     const record_net *net;
     uint8_t base[32];                       /* the start of the range, big-endian */
     uint8_t pubkey33[33];                   /* the key of the puzzle */
+    bool solved;                            /* its private key is public (netfile.solved): an address without a coin holds no prize that
+                                             * servers could hide, it is only empty */
     const secp256k1_keypair *identity;      /* of this home */
     record mine, theirs;                    /* the pair, as the alert gave it; the owner of theirs is the other end of the channel */
     uint8_t d[32];                          /* the distance of mine (d mod n, big-endian) */
@@ -111,12 +116,14 @@ typedef struct {
     session_paid *paid;                     /* the payout of the pair, read and written (NULL: not kept) */
     void (*say)(void *user, const char *line);   /* the steps that matter to the owner, one short line each (NULL: none) */
     void (*on_paid)(void *user, const session_paid *p);   /* the payout is known (paid_at, first, second): to keep it (NULL: none) */
-    bool (*on_proved)(void *user);          /* the partner proved its distance; false ends the session: the own point has its pair with
-                                             * another identity already (NULL: none) */
+    bool (*on_proved)(void *user);          /* the partner proved its distance, so it holds the other piece of the key; false ends the
+                                             * session: the own point has its pair with another identity already (NULL: none) */
     void *user;
 } session_cfg;
 
-typedef enum { SESSION_PAID, SESSION_CANCELLED, SESSION_FAILED } session_result;
+/* How a session ended. SESSION_EMPTY: no coin worth a payout is at the puzzle address, and none is hidden (the prize was taken, on a
+ * node of one's own; or the puzzle is solved): nothing was signed, and no later session finds more. */
+typedef enum { SESSION_PAID, SESSION_CANCELLED, SESSION_FAILED, SESSION_EMPTY } session_result;
 
 /* Runs the session. why gets the reason of a failure, or what happened. A session of a pair paid before (paid->paid_at set) that finds
  * nothing a payout takes at the address gives SESSION_PAID. */

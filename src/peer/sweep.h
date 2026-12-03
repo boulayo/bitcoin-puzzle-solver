@@ -19,6 +19,7 @@ typedef struct {
     uint64_t rate;                 /* in: satoshis per 1000 virtual bytes, 0 for twice the estimate of the chain, 50 to 1000 sat/vB; out: used */
     uint64_t total, fee, cut;      /* out: the satoshis of the coins taken, the fee, the share of the author */
     int listed, taken;             /* out: the coins of the address the chain showed, and those taken */
+    bool nothing;                  /* out: the chain answered, and the address holds no coin, or none that pays the fee */
     uint8_t *raw;                  /* out: the transaction, signed, len bytes (malloc'd: the caller frees it) */
     size_t len;
 } sweep_info;

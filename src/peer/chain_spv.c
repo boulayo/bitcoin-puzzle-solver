@@ -282,8 +282,10 @@ static bool spends_it(chain_spv *c, electrum *e, const uint8_t id[32], const uin
  * server shows the output spent by a confirmed transaction, with its proof. A spend in the mempool counts for nothing: one server could
  * show a transaction that was never sent (the second transaction a partner holds back), and F would not cancel. Every confirmed
  * transaction at or above txid's height is looked into, oldest first, as far as the server's time in the operation goes; what each
- * spends is kept (spends_it), so the next look goes further: dust sent to the address cannot hide the spend. */
-static bool scan_history(chain_spv *c, electrum *e, const uint8_t *spk, size_t spk_len, const uint8_t txid[32], uint32_t vout, uint64_t *height)
+ * spends is kept (spends_it), so the next look goes further: dust sent to the address cannot hide the spend. With by, the id of the
+ * transaction that spends it. */
+static bool scan_history(chain_spv *c, electrum *e, const uint8_t *spk, size_t spk_len, const uint8_t txid[32], uint32_t vout, uint64_t *height,
+                         uint8_t by[32])
 {
     json_w w;
     json_doc d;
@@ -315,6 +317,7 @@ static bool scan_history(chain_spv *c, electrum *e, const uint8_t *spk, size_t s
         if (!btc_hash_from_hex(json_str(json_get(it, "tx_hash")), id) || !json_i64(json_get(it, "height"), &h) || h < at || !memcmp(id, txid, 32))
             continue;
         spent = spends_it(c, e, id, op) && get_proof(c, e, id, (uint64_t)h);
+        if (spent && by) memcpy(by, id, 32);
     }
     json_free(&d);
     return spent;
@@ -420,7 +423,7 @@ static int gather(chain_spv *c, const uint8_t spk[BTC_P2PKH_LEN], found_coin *ou
         for (int i = 0; i < c->nservers; i++) {
             uint64_t h = 0;
             if (!(answered >> i & 1) || (out[j].listed >> i & 1)) continue;
-            if (scan_history(c, &s.e[i], spk, BTC_P2PKH_LEN, out[j].coin.txid, out[j].coin.vout, &h)) {
+            if (scan_history(c, &s.e[i], spk, BTC_P2PKH_LEN, out[j].coin.txid, out[j].coin.vout, &h, NULL)) {
                 out[j--] = out[--n];
                 break;
             }
@@ -472,32 +475,47 @@ static bool broadcast(void *ctx, const uint8_t *raw, size_t n)
 
 /* Output txid:vout: -1 spent by a confirmed transaction, with its proof; -2 when no server gives the transaction (its bytes count only with
  * the hash of txid); else its confirmations, 0 when no kept header proves its block (the mempool, or below the checkpoint). With spk,
- * *pays tells whether it pays that P2PKH script, and *value is its value */
-static int look(chain_spv *c, const uint8_t txid[32], uint32_t vout, const uint8_t *spk, bool *pays, uint64_t *value)
+ * *pays tells whether it pays that P2PKH script, and *value is its value. With by (cap bytes), the transaction that spends it, whole, and
+ * its length in *by_len: 0 when no server gives it, or it is longer. */
+static int look(chain_spv *c, const uint8_t txid[32], uint32_t vout, const uint8_t *spk, bool *pays, uint64_t *value, uint8_t *by, size_t cap,
+                size_t *by_len)
 {
     servers s;
     uint8_t *raw = NULL;
     const uint8_t *out;
     size_t len = 0, out_len;
     uint64_t v, tip, height = 0;
+    uint8_t by_id[32];
     bool spent = false;
     open_all(&s, c);
     for (int i = 0; i < c->nservers && !raw; i++)
         if (s.up[i]) (void)get_tx(&s.e[i], txid, &raw, &len);
+    if (by) *by_len = 0;
     if (!raw || !tip_of(c, &tip) || !btc_prevout(raw, len, txid, vout, &v, &out, &out_len)) {
         free(raw);
         close_all(&s);
         return -2;                                             /* no server shows the transaction: that says nothing */
     }
     if (spk) *pays = out_len == BTC_P2PKH_LEN && !memcmp(out, spk, BTC_P2PKH_LEN), *value = v;
-    for (int i = 0; i < c->nservers && !spent; i++)
-        if (s.up[i]) spent = scan_history(c, &s.e[i], out, out_len, txid, vout, &height);
+    for (int i = 0; i < c->nservers && !spent; i++) {
+        if (!s.up[i] || !(spent = scan_history(c, &s.e[i], out, out_len, txid, vout, &height, by_id)) || !by) continue;
+        uint8_t *tx;
+        if (!get_tx(&s.e[i], by_id, &tx, &len)) continue;
+        if (len <= cap) memcpy(by, tx, len), *by_len = len;
+        free(tx);
+    }
     free(raw);
     close_all(&s);
     return spent ? -1 : height && height <= tip ? (int)(tip - height + 1) : 0;
 }
 
-static int confirmations(void *ctx, const uint8_t txid[32], uint32_t vout) { return look(ctx, txid, vout, NULL, NULL, NULL); }
+static int confirmations(void *ctx, const uint8_t txid[32], uint32_t vout) { return look(ctx, txid, vout, NULL, NULL, NULL, NULL, 0, NULL); }
+
+/* the transaction that spends an output, by the proof that makes confirmations answer -1 */
+static int spender(void *ctx, const uint8_t txid[32], uint32_t vout, uint8_t *raw, size_t cap, size_t *len)
+{
+    return look(ctx, txid, vout, NULL, NULL, NULL, raw, cap, len) == -1 && *len ? 1 : -1;
+}
 
 /* A coin of the prize (prize= of the network file, or of the program for its networks), looked up alone: found even when every server hides
  * it from the scans of the address, and also below the checkpoint, where no kept header proves a block. The txid is the file's or the
@@ -508,7 +526,7 @@ static int coin(void *ctx, const uint8_t txid[32], uint32_t vout, const uint8_t 
 {
     bool pays = false;
     uint64_t value = 0;
-    const int k = look(ctx, txid, vout, spk, &pays, &value);
+    const int k = look(ctx, txid, vout, spk, &pays, &value, NULL, 0, NULL);
     if (k == -2) return -1;
     if (k == -1 || !pays) return 0;
     memcpy(out->txid, txid, 32), out->vout = vout, out->value = value;
@@ -560,7 +578,10 @@ static uint64_t feerate(void *ctx)
 
 static int ready(void *ctx, char *why, size_t cap) { return chain_spv_ready(ctx, why, cap); }
 
-session_chain chain_spv_iface(chain_spv *c) { return (session_chain){c, coins, broadcast, confirmations, height, feerate, coin, ready, true}; }
+session_chain chain_spv_iface(chain_spv *c)
+{
+    return (session_chain){c, coins, broadcast, confirmations, height, feerate, coin, ready, true, spender};
+}
 
 int chain_spv_ready(chain_spv *c, char *why, size_t cap)
 {

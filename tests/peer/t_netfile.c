@@ -71,7 +71,12 @@ int main(void)
         CHECK(netfile_puzzle(n, &b, err, sizeof err) && netfile_opt(&b, "prize", 2, line, sizeof line) && !netfile_opt(&b, "prize", 3, line, sizeof line));
     CHECK(netfile_puzzle(145, &b, err, sizeof err) && b.dpbits == 28 && memcmp(a.fp, b.fp, 32));
     CHECK(!netfile_puzzle(161, &b, err, sizeof err));
-    CHECK(!netfile_puzzle(135, &b, err, sizeof err) && strstr(err, "solved"));   /* its key is public: a home would search for nothing */
+    /* a solved puzzle, whose key is public: a home would search for nothing, so its network, made as that of an open one, is given only
+     * to who asks for it (--allow-solved). A file with such a key is that network too */
+    CHECK(!netfile_get(NULL, 135, false, &b, err, sizeof err) && strstr(err, "solved") && strstr(err, "--allow-solved"));
+    CHECK(netfile_get(NULL, 135, true, &b, err, sizeof err) && b.solved == 135 && !strcmp(b.net, "p135") && b.dpbits == 45 && !strcmp(b.chain, "main"));
+    CHECK(netfile_get(NULL, 140, false, &b, err, sizeof err) && !b.solved);
+    CHECK(variant(NULL, NULL, "", &b) && b.solved == 1 && variant("pubkey=0279", "pubkey=0379", "", &b) && !b.solved);   /* BODY: the key 1 */
     /* puzzle 71, without a public key: a linear network, of its address and blocks of 2^44 keys (and the three coins of the creator at
      * its address) */
     uint8_t h71[20];

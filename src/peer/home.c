@@ -36,7 +36,7 @@
 
 #define MAX_SESSIONS 64
 #define HELLO_SESSIONS 16          /* sessions started by a hello alone, without an alert of the table (the others always have room) */
-#define FAILS_MAX 10               /* failed signings of a home on a network, with any partner (project 4.6) */
+#define FAILS_MAX 10               /* failed signings of a home on a network, with any partner (docs/NETWORK.md 7.5) */
 #define FAILS_PAIR_MAX 3           /* on one own point, for ever, */
 #define FAILS_EVER_MAX 64          /* and of this home on a network, for ever: then only a new home seed signs again */
 #define PAYOUTS_MAX 5              /* payouts of one own point that reached the signing of their first transaction and did not pay, */
@@ -44,9 +44,11 @@
                                     * another's would give that partner 5 more tries */
 #define RETRY_S 600                /* a kept pair whose session did not pay starts again after this, */
 #define RETRIES 144                /* for about a day (the signings that fail are counted, session.h) */
+#define FEERATE_MIN 20000          /* the fee rates of a payout, in satoshis per 1000 virtual bytes: 20 */
+#define FEERATE_MAX 1000000        /* to 1000 satoshis a virtual byte */
 #define STATUS_S 600               /* the status line of the network, every 10 minutes */
 #define C_MEAN 1.18                /* the mean cost of the walk of net-06 in units of sqrt(W): KANG_C_NET of pzsolve (src/kangaroo.h) */
-#define DP_CHANGES 64              /* changes of them a home remembers */
+#define DP_CHANGES 64              /* changes of the zero bits of its points a home remembers (dpbits.txt) */
 
 /* the own points: x prefix -> index in dp.bin (the distance is read back from the file when it is needed: 16 bytes a point in memory) */
 typedef struct {
@@ -57,9 +59,9 @@ typedef struct {
 typedef struct session_slot {
     bool used, running, have_conn;
     bool alerted;                   /* the table alerted the pair, or its partner proved its distance in a session: the slot is kept */
-    bool proved;                    /* its partner proved its distance */
+    bool proved;                    /* its partner proved its distance, so it holds the other piece of the key: kept in HOME/pairs */
     bool waiting;                   /* its session has no channel yet: a hello of the partner is taken */
-    int64_t retry_at;               /* when its session starts again (0: never), the seconds of mono_s */
+    int64_t retry_at;               /* when its session starts, or starts again (0: never), the seconds of mono_s */
     int tries;
     session_paid paid;              /* its payout, once its prize moved or its second transaction was signed */
     uint8_t eid[32];
@@ -95,10 +97,12 @@ typedef struct {
     session_limit limit;            /* the failed signings, counted in the home folder */
     payout_coin prizes[SESSION_PRIZES_MAX];   /* the prize= lines of the network file */
     int nprizes;
-    char limitpath[1200], paidpath[1200], signlog[1200];
+    char limitpath[1200], pairspath[1200], signlog[1200];
     bool prize_paid;                /* a session of this home paid the prize: pzsolve has nothing more to search */
-    bool prize_gone;                /* a session found the puzzle address empty: the prize was taken (by others) */
-    bool told_late;                 /* said once that coincidences after the prize are not signed */
+    bool prize_gone;                /* nothing is at the puzzle address for a pair to pay: the prize was taken by others, this home sent
+                                     * it alone, or the puzzle is a solved one */
+    bool told_late;                 /* said once that coincidences after the prize start no session */
+    bool told_merge;                /* said once that walkers of the same kind met */
     bool told_room;                 /* said once that the custodians cannot keep every point */
     struct { int64_t t; uint64_t held; double weight, own; } smp[7];   /* the status lines of the last hour: when, records held, the
                                                                          * jumps they and the own points stand for */
@@ -116,10 +120,10 @@ static int64_t mono_s(void) { return sys_now_ms() / 1000; }
 bool home_own_dir(const char *dir)
 {
     if (!sys_mkdir(dir) || !sys_private(dir))
-        return fprintf(stderr, "%s must be a folder of this user that nobody else can open (on Linux and macOS: chmod 700 it)\n", dir), false;
+        return home_err("%s must be a folder of this user that nobody else can open (on Linux and macOS: chmod 700 it)", dir);
     const int got = sys_lock_dir(dir);
-    if (got < 0) fprintf(stderr, "%s: cannot make its lock file\n", dir);
-    else if (!got) fprintf(stderr, "%s is the folder of another pzpeer that runs now: one pzpeer a folder (--dir gives another)\n", dir);
+    if (got < 0) home_err("%s: cannot make its lock file", dir);
+    else if (!got) home_err("%s is the folder of a pzpeer that runs now. --dir gives another folder", dir);
     return got > 0;
 }
 
@@ -133,7 +137,7 @@ dht_config home_node(const home_cfg *cfg, const netfile *nf, const record_net *n
     const bool main_chain = !strcmp(nf->chain, "main");
     dht_config dc = {.ctx = keys_ctx(), .net = net, .self = id, .id_bits = cfg->id_bits, .listen_host = cfg->listen_host,
                      .listen_port = cfg->listen_port, .dir = dir, .bootstrap = boot, .nbootstrap = nb, .verbose = cfg->verbose,
-                     .portmap = cfg->portmap, .allow_private = !main_chain || cfg->allow_private,
+                     .portmap = cfg->portmap, .say = home_say, .allow_private = !main_chain || cfg->allow_private,
                      .store_max = (uint64_t)cfg->store_gb * 1000000000ull / STORE_ENTRY};
     dc.bt_routers = bt_routers(main_chain, cfg->no_bt, cfg->bt_routers, cfg->nbt_routers, &dc.nbt_routers);
     return dc;
@@ -142,17 +146,38 @@ dht_config home_node(const home_cfg *cfg, const netfile *nf, const record_net *n
 static volatile sig_atomic_t g_stop;                            /* 1: stop; 2 (a second signal): do not wait for the sessions */
 static void on_signal(int sig) { (void)sig, g_stop = g_stop < 2 ? g_stop + 1 : 2; }
 
+void home_wrap(FILE *f, int hang, const char *text)
+{
+    static pthread_mutex_t whole = PTHREAD_MUTEX_INITIALIZER;   /* a message of one thread is not cut by another's */
+    int col = 0;                                                /* the columns written on the line */
+    pthread_mutex_lock(&whole);
+    while (*text) {
+        if (*text == '\n') {
+            fputc('\n', f), col = 0, text++;
+            continue;
+        }
+        const int sp = (int)strspn(text, " "), w = (int)strcspn(text + sp, " \n");   /* a word, and the spaces before it */
+        if (!w) break;                                          /* spaces at the end */
+        if (col && col + sp + w > HOME_COLS) col = fprintf(f, "\n%*s%.*s", hang, "", w, text + sp) - 1;
+        else col += fprintf(f, "%*s%.*s", sp, "", w, text + sp);
+        text += sp + w;
+    }
+    if (col) fputc('\n', f);
+    fflush(f);
+    pthread_mutex_unlock(&whole);
+}
+
 /* a line for the terminal, with the time; secret: not into the debug log */
 static void vsay(bool secret, const char *fmt, va_list ap)
 {
-    char line[600];
-    vsnprintf(line, sizeof line, fmt, ap);
+    char line[700];
     time_t t = time(NULL);
     struct tm tm;
     localtime_r(&t, &tm);
-    if (!secret) dbg("home %s", line);
-    fprintf(stdout, "[%02d:%02d:%02d] %s\n", tm.tm_hour, tm.tm_min, tm.tm_sec, line);
-    fflush(stdout);
+    const int n = snprintf(line, sizeof line, "[%02d:%02d:%02d] ", tm.tm_hour, tm.tm_min, tm.tm_sec);
+    vsnprintf(line + n, sizeof line - (size_t)n, fmt, ap);
+    if (!secret) dbg("home %s", line + n);
+    home_wrap(stdout, n, line);
     pz_secure_zero(line, sizeof line);
 }
 
@@ -170,6 +195,17 @@ void home_say_secret(const char *fmt, ...)
     va_start(ap, fmt);
     vsay(true, fmt, ap);
     va_end(ap);
+}
+
+bool home_err(const char *fmt, ...)
+{
+    char line[1400];                                            /* room for a path */
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    home_wrap(stderr, 4, line);
+    return false;
 }
 
 /* ---- files of the home ---- */
@@ -243,55 +279,74 @@ static bool own_distance(void *user, const uint8_t x[32], int t, uint8_t d[32])
     return ok;
 }
 
-/* ---- the payouts ---- */
+/* ---- the pairs and their payouts ---- */
 
-/* HOME/paid: a line for every pair whose prize this home saw paid, or whose second transaction it signed, "<eid> <first txid> <height, 0
- * before the block> <second transaction, or -> <record mine> <record theirs>" (hex), so that after a restart the payout is settled and
- * what came to the address since is paid out; written whole or not at all (mu held) */
-static void paid_save(home *h)
-{
-    char a[65], b[65], r0[2 * RECORD_LEN + 1], r1[2 * RECORD_LEN + 1], sec[2 * PAID_TX_MAX + 1];
-    FILE *f = sys_new_file(h->paidpath, true);
-    bool ok = f != NULL;
-    for (int i = 0; ok && i < MAX_SESSIONS; i++) {
-        const session_slot *s = &h->s[i];
-        uint8_t m[RECORD_LEN], t[RECORD_LEN];
-        if (!s->used || (!s->paid.paid_at && !s->paid.second_len)) continue;
-        record_encode(&s->mine, m), record_encode(&s->theirs, t);
-        pz_hex_encode(s->eid, 32, a), pz_hex_encode(s->paid.first, 32, b), pz_hex_encode(m, RECORD_LEN, r0), pz_hex_encode(t, RECORD_LEN, r1);
-        if (s->paid.second_len) pz_hex_encode(s->paid.second, s->paid.second_len, sec);
-        else snprintf(sec, sizeof sec, "-");
-        ok = fprintf(f, "%s %s %llu %s %s %s\n", a, b, (unsigned long long)s->paid.paid_at, sec, r0, r1) > 0;
-    }
-    if (!sys_new_file_done(f, h->paidpath, ok)) home_say("cannot write %s: after a restart this home would not know its payouts", h->paidpath);
-}
+/* A line of HOME/pairs: a pair whose partner proved its piece of the key, "<eid> <first txid> <height paid, 0 before the block> <second
+ * transaction, or -> <record mine> <record theirs>" (hex; the txid all zeros before a payout). pzpeer piece publishes from it, and a
+ * restart settles a payout from it. */
+typedef struct {
+    uint8_t eid[32];
+    record mine, theirs;
+    session_paid paid;
+} kept_pair;
 
-/* The pairs of HOME/paid back in their slots: each has a session soon, which settles its payout and pays out what came to the address
- * since. */
-static void paid_load(home *h)
+#define PAIR_LINE_MAX (64 + 64 + 20 + 2 * PAID_TX_MAX + 4 * RECORD_LEN + 8)
+
+/* the next pair of the file that is one of the network (a line that is not one is skipped); false at its end */
+static bool pair_read(FILE *f, const record_net *net, kept_pair *k)
 {
-    FILE *f = sys_fopen(h->paidpath, "r");
-    char a[80], b[80], r0[2 * RECORD_LEN + 8], r1[2 * RECORD_LEN + 8], sec[2 * PAID_TX_MAX + 8];
+    char line[PAIR_LINE_MAX], a[80], b[80], r0[2 * RECORD_LEN + 8], r1[2 * RECORD_LEN + 8], sec[2 * PAID_TX_MAX + 8];
     unsigned long long at;
-    int n = 0;
-    _Static_assert(2 * PAID_TX_MAX + 8 == 1208 && 2 * RECORD_LEN + 8 == 140, "the widths of fscanf");
-    while (f && n < MAX_SESSIONS && fscanf(f, "%79s %79s %llu %1207s %139s %139s", a, b, &at, sec, r0, r1) == 6) {
-        const size_t sl = strcmp(sec, "-") ? strlen(sec) : 0;
+    _Static_assert(2 * PAID_TX_MAX + 8 == 1208 && 2 * RECORD_LEN + 8 == 140, "the widths of sscanf");
+    while (fgets(line, sizeof line, f)) {
         uint8_t m[RECORD_LEN], t[RECORD_LEN], eid[32];
         record pair[2];
-        session_slot *s = &h->s[n];
-        if (strlen(a) != 64 || strlen(b) != 64 || strlen(r0) != 2 * RECORD_LEN || strlen(r1) != 2 * RECORD_LEN || (!at && !sl) || sl % 2 ||
-            sl > 2 * PAID_TX_MAX || !pz_unhex(sec, sl, s->paid.second) ||
-            !pz_unhex(a, 64, eid) || !pz_unhex(b, 64, s->paid.first) || !pz_unhex(r0, 2 * RECORD_LEN, m) || !pz_unhex(r1, 2 * RECORD_LEN, t) ||
-            !record_decode(m, &s->mine) || !record_decode(t, &s->theirs) || !pieces_order(&s->mine, &s->theirs, pair))
+        if (sscanf(line, "%79s %79s %llu %1207s %139s %139s", a, b, &at, sec, r0, r1) != 6) continue;
+        const size_t sl = strcmp(sec, "-") ? strlen(sec) : 0;
+        if (strlen(a) != 64 || strlen(b) != 64 || strlen(r0) != 2 * RECORD_LEN || strlen(r1) != 2 * RECORD_LEN || sl % 2 ||
+            sl > 2 * PAID_TX_MAX || !pz_unhex(sec, sl, k->paid.second) || !pz_unhex(a, 64, eid) || !pz_unhex(b, 64, k->paid.first) ||
+            !pz_unhex(r0, 2 * RECORD_LEN, m) || !pz_unhex(r1, 2 * RECORD_LEN, t) || !record_decode(m, &k->mine) ||
+            !record_decode(t, &k->theirs) || !pieces_order(&k->mine, &k->theirs, pair))
             continue;
-        pieces_eid(&h->net, pair, s->eid);
-        if (memcmp(s->eid, eid, 32) || memcmp(s->mine.owner, h->id.xonly, 32)) continue;   /* of another network, or another home */
+        pieces_eid(net, pair, k->eid);
+        if (memcmp(k->eid, eid, 32)) continue;                  /* of another network */
+        k->paid.paid_at = at, k->paid.second_len = sl / 2;
+        return true;
+    }
+    return false;
+}
+
+/* The pair of s into HOME/pairs, in the place of the line it had: when its partner proved its piece, and at each step of its payout. The
+ * file is written whole or not at all (mu held) */
+static void pair_save(home *h, const session_slot *s)
+{
+    char line[PAIR_LINE_MAX], eid[65], first[65], r0[2 * RECORD_LEN + 1], r1[2 * RECORD_LEN + 1], sec[2 * PAID_TX_MAX + 1] = "-";
+    uint8_t m[RECORD_LEN], t[RECORD_LEN];
+    record_encode(&s->mine, m), record_encode(&s->theirs, t);
+    pz_hex_encode(s->eid, 32, eid), pz_hex_encode(s->paid.first, 32, first), pz_hex_encode(m, RECORD_LEN, r0), pz_hex_encode(t, RECORD_LEN, r1);
+    if (s->paid.second_len) pz_hex_encode(s->paid.second, s->paid.second_len, sec);
+    FILE *old = sys_fopen(h->pairspath, "r"), *f = sys_new_file(h->pairspath, true);
+    bool ok = f != NULL;
+    while (ok && old && fgets(line, sizeof line, old))          /* the other pairs */
+        if (strncmp(line, eid, 64)) ok = fputs(line, f) >= 0;
+    if (old) fclose(old);
+    ok = ok && fprintf(f, "%s %s %llu %s %s %s\n", eid, first, (unsigned long long)s->paid.paid_at, sec, r0, r1) > 0;
+    if (!sys_new_file_done(f, h->pairspath, ok)) home_say("cannot write %s: after a restart this home would not know this pair", h->pairspath);
+}
+
+/* The pairs of HOME/pairs that have a payout back in their slots: each has a session soon, which settles its payout and pays out what
+ * came to the address since. The others start again with the alerts of the table. */
+static void pairs_load(home *h)
+{
+    FILE *f = sys_fopen(h->pairspath, "r");
+    kept_pair k;
+    for (int n = 0; f && n < MAX_SESSIONS && pair_read(f, &h->net, &k);) {
+        if ((!k.paid.paid_at && !k.paid.second_len) || memcmp(k.mine.owner, h->id.xonly, 32)) continue;   /* no payout; another home */
+        session_slot *s = &h->s[n++];
+        memcpy(s->eid, k.eid, 32), s->mine = k.mine, s->theirs = k.theirs, s->paid = k.paid;
         s->used = s->alerted = s->proved = true;
-        s->paid.paid_at = at, s->paid.second_len = sl / 2;
         s->retry_at = mono_s() + 60;                            /* once dp.bin is read back: the distance of the own point comes from it */
-        h->prize_paid |= at != 0;                               /* a second transaction not in a block yet is settled first */
-        n++;
+        h->prize_paid |= k.paid.paid_at != 0;                   /* a second transaction not in a block yet is settled first */
     }
     if (f) fclose(f);
 }
@@ -333,13 +388,16 @@ static void resend_seconds(home *h)
 
 /* pzsolve found the key on its own (its FOUND.txt names it, unless the campaign encrypts it): the coins of the puzzle to the payout
  * address, less the share of the author (payout.h). The public key of the puzzle is known, so the transaction shows nothing new: it goes
- * to the public mempool. The key goes on the terminal once the coins are sent, or at the last try. False when they were not sent: the
- * caller tries again. */
+ * to the public mempool. The key goes on the terminal once the coins are sent, or at the last try. A solved puzzle has no prize: when
+ * its address holds no coin worth a payout there is nothing to send, and that is the end of it. False when the caller is to try again:
+ * a later try sends the transaction of the first that made one, the same bytes (the main loop only). One built anew, at the fee rate
+ * of its minute, would conflict with a first that did reach the network, and be refused to the end. */
 static bool solo_payout(home *h, const char *found, bool last)
 {
+    static sweep_info si;
     char line[256], hex[65] = "", why[300] = "the key of the puzzle is not in it in the clear (encrypted?)", va[32], vb[32];
     uint8_t sec[32], k33[33];
-    bool have = false, sent = false;
+    bool have = false, done = false;
     FILE *f = sys_fopen(found, "rb");
     while (f && !have && fgets(line, sizeof line, f)) {
         const size_t n = strncmp(line, "private key hex: 0x", 19) ? 0 : strspn(line + 19, "0123456789abcdefABCDEF");
@@ -357,38 +415,41 @@ static bool solo_payout(home *h, const char *found, bool last)
     session_chain ch;
     if (have && home_chain(h, &rpc, &crpc, &ch, why, sizeof why) && ch.ready(ch.ctx, why, sizeof why) == 1) {
         payout_terms t = {0};
-        sweep_info si = {0};
         uint8_t txid[32];
         char id[65];
-        const char *no = payout_author(PAYOUT_TERMS, &t) ? sweep_tx(&ch, sec, h->prizes, h->nprizes, h->pay_spk, h->pay_len, &t, &si) : "no terms";
-        if (no) snprintf(why, sizeof why, "%s", no);
-        else if (!ch.broadcast(ch.ctx, si.raw, si.len))
+        const char *no;
+        const bool terms = payout_author(PAYOUT_TERMS, &t);
+        if (!si.raw && (no = terms ? sweep_tx(&ch, sec, h->prizes, h->nprizes, h->pay_spk, h->pay_len, &t, &si) : "no terms")) {
+            if (h->nf.solved && si.nothing) done = true, home_say("no coin worth a payout is at the puzzle address: nothing is sent");
+            else snprintf(why, sizeof why, "%s", no);
+        }
+        /* refused, but there: an earlier try reached the network */
+        else if (!btc_txid(si.raw, si.len, txid) || (!ch.broadcast(ch.ctx, si.raw, si.len) && ch.confirmations(ch.ctx, txid, 0) < 0))
             snprintf(why, sizeof why, "the chain did not take the transaction");
         else {
-            btc_txid(si.raw, si.len, txid), btc_hash_to_hex(txid, id);
+            btc_hash_to_hex(txid, id);
             home_say("the coins of the puzzle are sent: %s BTC to the payout address of this home, %s BTC (%u%%) to the author of pzpeer: %s",
                 btc_amount(si.total - si.fee - si.cut, va), btc_amount(si.cut, vb), t.author_pct, id);
             if (si.taken == SWEEP_MAX_IN && si.listed > si.taken)
                 home_say("the puzzle address has more coins than a standard transaction holds: the smallest are left there");
             else if (si.listed > si.taken)
                 home_say("%d coins worth less than their input are left at the puzzle address", si.listed - si.taken);
-            sent = true;
+            done = true;
         }
-        free(si.raw);
     }
     btc_rpc_done(&rpc);
-    if (have && (sent || last)) {
+    if (have && (done || last)) {
         pz_hex_encode(sec, 32, hex);
         const char *digits = hex + strspn(hex, "0");             /* as pzsolve shows it: no leading zeros */
         home_say_secret("THE KEY OF THE PUZZLE: 0x%s (also in %s)", *digits ? digits : "0", found);
         pz_secure_zero(hex, sizeof hex);
     }
     pz_secure_zero(sec, sizeof sec);
-    if (!sent) home_say("the coins of the puzzle are not sent%s (%s): %s", last ? ", and no more tries: move them with the key" : "", found, why);
+    if (!done) home_say("the coins of the puzzle are not sent: %s. %s", why, last ? "No more tries: move them with the key" : "Another try in a minute");
     pthread_mutex_lock(&h->mu);
-    h->prize_gone |= sent;                                      /* no pair is signed for it any more */
+    h->prize_gone |= done;                                      /* no pair is signed for it any more */
     pthread_mutex_unlock(&h->mu);
-    return sent;
+    return done;
 }
 
 /* ---- pzsolve ---- */
@@ -523,8 +584,7 @@ static unsigned dp_for(home *h, double nodes)
     if (h->nnodes < 3 || walkers <= 0 || h->ndps >= DP_CHANGES) return h->dp;
     const unsigned dp = choose_dp(h, nodes, walkers, &room);
     if (room > dp + 1 && !h->told_room)
-        h->told_room = true, home_say("the custodians of about %.0f nodes cannot keep every point of this search: it would take %u zero bits, and"
-                                    " the walks lose too much past %u (more room on the nodes: --store-gb)", nodes, room, dp);
+        h->told_room = true, home_say("about %.0f nodes cannot keep every point of this search: it takes more room on the nodes (--store-gb)", nodes);
     return dp >= h->dp + 2 || dp + 2 <= h->dp ? dp : h->dp;
 }
 
@@ -570,17 +630,15 @@ static bool cc_recv(void *ctx, uint8_t *m, size_t cap, size_t *len, int timeout_
 
 typedef struct { home *h; session_slot *s; } session_job, chan_wait;
 
-/* the notes of a session, with its tag; and its payout, kept on disk as soon as it is known */
+/* the notes of a session, with the id of its pair; and its payout, kept on disk as soon as it is known */
 typedef struct { home *h; session_slot *s; const char *tag; } sayer;
-static void session_say(void *user, const char *line) { const sayer *w = user; home_say("session %s: %s", w->tag, line); }
+static void session_say(void *user, const char *line) { const sayer *w = user; home_say("pair %s: %s", w->tag, line); }
 static void session_on_paid(void *user, const session_paid *p)
 {
     const sayer *w = user;
     pthread_mutex_lock(&w->h->mu);
-    w->s->paid.paid_at = p->paid_at;
-    memcpy(w->s->paid.first, p->first, 32);
-    memcpy(w->s->paid.second, p->second, p->second_len), w->s->paid.second_len = p->second_len;
-    paid_save(w->h);
+    w->s->paid = *p;
+    pair_save(w->h, w->s);
     w->h->prize_paid |= p->paid_at != 0;                        /* a second transaction kept before its block is not a payout yet */
     pthread_mutex_unlock(&w->h->mu);
 }
@@ -593,15 +651,18 @@ static bool point_taken(const home *h, const session_slot *s)
     return false;
 }
 
-/* The partner of a session proved its distance: the pair has the own point, unless a pair proved there first. Whoever knows the other
- * distance can name the point again under as many identities as it likes: only one of them goes on, and the others give their slots
- * back when their sessions end (session_main). */
+/* The partner of a session proved its distance: the pair has the own point, unless a pair proved there first, and is kept (the home
+ * can publish its piece of it). Whoever knows the other distance can name the point again under as many identities as it likes: only
+ * one of them goes on, and the others give their slots back when their sessions end (session_main). */
 static bool session_on_proved(void *user)
 {
     const sayer *w = user;
     pthread_mutex_lock(&w->h->mu);
     const bool ok = !point_taken(w->h, w->s);
-    w->s->proved |= ok, w->s->alerted |= ok;                    /* an alert that comes after it starts no second session */
+    if (ok && !w->s->proved) {
+        w->s->proved = w->s->alerted = true;                    /* an alert that comes after it starts no second session */
+        pair_save(w->h, w->s);
+    }
     pthread_mutex_unlock(&w->h->mu);
     return ok;
 }
@@ -629,15 +690,16 @@ static void *session_main(void *arg)
     session_slot *s = job->s;
     free(job);
     const home_cfg *cfg = h->cfg;
-    char tag[17], why[300] = "";
-    pz_hex_encode(s->eid, 8, tag);
-    home_say("session %s: a coincidence with home %02x%02x%02x%02x...: the payout starts", tag, s->theirs.owner[0], s->theirs.owner[1],
+    char tag[9], why[300] = "";
+    pz_hex_encode(s->eid, 4, tag);
+    home_say("pair %s: a coincidence with home %02x%02x%02x%02x: the payout starts", tag, s->theirs.owner[0], s->theirs.owner[1],
         s->theirs.owner[2], s->theirs.owner[3]);
     session_result res = SESSION_FAILED;
     sayer sy = {h, s, tag};
     pthread_mutex_lock(&h->mu);
     session_paid paid = s->paid;                                /* the session writes its copy; the slot gets it back at the end */
     pthread_mutex_unlock(&h->mu);
+    const bool was_paid = paid.paid_at != 0;
     /* the own terms first: once the channel is open the partner's hello comes within seconds (and is waited for no longer); the chain
      * is asked once the partner proved its point (session.c) */
     btc_rpc rpc;
@@ -647,7 +709,7 @@ static void *session_main(void *arg)
     net_conn *c = NULL;
     if (!home_chain(h, &rpc, &crpc, &chain, why, sizeof why)) goto done;
     sc = (session_cfg){.ctx = h->ctx, .net = &h->net, .identity = &h->id.kp, .mine = s->mine, .theirs = s->theirs, .pay_len = h->pay_len,
-                       .min_feerate = 20000, .max_feerate = 1000000,   /* 20 to 1000 satoshis a virtual byte */
+                       .solved = h->nf.solved, .min_feerate = FEERATE_MIN, .max_feerate = FEERATE_MAX,
                        .pzsign = cfg->pzsign, .pzsign_log = h->signlog, .limit = &h->limit, .on_proved = session_on_proved,
                        .chain = &chain, .timeout_ms = 300000, .cancel_blocks = 3, .paid = &paid, .say = session_say, .on_paid = session_on_paid, .user = &sy,
                        /* how often the chain is asked: public servers are not to be hammered */
@@ -678,14 +740,21 @@ static void *session_main(void *arg)
 done:
     pz_secure_zero(&sc, sizeof sc);
     btc_rpc_done(&rpc);
-    home_say("session %s: ended: %s%s", tag, res == SESSION_PAID ? "" : res == SESSION_CANCELLED ? "cancelled: " : "failed: ", why);
+    home_say("pair %s: %s%s", tag, res == SESSION_CANCELLED ? "cancelled: " : res == SESSION_FAILED ? "not paid: " : "", why);
+    if ((res == SESSION_PAID && !was_paid) || (res == SESSION_EMPTY && h->nf.solved)) {
+        char net[1100] = "";
+        if (cfg->network) snprintf(net, sizeof net, " --network %s", cfg->network);
+        else if (cfg->puzzle) snprintf(net, sizeof net, " --puzzle %d", cfg->puzzle);
+        home_say("pair %s: to publish this home's piece of its key, when and if you want: pzpeer piece%s --dir %s", tag, net, h->dir);
+    }
     pthread_mutex_lock(&h->mu);
     s->paid = paid;                                             /* a payout was kept, and counted, when the session saw it (session_on_paid) */
-    h->prize_gone |= paid.empty && !paid.paid_at;
+    h->prize_gone |= res == SESSION_EMPTY;
     if (c) net_close(c);
     if (s->have_conn && s->conn != c) net_close(s->conn);      /* the partner's connection came too, after another one */
     s->running = false, s->waiting = false, s->have_conn = false, s->conn = NULL;
-    s->retry_at = s->alerted && !paid.empty && res != SESSION_PAID && ++s->tries < RETRIES ? mono_s() + RETRY_S : 0;   /* again in 10 minutes */
+    /* again in 10 minutes, unless it paid or nothing is there to pay */
+    s->retry_at = s->alerted && res != SESSION_PAID && res != SESSION_EMPTY && ++s->tries < RETRIES ? mono_s() + RETRY_S : 0;
     /* a pair whose partner never proved anything gives its slot back, and so does one out of tries (an alert that comes again starts it
      * afresh, within the limits of session.h); a paid pair keeps its slot, so that it is not started again */
     s->used = s->alerted && (res == SESSION_PAID || s->retry_at || paid.paid_at);   /* a paid pair keeps its slot: the partner may come back */
@@ -721,6 +790,14 @@ static session_slot *slot_of(home *h, const record *mine, const record *theirs, 
     return NULL;
 }
 
+/* whether another pair with the same partner has its session under way (mu held) */
+static bool partner_busy(const home *h, const session_slot *s)
+{
+    for (int i = 0; i < MAX_SESSIONS; i++)
+        if (&h->s[i] != s && h->s[i].running && !memcmp(h->s[i].theirs.owner, s->theirs.owner, 32)) return true;
+    return false;
+}
+
 static void start_session(home *h, session_slot *s)
 {
     session_job *job = malloc(sizeof *job);
@@ -739,14 +816,23 @@ static void start_session(home *h, session_slot *s)
 static void on_alert(void *user, const record *mine, const record *theirs, bool merge)
 {
     home *h = user;
-    if (merge) return home_say("two walkers of the same kind met, this home's and another's: no key comes from it");   /* a restart is to come */
     bool fresh;
     pthread_mutex_lock(&h->mu);
+    if (merge) {                                                /* common on a large network: said once (a restart of the walker is to come) */
+        if (!h->told_merge) home_say("two walkers of the same kind met, this home's and another's: no key comes from it (said once)");
+        h->told_merge = true;
+        pthread_mutex_unlock(&h->mu);
+        return;
+    }
     const bool late = h->prize_paid || h->prize_gone;          /* only the pairs that paid go on, for what comes to the address later */
     session_slot *s = slot_of(h, mine, theirs, !late, &fresh);
-    if (late && !s && !h->told_late) home_say("a coincidence after the prize was taken: nothing to sign (and so for the next ones)"), h->told_late = true;
+    if (late && !s && !h->told_late) home_say("more coincidences come: they start no session, nothing is left to pay"), h->told_late = true;
     if (s) s->alerted = true;                                   /* also a slot that a hello made first */
-    if (s && fresh) start_session(h, s);                       /* an alert that comes again (a restart, a mailbox) changes nothing */
+    /* An alert that comes again (a restart, a mailbox) changes nothing. Two walks that met give a coincidence at every later point of
+     * their path: the pairs with one partner have their sessions one at a time (the main loop starts the next), as each would move
+     * the same coins */
+    if (s && fresh && partner_busy(h, s)) s->retry_at = mono_s();
+    else if (s && fresh) start_session(h, s);
     pthread_mutex_unlock(&h->mu);
 }
 
@@ -840,8 +926,7 @@ static void network_status(home *h, int contacts, double nodes, uint64_t own, do
     const double share = nodes / (nodes < DHT_KSTORE ? (nodes > 1 ? nodes : 1) : DHT_KSTORE);   /* records in the network per record held */
     const char *why = !h->cfg->listen_port ? " (this home does not listen: no time estimate)"
                     : h->nsmp < 2 || dt <= 0 || nodes <= 0 ? "; the time estimate comes with the next line, in 10 minutes"
-                    : !held ? "; no record held here: if it lasts, other nodes cannot reach this home on its port (open it on the router),"
-                              " and there is no time estimate" : NULL;
+                    : !held ? "; no record is held here yet, so no time estimate" : NULL;
     if (why)
         return home_say("network: %d contact%s; %llu points of this home, %llu records held here as a custodian%s", contacts, contacts == 1 ? "" : "s",
                    (unsigned long long)own, (unsigned long long)held, why);
@@ -905,17 +990,17 @@ static bool terms(home *h)
     snprintf(path, sizeof path, "%s/terms", h->dir);
     read_line(path, line, sizeof line);
     if (strtoul(line, NULL, 10) < PAYOUT_TERMS && !h->cfg->accept_terms) {
-        if (!isatty(0)) return fprintf(stderr, "the terms of the payout are not accepted yet: start pzpeer run once in a terminal, or add --accept-terms\n"), false;
-        fprintf(stderr, "The terms of the payout, the same for every home and set by the program:\n"
-               "  - a prize found by two homes together: %u%% to the payout address of each, %u%% to the author of pzpeer (%s);\n"
-               "  - a key this home finds on its own: %u%% to its payout address, %u%% to the author, sent at once;\n"
-               "  - the coins go straight from the puzzle address to these addresses: nobody holds them, the author included.\n",
-               pair, a, t.author_address, 100 - a, a);
+        if (!isatty(0)) return home_err("the terms of the payout are not accepted yet: start pzpeer run once in a terminal, or add --accept-terms");
+        home_err("The terms of the payout, the same for every home and set by the program:\n"
+                  "  - a prize found by two homes together: %u%% to the payout address of each, %u%% to the author of pzpeer (%s);\n"
+                  "  - a key this home finds on its own: %u%% to its payout address, %u%% to the author, sent at once;\n"
+                  "  - the coins go straight from the puzzle address to these addresses: nobody holds them, the author included.",
+                  pair, a, t.author_address, 100 - a, a);
         ask("Type yes to accept them: ", line, sizeof line);
-        if (strcmp(line, "yes")) return fprintf(stderr, "the terms are not accepted: the home does not start\n"), false;
+        if (strcmp(line, "yes")) return home_err("the terms are not accepted: the home does not start");
     }
     snprintf(line, sizeof line, "%u", PAYOUT_TERMS);
-    if (!write_line(path, line)) fprintf(stderr, "cannot write %s: the terms will be asked again\n", path);
+    if (!write_line(path, line)) home_err("cannot write %s: the terms will be asked again", path);
     home_say("terms: %u%% to each home of a pair and %u%% to the author of pzpeer; %u%% to a home that finds the key on its own", pair, a, 100 - a);
     return true;
 }
@@ -928,12 +1013,13 @@ static bool payout_address(home *h)
     if (h->cfg->payout) snprintf(addr, sizeof addr, "%s", h->cfg->payout);
     else read_line(path, addr, sizeof addr);
     for (int k = 0; !(h->pay_len = addr[0] ? btc_address_script(h->chain, addr, h->pay_spk) : 0); k++) {
-        if (addr[0]) fprintf(stderr, "%s: not an address of the %s chain\n", addr, h->nf.chain);
+        if (addr[0]) home_err("%s: not an address of the %s chain", addr, h->nf.chain);
         if (h->cfg->payout || k == 3 || !isatty(0))
-            return fprintf(stderr, addr[0] ? "give it with --payout ADDRESS\n" : "--payout ADDRESS is missing (on a terminal it is asked for)\n"), false;
-        ask("The payout address of this home, where its share of a prize goes (1..., 3..., bc1q... or bc1p...): ", addr, sizeof addr);
+            return home_err(addr[0] ? "give it with --payout ADDRESS" : "--payout ADDRESS is missing (on a terminal it is asked for)");
+        home_err("The payout address of this home is where its share of a prize goes.");
+        ask("Address (1..., 3..., bc1q... or bc1p...): ", addr, sizeof addr);
     }
-    if (!write_line(path, addr)) fprintf(stderr, "cannot write %s: give the address with --payout next time\n", path);
+    if (!write_line(path, addr)) home_err("cannot write %s: give the address with --payout next time", path);
     home_say("payout address of this home: %s", addr);
     return true;
 }
@@ -954,6 +1040,7 @@ static bool light_chain(home *h, const home_cfg *cfg, char *err, size_t cap)
     for (int i = 0; n < CHAIN_SPV_SERVERS && netfile_opt(&h->nf, "electrum", i, servers[n], sizeof servers[n]); i++) list[n] = servers[n], n++;
     for (int i = 0; netfile_opt(&h->nf, "checkpoint", i, line, sizeof line); i++)   /* of several, the last */
         if (sscanf(line, "%llu:%64[0-9a-fA-F]", &cph, hex) == 2 && btc_hash_from_hex(hex, cp)) has_cp = true;
+        else home_say("the line checkpoint=%s of the network file is not HEIGHT:HASH: it is left out", line);
     if (!n && h->chain != BTC_MAIN)
         return snprintf(err, cap, "no chain: give --rpc (a bitcoind of your own) or --electrum HOST:PORT (public servers, checked)"), false;
     snprintf(h->hdrpath, sizeof h->hdrpath, "%s/headers.bin", h->dir);
@@ -966,56 +1053,54 @@ static bool light_chain(home *h, const home_cfg *cfg, char *err, size_t cap)
         home_say("chain: the block headers since block %llu are fetched from the servers%s", (unsigned long long)from,
                  kept ? "" : " (the first time: minutes)");
     const int ready = chain_spv_ready(&h->spv, err, cap);
-    home_say("chain: %d Electrum server%s, %s%s", h->spv.nservers, h->spv.nservers == 1 ? "" : "s", err, ready ? "" : " (a session waits for it)");
+    home_say("chain, from Electrum servers: %s%s", err, ready ? "" : " (a session waits for it)");
     return true;
 }
 
-int home_run(const home_cfg *cfg)
+int home_run(const home_cfg *cfg, const netfile *nf)
 {
     static home hs;
     home *h = &hs;
     char err[400];
+    if (nf->linear) return linear_run(cfg, nf, cfg->dir);       /* a puzzle without a public key: blocks, claims, no payout */
     memset(h, 0, sizeof *h);
-    h->cfg = cfg, h->solve_in = -1;
+    h->cfg = cfg, h->nf = *nf, h->dir = cfg->dir, h->solve_in = -1;
     pthread_mutex_init(&h->mu, NULL);
     pthread_cond_init(&h->cv, NULL);
     h->ctx = keys_ctx();
-    if (!netfile_get(cfg->network, cfg->puzzle, &h->nf, err, sizeof err)) return fprintf(stderr, "%s\n", err), 1;
-    h->dir = cfg->dir;
-    if (h->nf.linear) return linear_run(cfg, &h->nf, h->dir);   /* a puzzle without a public key: blocks, claims, no payout */
     snprintf(h->limitpath, sizeof h->limitpath, "%s/failed-signings", h->dir);
-    snprintf(h->paidpath, sizeof h->paidpath, "%s/paid", h->dir);
+    snprintf(h->pairspath, sizeof h->pairspath, "%s/pairs", h->dir);
     snprintf(h->signlog, sizeof h->signlog, "%s/pzsign.out", h->dir);       /* what pzsign says: not for the terminal */
     snprintf(h->dpbin, sizeof h->dpbin, "%.1100s/campaigns/net-%.31s/dp.bin", h->dir, h->nf.net);
     pthread_mutex_init(&h->limit.mu, NULL);
     h->limit.path = h->limitpath, h->limit.max = FAILS_MAX, h->limit.pair_max = FAILS_PAIR_MAX, h->limit.ever_max = FAILS_EVER_MAX;
     h->limit.pay_max = PAYOUTS_MAX, h->limit.pay_ever_max = PAYOUTS_EVER_MAX;
     pz_u256_to_be(&h->nf.start, h->base);
-    if (!record_net_init(h->ctx, &h->net, h->nf.fp, h->nf.dpbits, h->nf.pubkey33, h->base)) return fprintf(stderr, "invalid network\n"), 1;
+    if (!record_net_init(h->ctx, &h->net, h->nf.fp, h->nf.dpbits, h->nf.pubkey33, h->base)) return home_err("the start of the range is the key of the puzzle"), 1;
     snprintf(h->dppath, sizeof h->dppath, "%.1100s/dpbits.txt", h->dir);
     dps_load(h);
-    if (!btc_chain_parse(h->nf.chain, &h->chain)) return fprintf(stderr, "unknown chain %s\n", h->nf.chain), 1;
+    if (!btc_chain_parse(h->nf.chain, &h->chain)) return home_err("unknown chain %s", h->nf.chain), 1;
     if (!terms(h) || !payout_address(h)) return 2;
     const char *const sv[] = {cfg->pzsign, "version", NULL};    /* the signer too: a wrong --pzsign now, not after a coincidence */
     const sys_proc sp = sys_spawn(sv, h->signlog, NULL, NULL);
     int sst = -1;
-    if (!sp || !sys_proc_ended(sp, true, &sst) || sst) return fprintf(stderr, "%s does not run (pzsign version): --pzsign gives the signer\n", cfg->pzsign), 1;
+    if (!sp || !sys_proc_ended(sp, true, &sst) || sst) return home_err("%s does not run. --pzsign PATH gives the signer", cfg->pzsign), 1;
     if (cfg->rpc) {                                             /* the node: a wrong --rpc or chain now, not at the first session */
         btc_rpc rpc;
         chain_rpc crpc = {.rpc = &rpc, .chain = h->chain};
         int ready = 0;
         if (btc_rpc_init_arg(&rpc, cfg->rpc, cfg->rpc_cookie)) ready = chain_rpc_ready(&crpc, err, sizeof err);
-        else if (rpc.err.kind == BTC_RPC_EPROTO) return fprintf(stderr, "--rpc: %s\n", rpc.err.msg), 1;
+        else if (rpc.err.kind == BTC_RPC_EPROTO) return home_err("--rpc: %s", rpc.err.msg), 1;
         else snprintf(err, sizeof err, "%s", rpc.err.msg);      /* no cookie yet: the node is not running */
         const bool refused = !ready && !cfg->rpc_cookie && rpc.err.kind == BTC_RPC_EHTTP && rpc.err.code == 401;
         btc_rpc_done(&rpc);
-        if (refused) return fprintf(stderr, "--rpc: the node refused the user or the password (HTTP 401)\n"), 2;   /* a cookie may change */
-        if (ready < 0) return fprintf(stderr, "bitcoind: %s\n", err), 1;
+        if (refused) return home_err("--rpc: the node refused the user or the password (HTTP 401)"), 2;   /* a cookie may change */
+        if (ready < 0) return home_err("bitcoind: %s", err), 1;
         home_say("bitcoind: %s%s", err, ready ? "" : " (a session waits for it)");
-    } else if (!light_chain(h, cfg, err, sizeof err)) return fprintf(stderr, "%s\n", err), 1;
-    if (!home_seed(h, err, sizeof err)) return fprintf(stderr, "%s\n", err), 1;
-    if (!keys_identity(h->ctx, h->seed, h->nf.fp, cfg->id_bits, &h->id)) return fprintf(stderr, "no identity\n"), 1;
-    paid_load(h);
+    } else if (!light_chain(h, cfg, err, sizeof err)) return home_err("%s", err), 1;
+    if (!home_seed(h, err, sizeof err)) return home_err("%s", err), 1;
+    if (!keys_identity(h->ctx, h->seed, h->nf.fp, cfg->id_bits, &h->id)) return home_err("no identity from this home seed"), 1;
+    pairs_load(h);
     char line[NETFILE_LINE_MAX];
     /* the prizes, prize=txid:vout:sats (the txid as explorers show it; the value is the chain's), of the file or of the program for its
      * networks: a session finds them even when no scan of the puzzle address lists them (session_coins) */
@@ -1031,15 +1116,16 @@ int home_run(const home_cfg *cfg)
     snprintf(nodedir, sizeof nodedir, "%s/node", h->dir);
     dht_config dc = home_node(cfg, &h->nf, &h->net, &h->id, nodedir);
     dc.on_alert = on_alert, dc.own_distance = own_distance, dc.on_session = on_session, dc.user = h;
-    if (!(h->d = dht_create(&dc, err, sizeof err))) return fprintf(stderr, "%s\n", err), 1;
+    if (!(h->d = dht_create(&dc, err, sizeof err))) return home_err("%s", err), 1;
     sys_on_stop(on_signal);
     const int nc = dht_start(h->d);
-    char idhex[17];
-    pz_hex_encode(h->id.xonly, 8, idhex);
-    home_say("home %s... on network %s: %d contact%s, %s", idhex, h->nf.net, nc, nc == 1 ? "" : "s", cfg->listen_port ? "listening" : "not listening");
-    if (h->prize_paid) home_say("the prize of this network is paid: pzsolve is not started");
-    int rc = nc < 0 || (!h->prize_paid && !start_pzsolve(h, err, sizeof err));
-    if (rc && nc >= 0) fprintf(stderr, "%s\n", err);          /* dht_start says itself why it did not start */
+    char idhex[9];
+    pz_hex_encode(h->id.xonly, 4, idhex);
+    int rc = nc < 0;                                            /* dht_start said why it did not start */
+    if (!rc) home_say("home %s on network %s: %d contact%s, %s", idhex, h->nf.net, nc, nc == 1 ? "" : "s", cfg->listen_port ? "listening" : "not listening");
+    if (!rc && h->nf.solved) home_say("puzzle %d is solved: a test, with nothing to win", h->nf.solved);
+    if (!rc && h->prize_paid) home_say("the prize of this network is paid: pzsolve is not started");
+    if (!rc && !h->prize_paid && !start_pzsolve(h, err, sizeof err)) rc = 1, home_err("%s", err);
     /* the feed: the new points of dp.bin to the table, every half second */
     dpfeed df = {0};
     uint64_t published = 0, found = 0;
@@ -1103,7 +1189,7 @@ int home_run(const home_cfg *cfg)
         }
         int st;
         if (h->pzsolve && (paid_now || gone)) {                 /* nothing is left to search: the home stays on, a custodian */
-            home_say(paid_now ? "the prize is paid: pzsolve stops" : "the puzzle address is empty, the prize has been taken: pzsolve stops");
+            home_say("%s: pzsolve stops", paid_now ? "the prize is paid" : h->nf.solved ? "nothing is at the puzzle address" : "the prize has been taken");
             stop_pzsolve(h);
         }
         if (h->pzsolve && sys_proc_ended(h->pzsolve, false, &st)) {
@@ -1111,7 +1197,7 @@ int home_run(const home_cfg *cfg)
             solved_alone = st == 0 && access(fpath, F_OK) == 0;  /* pzsolve ends with 0 when it found the key itself */
             last_line(h->logpath, why, sizeof why);
             if (solved_alone) home_say("pzsolve found the key on its own: it is in %s", fpath);
-            else home_say("pzsolve ended with status %d: %s (all of it in %s); this home goes on as a custodian, without a search", st,
+            else home_say("pzsolve ended with status %d: %s. This home goes on as a custodian, without a search. The output of pzsolve: %s", st,
                      why[0] ? why : "no reason given", h->logpath);
             sys_pipe_close(h->solve_in), h->solve_in = -1, h->pzsolve = 0;   /* ended: its input closed */
             solo = solved_alone, solo_at = mono_s() + cfg->solo_wait, searched = true;
@@ -1122,7 +1208,9 @@ int home_run(const home_cfg *cfg)
             if (!start_pzsolve(h, err, sizeof err)) home_say("%s: this home goes on as a custodian, without a search", err), searched = true;
         }
         next_dp = 0;
-        if (solo && mono_s() >= solo_at) {                      /* at once, but after the sessions of this home, which may be paying it */
+        /* at once (tests: after solo_wait, unless a session settled the prize first), but after the sessions of this home, which may be
+         * paying it */
+        if (solo && (paid_now || gone || mono_s() >= solo_at)) {
             pthread_mutex_lock(&h->mu);
             bool paying = false;
             for (int i = 0; i < MAX_SESSIONS; i++)              /* also a second signed with a partner, which may pay it yet */
@@ -1135,11 +1223,15 @@ int home_run(const home_cfg *cfg)
         }
         if (searched && !solo && cfg->exit_when_done) break;
         pthread_mutex_lock(&h->mu);
-        const bool done = cfg->exit_when_done && h->ended > 0 && !solo;
+        /* not before pzsolve is told that nothing is left to search, at the next turn */
+        const bool done = cfg->exit_when_done && h->ended > 0 && !solo && !(h->pzsolve && (h->prize_paid || h->prize_gone));
         bool busy = false;
         for (int i = 0; i < MAX_SESSIONS; i++) {
             session_slot *s = &h->s[i];
-            if (s->used && !s->running && s->retry_at && mono_s() >= s->retry_at) s->retry_at = 0, start_session(h, s);   /* again */
+            const bool waits = s->used && !s->running && s->retry_at;
+            /* nothing is left to pay but by the pairs that paid, or signed their second transaction: the others give their slots back */
+            if (waits && (h->prize_paid || h->prize_gone) && !s->paid.paid_at && !s->paid.second_len) s->used = false;
+            else if (waits && mono_s() >= s->retry_at && !partner_busy(h, s)) s->retry_at = 0, start_session(h, s);
             busy |= s->running;
         }
         pthread_mutex_unlock(&h->mu);
@@ -1159,7 +1251,7 @@ int home_run(const home_cfg *cfg)
         else break;
     }
     if (h->prize_paid && !paid) home_say("home stopped: the prize is paid");
-    else home_say("home stopped: %llu points published, %s", (unsigned long long)published, paid ? "a session paid" : solved_alone ? "pzsolve found the key" : "no payout");
+    else home_say("home stopped: %llu points published, %s", (unsigned long long)published, paid ? "a pair was paid" : solved_alone ? "pzsolve found the key" : "no payout");
     if (!busy) {                                                /* else sessions still use the node, the context and the keys: the exit ends them */
         dht_stop(h->d);
         dpfeed_close(&df);
@@ -1168,5 +1260,78 @@ int home_run(const home_cfg *cfg)
         pz_secure_zero(h->seed, sizeof h->seed);
         pz_secure_zero(&h->id, sizeof h->id);
     }
-    return rc ? rc : (paid || solved_alone || !cfg->exit_when_done) ? 0 : 3;
+    return rc ? rc : (paid || solved_alone || h->prize_gone || !cfg->exit_when_done) ? 0 : 3;
+}
+
+/* ---- pzpeer piece ---- */
+
+/* The distance of an own point, from dp.bin read through: a record begins with the tag pzsolve gave it, bits 131 to 191 of the x of its
+ * point above its kind (dpfeed.c), so few are recomputed. */
+static bool dp_distance(const secp256k1_context *ctx, const record_net *net, const char *dpbin, const record *r, uint8_t d[32])
+{
+    static uint8_t rec[512][DPBIN_REC];
+    dpfeed df;
+    own_point p;
+    uint64_t tag = 0;
+    bool found = false;
+    for (int i = 8; i < 16; i++) tag = tag << 8 | r->x[i];
+    if (!dpfeed_open(&df, dpbin)) return false;
+    for (size_t n; !found && (n = fread(rec, DPBIN_REC, 512, df.f)) > 0;)
+        for (size_t i = 0; i < n && !found; i++) {
+            uint64_t t = 0;
+            for (int b = 7; b >= 0; b--) t = t << 8 | rec[i][b];
+            found = !((t ^ tag) >> 3) && dpfeed_point(ctx, net, rec[i], &p) && !memcmp(p.x, r->x, 32) && p.t == r->t;
+        }
+    if (found) memcpy(d, p.d, 32);
+    pz_secure_zero(&p, sizeof p), pz_secure_zero(rec, sizeof rec);
+    dpfeed_close(&df);
+    return found;
+}
+
+int home_piece(const netfile *nf, const char *dir, bool unpaid)
+{
+    const secp256k1_context *ctx = keys_ctx();
+    char path[1300], dpbin[1300], line[PIECES_LINE_MAX], tag[9];
+    record_net net;
+    uint8_t base[32];
+    kept_pair k;
+    int kept = 0, shown = 0;
+    pz_u256_to_be(&nf->start, base);
+    if (nf->linear || !record_net_init(ctx, &net, nf->fp, nf->dpbits, nf->pubkey33, base))
+        return home_err("network %s: a linear search has no pairs, so no pieces", nf->net), 1;
+    snprintf(path, sizeof path, "%.1100s/pairs", dir);
+    snprintf(dpbin, sizeof dpbin, "%.1100s/campaigns/net-%.31s/dp.bin", dir, nf->net);
+    FILE *f = sys_fopen(path, "r");
+    for (; f && pair_read(f, &net, &k); kept++) {
+        record pair[2];
+        uint8_t d[32], piece[32];
+        secp256k1_pubkey mine, theirs, sum, key;
+        const secp256k1_pubkey *both[2] = {&mine, &theirs};
+        pz_hex_encode(k.eid, 4, tag);
+        if (!k.paid.paid_at && !nf->solved && !unpaid) {
+            home_err("pair %s is not paid: its piece is not shown, as with it the partner can take the whole prize. --unpaid shows it all the"
+                     " same", tag);
+            continue;
+        }
+        (void)pieces_order(&k.mine, &k.theirs, pair);           /* a pair: pair_read saw to it */
+        const int me = !memcmp(pair[1].owner, k.mine.owner, 32);
+        /* the piece of this home, from the distance of its point, and the public piece of the one the partner proved it holds: together
+         * they are the key of the puzzle */
+        if (dp_distance(ctx, &net, dpbin, &k.mine, d) && pieces_secret(ctx, &net, base, pair, me, d, piece) &&
+            secp256k1_ec_pubkey_create(ctx, &mine, piece) && pieces_public(ctx, &net, base, pair, 1 - me, &theirs) &&
+            secp256k1_ec_pubkey_combine(ctx, &sum, both, 2) && secp256k1_ec_pubkey_parse(ctx, &key, nf->pubkey33, 33) &&
+            !secp256k1_ec_pubkey_cmp(ctx, &sum, &key)) {
+            pieces_line_write(nf->pubkey33, k.eid, piece, line);
+            puts(line), shown++;
+        } else home_err("pair %s: the point of this home is not in %s", tag, dpbin);
+        pz_secure_zero(d, sizeof d), pz_secure_zero(piece, sizeof piece), pz_secure_zero(line, sizeof line);
+    }
+    if (f) fclose(f);
+    if (!kept) home_err("no pair in %s: no other home proved a piece of the key to this one. --dir gives the folder of the home", path);
+    if (shown)
+        home_wrap(stdout, 0, "\nA line is this home's piece of the private key, for one pair. To anyone but the partner it opens nothing"
+                             " alone; the partner, which holds the other piece, has the key from it. Once both homes publish their lines of"
+                             " a pair, anyone has the key (pzpeer key LINE LINE): whoever is first takes what is at the address of the"
+                             " puzzle, and what comes to it later.");
+    return shown ? 0 : 1;
 }

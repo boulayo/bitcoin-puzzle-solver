@@ -8,17 +8,28 @@
 
 #include "dht.h"
 #include "netfile.h"
+#include "sys.h"
 #include <stdbool.h>
+#include <stdio.h>
 
 #define PZSOLVE_STOP_MS 60000      /* a stopped pzsolve saves its state (the walkers of a GPU too) within this, or is interrupted */
+#define HOME_COLS 80               /* the width of what pzpeer writes to a terminal */
 
+/* Text to a terminal, in lines of at most HOME_COLS columns broken at its spaces, those after the first `hang` columns in; a newline in
+ * the text starts a first line again. A word too long for a line (a path, a key) is not broken: it gets a line of its own. Every message
+ * of pzpeer that is not laid out by hand goes through it; one call writes its text whole, whatever other threads write. */
+void home_wrap(FILE *f, int hang, const char *text);
 /* A line for the owner of the home on the terminal, with the time, and into the debug log (home_say_secret: not into it). */
-void home_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-void home_say_secret(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void home_say(const char *fmt, ...) __attribute__((format(SYS_PRINTF, 1, 2)));
+void home_say_secret(const char *fmt, ...) __attribute__((format(SYS_PRINTF, 1, 2)));
+/* A message on stderr, wrapped, its later lines 4 columns in. Always false: for a caller that gives up with it. */
+bool home_err(const char *fmt, ...) __attribute__((format(SYS_PRINTF, 1, 2)));
 
+/* The options of the command line of pzpeer run, node and piece. */
 typedef struct {
     const char *network;            /* the network file; NULL: the network of puzzle (written in the program) */
     int puzzle;                     /* 0: the first open puzzle with a public key */
+    bool allow_solved;              /* the network of a solved puzzle is taken too: a test */
     const char *dir;                /* the folder of the home (home.seed, start.key, the campaign, the node's files), made private and locked
                                        by the caller (home_own_dir) */
     const char *pzsolve, *pzsign;   /* the programs: a path, or a name looked up in PATH */
@@ -45,6 +56,7 @@ typedef struct {
     bool exit_when_done;            /* tests: stop after the first session that ends, or when pzsolve ends */
     unsigned solo_wait;             /* tests: seconds before the coins of a key pzsolve found on its own are sent (a pair that met is paid first) */
     bool verbose;
+    bool unpaid;                    /* pzpeer piece: also the pairs whose prize is not paid */
 } home_cfg;
 
 /* Makes dir if it is not there, for this user alone, and takes its lock (one pzpeer a folder); false, with the reason on stderr, when it
@@ -55,7 +67,13 @@ bool home_own_dir(const char *dir);
  * then the peers given), the table of BitTorrent, the port, the custody. The caller adds its callbacks, or the blocks of a linear search. */
 dht_config home_node(const home_cfg *cfg, const netfile *nf, const record_net *net, const home_identity *id, const char *dir);
 
-/* Runs until SIGINT or SIGTERM (or, with exit_when_done, the end of the first session or of pzsolve). 0 when it ended well. */
-int home_run(const home_cfg *cfg);
+/* Runs the home of the network nf until SIGINT or SIGTERM (or, with exit_when_done, the end of the first session or of pzsolve). 0 when
+ * it ended well. */
+int home_run(const home_cfg *cfg, const netfile *nf);
+
+/* pzpeer piece: for every pair of the home in dir whose partner proved its piece of the key (HOME/pairs), the line that publishes this
+ * home's piece (pieces.h), on stdout, then what publishing it means. A pair whose prize is not paid has none, as whoever has both pieces
+ * takes the prize alone: unless the puzzle is a solved one, or unpaid asks for it all the same. 0 when a line was printed. */
+int home_piece(const netfile *nf, const char *dir, bool unpaid);
 
 #endif

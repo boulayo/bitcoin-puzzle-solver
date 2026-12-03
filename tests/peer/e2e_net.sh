@@ -3,13 +3,13 @@
 # SPDX-FileCopyrightText: 2026 Leonardo Boulay
 # The whole network on one machine, on a bitcoind in regtest: a custodian node and three homes (pzpeer run, each with its pzsolve), a
 # puzzle of 58 bits funded with 1 BTC, a block a second. It passes when a coincidence between two homes ends in the payout, 45% each and
-# 10% to the author, read back from the node. With three equal homes two coincidences in three are between homes; a home that finds the
-# key on its own first (its own walkers meet too) sends the coins, 90% to itself and 10% to the author, which is checked, and a new try
-# starts with a new puzzle, up to 12. Such a home sends them at once; here 90 seconds later (--solo-wait), so that a pair that met
-# meanwhile is paid first. The points have 16 zero
-# bits: with 14 each home made about 900 a second, more than pzpeer publishes on a shared test machine (a few hundred), the network saw
-# a fifth to a third of them, and the coincidences between homes, which grow with the square of the points seen, were ten times rarer
-# than those within a home.
+# 10% to the author, read back from the node, and the pieces the two homes then print (pzpeer piece) give the key of the puzzle
+# (pzpeer key). With three equal homes two coincidences in three are between homes; a home that finds the key on its own first (its
+# own walkers meet too) sends the coins, 90% to itself and 10% to the author, which is checked, and a new try starts with a new
+# puzzle, up to 12. Such a home sends them at once; here 90 seconds later (--solo-wait), so that a pair that met meanwhile is paid
+# first. The points have 16 zero bits: with 14 each home makes about 900 a second, more than pzpeer publishes on a shared test machine
+# (a few hundred), so that the network sees a fifth to a third of them, and the coincidences between homes, which grow with the
+# square of the points seen, are ten times rarer than those within a home.
 # The two homes get the same share, of the prize and of F's tiny coin (the odd satoshi to S). With several coincidences at once more
 # than one pair may get its first transaction confirmed, each on the prize the one before sent back to the puzzle address: the last
 # pair is paid, and the prize is smaller by the fee and the tiny coin of each first transaction (about 15 000 satoshis at 20 sat/vB).
@@ -27,6 +27,7 @@ BIN=$(pwd)/build; EXE=; RUN=
 if [ -n "${PZ_E2E_WIN:-}" ]; then BIN=$BIN/win; EXE=.exe; RUN=wine; fi   # the Windows programs (make windows winsigner), under Wine
 DIR=$(mktemp -d /tmp/pznet.XXXXXX)
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$DIR"' EXIT
+flat() { tr -s '\r\n ' '   ' < "$1"; }                          # a log in one line: pzpeer wraps its lines at 80 columns
 rpc() {   # rpc [wallet] METHOD PARAMS_JSON: the result as JSON text
     local path=/ m=$1 p=$2
     [ "$m" = wallet ] && { path=/wallet/pz; m=$2; p=$3; }
@@ -103,8 +104,8 @@ import json,sys; t=json.load(sys.stdin); print(next(d["vout"] for d in t["detail
     done
     wait "${PID[a]}" "${PID[b]}" "${PID[c]}"
     [ -n "$NPID" ] && kill $NPID 2>/dev/null
-    echo "== try $try"; for h in a b c; do grep -h -E "rendezvous|session|pzsolve|KEY|home stopped" "$T/$h.log" | head -24 | sed "s/^/   $h /"; done
-    PAID=$(grep -l "ended: paid" "$T"/[abc].log | sed 's|.*/\(.\)\.log|\1|' | tr '\n' ' ')
+    echo "== try $try"; for h in a b c; do head -60 "$T/$h.log" | sed "s/^/   $h /"; done
+    PAID=$(for h in a b c; do flat "$T/$h.log" | grep -q "paid: [0-9.]* BTC to the payout address of this home" && printf '%s ' $h; done)
     if [ "$(echo $PAID | wc -w)" -ge 2 ]; then
         set -- $PAID
         sleep 2
@@ -114,9 +115,16 @@ import json,sys; t=json.load(sys.stdin); print(next(d["vout"] for d in t["detail
         # 45% each and 10% to the author of what the fees leave: the author gets a ninth of what the two homes got
         python3 -c "import sys; a,b,l,a0,a1=map(float,sys.argv[1:]); sys.exit(0 if min(a,b)>0.449 and abs(a-b)<2e-8 and a+b<0.9 and l==0 and abs(a1-a0-(a+b)/9)<3e-8 else 1)" \
             "$G1" "$G2" "$LEFT" "$A0" "$A1" || { echo "E2E NET FAILED: the amounts are not 45% each and 10% to the author"; exit 1; }
+        # each of the two publishes its piece of the key, when and if it wants: the two lines give the key of the puzzle
+        for h in $1 $2; do
+            $RUN "$BIN/pzpeer$EXE" piece --network "$T/net.txt" --dir "$T/$h" 2>/dev/null | tr -d '\r' > "$T/$h.piece"
+            sed "s/^/   $h /" "$T/$h.piece"
+        done
+        grep -h '^pzpiece1:' "$T/$1.piece" "$T/$2.piece" | $RUN "$BIN/pzpeer$EXE" key | tr -d '\r' > "$T/key"; sed 's/^/   /' "$T/key"
+        grep -q "^private key hex: $K\$" "$T/key" || { echo "E2E NET FAILED: the pieces of the two homes do not give the key $K (logs in $T)"; trap - EXIT; exit 1; }
         echo "E2E NET PASSED (try $try)"; exit 0
     fi
-    if grep -q "found the key on its own" "$T"/[abc].log; then
+    if cat "$T"/[abc].log | tr -s '\r\n ' '   ' | grep -q "found the key on its own"; then
         # it sent the coins of the puzzle at once: 90% to its payout address, 10% to the author
         sleep 2
         R=0; for h in a b c; do R=$(python3 -c "import sys; print(float(sys.argv[1]) + float(sys.argv[2]))" "$R" "$(rpc wallet getreceivedbyaddress "[\"${PAY[$h]}\", 1]")"); done

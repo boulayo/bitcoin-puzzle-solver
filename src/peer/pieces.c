@@ -75,3 +75,39 @@ int pieces_first(const record_net *net, const record pair[2])
     pz_sha256(m, sizeof m, h);
     return h[31] & 1 ? 1 - lo : lo;
 }
+
+void pieces_line_write(const uint8_t pubkey33[33], const uint8_t eid[32], const uint8_t piece[32], char out[PIECES_LINE_MAX])
+{
+    memcpy(out, "pzpiece1:", 9);
+    pz_hex_encode(pubkey33, 33, out + 9), out[75] = ':';
+    pz_hex_encode(eid, 4, out + 76), out[84] = ':';
+    pz_hex_encode(piece, 32, out + 85);
+}
+
+bool pieces_line_read(const secp256k1_context *ctx, const char *text, pieces_line *out)
+{
+    static const char HEX[] = "0123456789abcdefABCDEF";
+    const char *p = strstr(text, "pzpiece1:");
+    secp256k1_pubkey pub;
+    if (!p) return false;
+    p += 9;
+    /* each field exactly as long as it must be, so that a digit lost or doubled is seen here */
+    return strspn(p, HEX) == 66 && p[66] == ':' && strspn(p + 67, HEX) == 8 && p[75] == ':' && strspn(p + 76, HEX) == 64 &&
+           pz_unhex(p, 66, out->pubkey33) && pz_unhex(p + 67, 8, out->pair) && pz_unhex(p + 76, 64, out->piece) &&
+           secp256k1_ec_pubkey_parse(ctx, &pub, out->pubkey33, 33) && secp256k1_ec_seckey_verify(ctx, out->piece);
+}
+
+int pieces_join(const secp256k1_context *ctx, const pieces_line *a, const pieces_line *b, uint8_t key[32])
+{
+    secp256k1_pubkey pub;
+    uint8_t p33[33];
+    size_t n = 33;
+    if (memcmp(a->pubkey33, b->pubkey33, 33)) return PIECES_OTHER_PUZZLE;
+    if (memcmp(a->pair, b->pair, 4)) return PIECES_OTHER_PAIR;
+    if (!memcmp(a->piece, b->piece, 32)) return PIECES_SAME;
+    memcpy(key, a->piece, 32);
+    const bool ok = secp256k1_ec_seckey_tweak_add(ctx, key, b->piece) && secp256k1_ec_pubkey_create(ctx, &pub, key) &&
+                    secp256k1_ec_pubkey_serialize(ctx, p33, &n, &pub, SECP256K1_EC_COMPRESSED) && !memcmp(p33, a->pubkey33, 33);
+    if (!ok) pz_secure_zero(key, 32);
+    return ok ? PIECES_KEY : PIECES_WRONG;
+}

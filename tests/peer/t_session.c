@@ -35,6 +35,8 @@ static struct {
     pthread_mutex_t mu;
     utxo u[1024];
     int n;
+    struct { uint8_t txid[32], raw[BTC_TX_MAX_SIZE]; size_t len; } tx[256];   /* the transactions it took, whole (ch_spender) */
+    int ntx;
     uint64_t tip;
     uint64_t mine_from;                /* the miner leaves the transactions below this rate in the mempool */
     bool stop;
@@ -114,6 +116,10 @@ static bool ch_take(const btc_tx *tx)
             add_utxo(txid, (uint32_t)i, tx->out[i].value, tx->out[i].script, tx->out[i].script_len, 0);
             chain.u[chain.n - 1].rate = (in - out) * 1000 / btc_tx_serialize(tx, raw, sizeof raw);
         }
+        if (ok && chain.ntx < (int)(sizeof chain.tx / sizeof *chain.tx)) {
+            memcpy(chain.tx[chain.ntx].txid, txid, 32);
+            chain.tx[chain.ntx].len = btc_tx_serialize(tx, chain.tx[chain.ntx].raw, BTC_TX_MAX_SIZE), chain.ntx++;
+        }
         if (ok && g_copy && !memcmp(tx->in[0].prev_txid, g_copy, 32)) {
             static const uint8_t copy[32] = {0xc0, 0x9e};
             for (size_t i = 0; i < tx->n_out; i++) memcpy(find(txid, (uint32_t)i)->txid, copy, 32);
@@ -175,6 +181,19 @@ static int ch_coin(void *c, const uint8_t txid[32], uint32_t vout, const uint8_t
     return ok;
 }
 
+/* the transaction, in a block, that spent an output: what a light chain proves a spend by (a node has no such call) */
+static int ch_spender(void *c, const uint8_t txid[32], uint32_t vout, uint8_t *raw, size_t cap, size_t *len)
+{
+    (void)c;
+    int got = -1;
+    pthread_mutex_lock(&chain.mu);
+    const utxo *u = find(txid, vout), *by = u && u->spent ? find(u->by, 0) : NULL;
+    for (int i = 0; by && by->height && i < chain.ntx && got < 0; i++)
+        if (!memcmp(chain.tx[i].txid, u->by, 32) && chain.tx[i].len <= cap) memcpy(raw, chain.tx[i].raw, *len = chain.tx[i].len), got = 1;
+    pthread_mutex_unlock(&chain.mu);
+    return got;
+}
+
 static const uint64_t g_fee[2] = {2000, 3000};               /* the two homes propose different rates: the higher is taken */
 static uint64_t ch_feerate(void *c) { return g_fee[c != NULL]; }
 static int ch_ready(void *c, char *why, size_t cap) { return snprintf(why, cap, "ready"), 1; }
@@ -184,7 +203,8 @@ static int ch_ready(void *c, char *why, size_t cap) { return snprintf(why, cap, 
  * gets confirmed) */
 typedef struct {
     session_chain in;
-    int lost, slow_ms;                 /* slow_ms: the scan of the coins takes this long */
+    int lost, slow_ms;                 /* slow_ms: the scan of the coins takes this long, and so do the answers "ready" and the fee rate */
+    const uint8_t *hidden;             /* a script whose spent coins it shows unspent: servers that hide a spend */
     bool scan_fails, frozen;
     int refuse;                        /* the next sends of a second transaction it refuses (a node that is down for a moment) */
     bool stop_at_second;               /* it stops once a second transaction is sent: the home is stopped before its block */
@@ -215,9 +235,28 @@ static int fl_conf(void *c, const uint8_t txid[32], uint32_t vout)
 {
     flaky *f = c;
     const int k = f->in.confirmations(f->in.ctx, txid, vout);
-    return f->frozen && k > 0 ? 0 : k;
+    pthread_mutex_lock(&chain.mu);
+    const utxo *u = f->hidden ? find(txid, vout) : NULL;
+    const bool hide = k == -1 && u && u->spk_len == BTC_P2PKH_LEN && !memcmp(u->spk, f->hidden, BTC_P2PKH_LEN);
+    pthread_mutex_unlock(&chain.mu);
+    return hide ? 1 : f->frozen && k > 0 ? 0 : k;
 }
-static uint64_t fl_feerate(void *c) { return ((flaky *)c)->fee; }
+static uint64_t fl_feerate(void *c)
+{
+    flaky *f = c;
+    if (f->slow_ms) usleep((useconds_t)f->slow_ms * 1000);
+    return f->fee;
+}
+static int fl_ready(void *c, char *why, size_t cap)
+{
+    flaky *f = c;
+    if (f->slow_ms) usleep((useconds_t)f->slow_ms * 1000);
+    return snprintf(why, cap, "ready"), 1;
+}
+static int fl_spender(void *c, const uint8_t txid[32], uint32_t vout, uint8_t *raw, size_t cap, size_t *len)
+{
+    return ((flaky *)c)->in.spender(((flaky *)c)->in.ctx, txid, vout, raw, cap, len);
+}
 static uint64_t fl_height(void *c)
 {
     flaky *f = c;
@@ -526,10 +565,11 @@ static void p2pkh_of(const uint8_t sec[32], uint8_t spk[BTC_P2PKH_LEN])
     btc_script_p2pkh(h, spk);
 }
 
-enum { PAYOUT, CANCEL, NOTHING, FIRST, TAKEN, OTHER, COINS, TWICE };   /* what the chain must show at the end (FIRST: the first
+enum { PAYOUT, CANCEL, NOTHING, FIRST, TAKEN, OTHER, COINS, TWICE, REORG };   /* what the chain must show at the end (FIRST: the first
                                                   * transaction alone; TAKEN: the prize spent by someone else before; COINS: the payout, and
                                                   * the coin that came after it at the address, F's cancel having voided the second of its
-                                                  * payout; TWICE: the payout, and the payout of a coin that came after it) */
+                                                  * payout; TWICE: the payout, and the payout of a coin that came after it; REORG: neither
+                                                  * transaction of the pair, which a reorganization left out) */
 
 typedef struct {
     const char *name;
@@ -552,6 +592,11 @@ typedef struct {
     bool silent0;                     /* the pzsign of home 0 sends nothing: home 1, which never heard it, counts no failure */
     int block_ms;
     bool taken;                       /* the prize was taken before the session: the address is empty */
+    bool dust_left;                   /* but for three coins of dust, which no payout takes */
+    bool solved;                      /* the key of the puzzle is public: an address with nothing to pay is only that */
+    bool foreign;                     /* F gives, as the second of an earlier payout of the pair, that of another pair */
+    bool hidden;                      /* the chains show F's tiny coin unspent once it is spent: servers that hide a spend */
+    bool reorg;                       /* once the second waits in the mempool a reorganization leaves the first out for good */
     bool other;                       /* another pair's first transaction takes the prize output of this pair's first */
     bool copy;                        /* an old copy of the first transaction, with other signatures, is mined in its place */
     bool node;                        /* a chain of a node of its own (an empty scan is the truth), not of servers */
@@ -577,7 +622,7 @@ typedef struct {
 /* another pair of the same puzzle, whose key the test knows: once this pair's first transaction is in a block, its own first transaction
  * spends the prize output back to the puzzle address, before this pair's second gets there; or (rise) the chain takes no rate below 50
  * sat/vB from then on, and the second waits in the mempool */
-typedef struct { const uint8_t *coin, *spk, *k; atomic_bool done; bool rise; } other_arg;
+typedef struct { const uint8_t *coin, *spk, *k; atomic_bool done; bool rise, reorg; } other_arg;
 static void *other_pair(void *arg)
 {
     other_arg *a = arg;
@@ -586,10 +631,28 @@ static void *other_pair(void *arg)
         if (atomic_load(&a->done)) return NULL;                 /* the sessions ended before this pair's first was in a block */
         pthread_mutex_lock(&chain.mu);
         const utxo *c = find(a->coin, 0), *f = c && c->spent ? find(c->by, 0) : NULL;
-        if ((in = f && f->height)) memcpy(first, c->by, 32), chain.mine_from = a->rise ? 50000 : 0;
+        if ((in = f && f->height)) memcpy(first, c->by, 32), chain.mine_from = a->rise || a->reorg ? 50000 : 0;
         pthread_mutex_unlock(&chain.mu);
     }
     if (a->rise) return NULL;
+    /* reorg: the second waits in the mempool, then the block of the first loses to one in which another transaction has the coin of the
+     * puzzle: the chain knows neither the first nor the second any more, as a node after such a reorganization */
+    for (bool out = false; a->reorg && !out; usleep(2000)) {
+        if (atomic_load(&a->done)) return NULL;
+        pthread_mutex_lock(&chain.mu);
+        const utxo *p = find(first, 0);
+        if ((out = p && p->spent)) {
+            uint8_t second[32];
+            memcpy(second, p->by, 32);
+            for (int i = 0; i < chain.n; i++)
+                if (!memcmp(chain.u[i].txid, first, 32) || !memcmp(chain.u[i].txid, second, 32)) chain.u[i--] = chain.u[--chain.n];
+            utxo *c = find(a->coin, 0);
+            memset(c->by, 0x9e, 32), add_utxo(c->by, 0, 1, (const uint8_t[]){0x6a}, 1, chain.tip);
+            chain.mine_from = 0;
+        }
+        pthread_mutex_unlock(&chain.mu);
+    }
+    if (a->reorg) return NULL;
     pthread_mutex_lock(&chain.mu);
     const uint64_t v = find(first, 0)->value;
     pthread_mutex_unlock(&chain.mu);
@@ -650,6 +713,7 @@ static void run_case(const tcase *tc, const char *bin)
         pthread_mutex_lock(&chain.mu);
         utxo *u = find(coin_txid, 0);
         if (u) u->spent = true, memset(u->by, 0x99, 32), add_utxo(u->by, 0, 1, (const uint8_t[]){0x6a}, 1, chain.tip);
+        for (uint32_t j = 1; tc->dust_left && j <= 3; j++) add_utxo(coin_txid, j, 600, puzzle_spk, BTC_P2PKH_LEN, chain.tip);
         pthread_mutex_unlock(&chain.mu);
     }
     /* the pair: a tame point d_a*G and a wild one Q' + d_b*G, with d_a = x + d_b */
@@ -705,7 +769,7 @@ static void run_case(const tcase *tc, const char *bin)
         session_cfg *g = &h[i].cfg;
         memset(g, 0, sizeof *g);
         g->ctx = ctx, g->net = &net, g->identity = &h[i].id;
-        memcpy(g->base, base, 32), memcpy(g->pubkey33, p33, 33);
+        memcpy(g->base, base, 32), memcpy(g->pubkey33, p33, 33), g->solved = tc->solved;
         g->mine = r[i], g->theirs = r[1 - i];
         memcpy(g->d, d[i], 32);
         char l[128];
@@ -721,11 +785,12 @@ static void run_case(const tcase *tc, const char *bin)
             CHECK(rpc_client(&rpcs[i]));
             crpc[i] = (chain_rpc){.rpc = &rpcs[i], .chain = BTC_REGTEST};
             chn[i].in = chain_rpc_iface(&crpc[i]);
-        } else chn[i].in = (session_chain){i ? (void *)1 : NULL, ch_coins, ch_broadcast, ch_conf, ch_height, ch_feerate, ch_coin, ch_ready, true};
+        } else chn[i].in = (session_chain){i ? (void *)1 : NULL, ch_coins, ch_broadcast, ch_conf, ch_height, ch_feerate, ch_coin, ch_ready, true,
+                                           tc->node ? NULL : ch_spender};   /* a node has no call for the spender of an output */
         chn[i].lost = tc->lost_heights, chn[i].frozen = tc->frozen, chn[i].scan_fails = tc->scan_fails, chn[i].at = 0, chn[i].behind = NULL;
         chn[i].refuse = i == S_home ? tc->refuse_s : 0, chn[i].stop_at_second = i == S_home && tc->restart_s;
         chn[i].fee = i && tc->fee_far ? tc->fee_far : tc->fee ? tc->fee : g_fee[i];   /* the rates of the case, also on a node */
-        chn[i].slow_ms = i == F_home ? tc->slow_ms : 0;
+        chn[i].slow_ms = i == F_home ? tc->slow_ms : 0, chn[i].hidden = NULL;
         g->paid = &paid[i];
         g->block_ms = i == S_home && tc->restart_s ? 10 : tc->block_ms;   /* a stopped chain ends S's waits soon */
         if (!tc->taken) {                                       /* the prize, as a line of the network file gives it */
@@ -767,29 +832,49 @@ static void run_case(const tcase *tc, const char *bin)
         }
     }
     pthread_mutex_unlock(&chain.mu);
+    uint8_t f_coin[BTC_P2PKH_LEN];
+    p2pkh_of(h[F_home].cfg.coin_sec, f_coin);
+    if (tc->foreign) {                                          /* signed by the key of the puzzle, as the second of every pair is */
+        uint8_t other_first[32], sec[32], spk[BTC_P2PKH_LEN];
+        btc_tx t;
+        hashed("the first of another pair", other_first), hashed("a home of another pair", sec), p2pkh_of(sec, spk);
+        btc_tx_init(&t);
+        CHECK(btc_tx_add_in(&t, other_first, 0, BTC_SEQUENCE_FINAL) && btc_tx_add_in(&t, other_first, 1, BTC_SEQUENCE_FINAL));
+        for (int o = 0; o < 3; o++) CHECK(btc_tx_add_out(&t, 30000000, spk, BTC_P2PKH_LEN));
+        CHECK(btc_sign_p2pkh(&t, 0, k) && btc_sign_p2pkh(&t, 1, h[F_home].cfg.coin_sec));
+        paid[F_home].second_len = btc_tx_serialize(&t, paid[F_home].second, sizeof paid[F_home].second);
+        memcpy(paid[F_home].first, other_first, 32);
+    }
     session_chain ifc[2];
     for (int i = 0; i < 2; i++) {
-        ifc[i] = (session_chain){&chn[i], fl_coins, fl_broadcast, fl_conf, fl_height, fl_feerate, fl_coin, ch_ready, !tc->node};
+        if (tc->hidden) chn[i].hidden = f_coin;
+        ifc[i] = (session_chain){&chn[i], fl_coins, fl_broadcast, fl_conf, fl_height, fl_feerate, fl_coin, fl_ready, !tc->node,
+                                 chn[i].in.spender ? fl_spender : NULL};
         h[i].cfg.chain = &ifc[i];
     }
     e[S_home].last_b = tc->s_last, e[F_home].last_b = tc->f_last;
     pthread_t th[2], ot;
-    other_arg oa = {coin_txid, puzzle_spk, k, false, tc->bump};
-    if (tc->other || tc->bump) pthread_create(&ot, NULL, other_pair, &oa);
+    other_arg oa = {coin_txid, puzzle_spk, k, false, tc->bump, tc->reorg};
+    if (tc->other || tc->bump || tc->reorg) pthread_create(&ot, NULL, other_pair, &oa);
     if (tc->copy) g_copy = coin_txid;
     for (int i = 0; i < 2; i++) pthread_create(&th[i], NULL, run_home, &h[i]);
     for (int i = 0; i < 2; i++) pthread_join(th[i], NULL);
-    if (tc->other || tc->bump) atomic_store(&oa.done, true), pthread_join(ot, NULL);
+    if (tc->other || tc->bump || tc->reorg) atomic_store(&oa.done, true), pthread_join(ot, NULL);
     g_copy = NULL;
     q_drain(&q[0]), q_drain(&q[1]);
-    static const char *const RES[] = {"paid", "cancelled", "failed"};
+    static const char *const RES[] = {"paid", "cancelled", "failed", "nothing to pay"};
     printf("  %s: F %s (%s), S %s (%s)\n", tc->name, RES[h[F_home].res], h[F_home].why, RES[h[S_home].res], h[S_home].why);
     if (tc->other) {                                            /* nothing was paid: no payout is recorded */
         for (int i = 0; i < 2; i++) CHECK(h[i].res == SESSION_FAILED && !paid[i].paid_at && strstr(h[i].why, "not by the second"));
     } else if (tc->taken) {                                     /* taken for gone only on a node: servers may hide the coins */
-        for (int i = 0; i < 2; i++) CHECK(h[i].res == SESSION_FAILED && paid[i].empty == tc->node && !paid[i].paid_at);
-        const char *w = tc->node ? "the prize has been taken" : "proves nothing";
-        CHECK(strstr(h[0].why, w) || strstr(h[1].why, w));
+        const char *w = tc->solved ? "nothing is paid" : tc->node ? "it has been taken" : "may be hiding it";
+        for (int i = 0; i < 2; i++) {
+            if (tc->foreign && i == F_home) continue;           /* the home that gave the second of another pair: its record is its own doing */
+            CHECK(h[i].res == (tc->node || tc->solved ? SESSION_EMPTY : SESSION_FAILED) && !paid[i].paid_at && !paid[i].second_len);
+            CHECK(strstr(h[i].why, w) != NULL);
+        }
+    } else if (tc->reorg) {                                     /* neither home takes the pair for paid */
+        for (int i = 0; i < 2; i++) CHECK(h[i].res == SESSION_FAILED && !paid[i].paid_at && strstr(h[i].why, "not by the second"));
     }
     if (tc->again) {                                            /* a later session of the pair */
         chn[S_home].frozen = chn[S_home].stop_at_second = false, chn[S_home].at = 0, h[S_home].cfg.block_ms = tc->block_ms;
@@ -855,7 +940,9 @@ static void run_case(const tcase *tc, const char *bin)
     } else if (tc->expect == NOTHING) {
         CHECK(h[0].res == SESSION_FAILED && h[1].res == SESSION_FAILED);
         CHECK(at_puzzle == 100000000 && pay[0] == 0 && pay[1] == 0 && !coin_left[0] && !coin_left[1]);   /* nothing was signed */
-    } else CHECK(at_puzzle == 0 && pay[0] == 0 && pay[1] == 0);
+    } else if (tc->expect == REORG) {
+        CHECK(pay[0] == 0 && pay[1] == 0);
+    } else CHECK(at_puzzle == (tc->dust_left ? 1800u : 0) && pay[0] == 0 && pay[1] == 0);
     if (tc->why) CHECK(strstr(h[0].why, tc->why) || strstr(h[1].why, tc->why));
     if (tc->expect == CANCEL) CHECK(e[F_home].alives > 0);      /* sent while F waited its blocks */
     CHECK(tc->unproved || (proved[0] && proved[1]));
@@ -866,7 +953,8 @@ static void run_case(const tcase *tc, const char *bin)
         CHECK(fails_of(limpath[i], own) == (i ? tc->limit[1] : 0) + failed);
         CHECK(fails_of(limpath[i], ever[i]) == (i ? 0 : tc->limit_ever) + failed);
         /* a payout counts from the signing of its first transaction until it pays, for the point and the home */
-        const unsigned tries = tc->expect == CANCEL || tc->expect == FIRST || tc->expect == OTHER || tc->expect == COINS || (tc->bin[0] && failed);
+        const unsigned tries = tc->expect == CANCEL || tc->expect == FIRST || tc->expect == OTHER || tc->expect == COINS || tc->expect == REORG ||
+                               (tc->bin[0] && failed);
         CHECK(fails_of(limpath[i], paid_key) == tries && fails_of(limpath[i], pays[i]) == (i ? 0 : tc->pays) + tries);
         pthread_mutex_destroy(&lim[i].mu);
         remove(limpath[i]);
@@ -904,7 +992,7 @@ static void run_copied(const char *bin, unsigned terms)
     queue q[2] = {{.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER}, {.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER}};
     end e[2] = {{.in = &q[0], .out = &q[1]}, {.in = &q[1], .out = &q[0]}};
     session_chan chan = {&e[0], q_send, q_recv};
-    session_chain chn = {NULL, ch_coins, ch_broadcast, ch_conf, ch_height, ch_feerate, ch_coin, ch_ready, true};
+    session_chain chn = {NULL, ch_coins, ch_broadcast, ch_conf, ch_height, ch_feerate, ch_coin, ch_ready, true, ch_spender};
     session_cfg *g = &h.cfg;
     memset(g, 0, sizeof *g);
     g->ctx = ctx, g->net = &net, g->identity = &h.id, g->mine = mine, g->theirs = theirs;
@@ -970,7 +1058,7 @@ int main(void)
     const tcase cases[] = {
         {.name = "payout", .expect = PAYOUT, .lost_heights = 1},
         /* S keeps the second transaction (the chain never has it) and its last message: F cancels, and S stops waiting at once */
-        {.name = "held back", .expect = CANCEL, .s_last = LAST_DROPPED, .refuse_s = 1000, .why = "with its tiny coin"},
+        {.name = "held back", .expect = CANCEL, .s_last = LAST_DROPPED, .refuse_s = 1000, .why = "cancelled the payout"},
         /* S holds back and keeps the channel alive: F stops waiting all the same */
         {.name = "held back, the channel kept alive", .expect = CANCEL, .s_last = LAST_PUMP, .refuse_s = 1000},
         /* F sends garbage after its last message: S keeps the signatures it has */
@@ -995,9 +1083,9 @@ int main(void)
         {.name = "dust at the coin key of F", .expect = PAYOUT, .tiny_dust = true, .fee = 10000, .memory = true},
         /* the one that hangs was sent messages and counts a failure; the other never got one and counts none (a partner that is gone) */
         {.name = "a pzsign that hangs", .expect = NOTHING, .bin = {hang, flood}, .fails_F = 1, .fails_S = 1, .silent0 = true},
-        /* F reads its coins, its tiny coins and then the puzzle's, for longer than the partner waits for a message: its S_ALIVE keeps the
-         * partner there */
-        {.name = "F's scans slower than the partner's wait", .expect = PAYOUT, .slow_ms = 9000},
+        /* F's chain takes longer than the partner waits for a message to say it is ready, to estimate the fee, and to list F's coins, its
+         * tiny coins and then the puzzle's: its S_ALIVE keeps the partner there */
+        {.name = "F's chain slower than the partner's wait", .expect = PAYOUT, .slow_ms = 9000},
         /* the scan fails (dust): the prize of the network file is paid all the same */
         {.name = "the scan fails", .expect = PAYOUT, .scan_fails = true},
         /* the chain stops after the first transaction: the wait for its block ends */
@@ -1006,6 +1094,21 @@ int main(void)
         {.name = "the prize already taken", .expect = TAKEN, .taken = true, .node = true},
         /* the same through servers: an empty answer proves nothing (they may hide the coins), and the home goes on */
         {.name = "the prize already taken, seen through servers", .expect = TAKEN, .taken = true},
+        /* taken, and coins of dust left at the address, as a puzzle address collects them: taken all the same, and through servers not */
+        {.name = "the prize already taken, dust left", .expect = TAKEN, .taken = true, .dust_left = true, .node = true},
+        {.name = "the prize already taken, dust left, seen through servers", .expect = TAKEN, .taken = true, .dust_left = true},
+        /* a solved puzzle has no prize that servers could hide: nothing at its address, or dust alone, is nothing to pay */
+        {.name = "a solved puzzle, nothing at its address", .expect = TAKEN, .taken = true, .solved = true},
+        {.name = "a solved puzzle, dust at its address, on a node", .expect = TAKEN, .taken = true, .dust_left = true, .solved = true, .node = true},
+        /* F gives the second of another pair as that of an earlier payout of this one (the key of the puzzle signs for every pair): the
+         * home does not take it, so that pair's coins, once spent, are no payout of this one */
+        {.name = "the second of another pair, given as this pair's", .expect = TAKEN, .taken = true, .foreign = true, .memory = true},
+        /* the servers prove the spend of the prize output and hide that of F's tiny coin: paid all the same, by the transaction that spent
+         * the prize */
+        {.name = "servers that hide the spend of F's tiny coin", .expect = PAYOUT, .hidden = true, .memory = true},
+        /* on a node, a reorganization leaves the first transaction out for good while the second waits: the node knows neither any more,
+         * which is no payout */
+        {.name = "a reorganization leaves the first out", .expect = REORG, .reorg = true, .node = true, .memory = true},
         /* another pair's first transaction takes the prize output, back to the address: this pair is not paid */
         {.name = "another pair takes the prize output", .expect = OTHER, .other = true},
         /* an old copy of the first transaction is mined instead of the new one: the pair gives up two blocks later */

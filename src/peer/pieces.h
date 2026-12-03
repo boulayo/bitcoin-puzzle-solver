@@ -25,4 +25,22 @@ void pieces_eid(const record_net *net, const record pair[2], uint8_t eid[32]);
  * home can choose its part: a new identity changes the order of the parties and the id of the session, not this. */
 int pieces_first(const record_net *net, const record pair[2]);
 
+/* ---- a piece published (pzpeer piece), and the key from the two pieces of a pair (pzpeer key) ---- */
+
+/* The line by which a home publishes its piece of the key of a pair, self-contained:
+ *     pzpiece1:<the public key of the puzzle, 66 hex digits>:<the first 8 hex digits of the id of the pair>:<the piece, 64 hex digits>
+ * The key is the sum of the pieces of the two homes modulo the order n of the curve, and its public key is the one in the lines. */
+#define PIECES_LINE_MAX 150        /* its 149 characters and the 0 */
+typedef struct {
+    uint8_t pubkey33[33], pair[4], piece[32];
+} pieces_line;
+
+void pieces_line_write(const uint8_t pubkey33[33], const uint8_t eid[32], const uint8_t piece[32], char out[PIECES_LINE_MAX]);
+/* The line in text, which may hold other words around it: false when there is none, or it is not whole (a digit missing or too many, a
+ * public key that is no point, a piece that is no scalar from 1 to n - 1). */
+bool pieces_line_read(const secp256k1_context *ctx, const char *text, pieces_line *out);
+/* The key from two lines, into key: PIECES_KEY, or why they do not make it, the closest to a key first. */
+enum { PIECES_KEY, PIECES_WRONG, PIECES_SAME, PIECES_OTHER_PAIR, PIECES_OTHER_PUZZLE };
+int pieces_join(const secp256k1_context *ctx, const pieces_line *a, const pieces_line *b, uint8_t key[32]);
+
 #endif

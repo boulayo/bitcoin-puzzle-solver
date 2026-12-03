@@ -1,14 +1,18 @@
 # The main chain without a node of one's own (tests/peer/mainnet.sh): pzpeer on the public Electrum servers of the program, on Linux,
 # macOS and Windows. The block headers since block 338688 (some 640 000, minutes), the coins of the creator at puzzles 140 and 71 proven,
-# and a sweep built and not sent: nothing is sent and nothing costs anything. Its result depends on servers this project does not run, so
-# it is apart from CI: once a week, to see in time when the servers or their answers change, by hand, and at every push that changes
-# the code of the light chain.
+# a sweep built and not sent, and two homes on a solved puzzle (tests/peer/try_solved.sh: pzsolve, pzpeer and pzsign; a session with
+# nothing to pay, the key from the two pieces): nothing is sent and nothing costs anything. Its result depends on servers that are not
+# run here, so it is apart from CI: once a week, to see in time when the servers or their answers change, by hand, and at every push
+# that changes the code of the light chain or of that test.
+# The job `meet` is the first contact of two computers that are given no address (tests/peer/meet_mainnet.sh): a node of puzzle 140 on
+# Linux and one on macOS at the same time, each of which announces itself in the real table of BitTorrent and looks for the other
+# there. Both start 10 minutes after the run began, so that each is there for the other's lookups.
 name: Main chain
 
 on:
   push:
-    paths: ['src/peer/chain_spv.c', 'src/peer/spv.c', 'src/peer/electrum.c', 'src/peer/sweep.c', 'tests/peer/mainnet.sh',
-            '.github/workflows/mainnet.yml']
+    paths: ['src/peer/chain_spv.c', 'src/peer/spv.c', 'src/peer/electrum.c', 'src/peer/sweep.c', 'src/peer/bt.c', 'tests/peer/mainnet.sh',
+            'tests/peer/try_solved.sh', 'tests/peer/meet_mainnet.sh', '.github/workflows/mainnet.yml']
   workflow_dispatch:
   schedule:
     - cron: '37 4 * * 1'
@@ -28,7 +32,28 @@ jobs:
   unix:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, runner: ubuntu-22.04 }
+          - { name: macos-arm64,  runner: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # pzsign: OpenSSL is fetched and built the first time (some minutes)
+      - name: Build pzsolve, pzpeer and pzsign
+        run: make -j4 all peer signer
+      - name: The main chain through the public servers
+        run: tests/peer/mainnet.sh build/pzpeer
+
+  meet:
+    name: meet (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read                # the time the run began
     strategy:
       fail-fast: false
       matrix:
@@ -39,23 +64,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build pzpeer
         run: make -j4 peer
-      - name: The main chain through the public servers
-        run: tests/peer/mainnet.sh build/pzpeer
+      # the two runners build at different speeds: both wait for the same minute, 10 after the start of the run
+      - name: Wait for the other runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          began=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" --jq .run_started_at) || began=
+          at=$(python3 -c "import calendar, sys, time; print(calendar.timegm(time.strptime(sys.argv[1], '%Y-%m-%dT%H:%M:%SZ')) + 600)" "$began") || at=0
+          left=$((at - $(date +%s)))
+          echo "the run began at ${began:-an unknown time}: $left s to wait"
+          [ "$left" -gt 0 ] && [ "$left" -le 600 ] && sleep "$left" || true
+      - name: Two nodes find each other through the table of BitTorrent
+        run: tests/peer/meet_mainnet.sh build/pzpeer 300
 
   windows-build:
     name: windows-x86_64 (cross-compile)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install MinGW-w64
-        run: tools/ci_apt_install.sh gcc-mingw-w64-x86-64-posix
-      - name: Build pzpeer.exe
-        run: make CC=x86_64-w64-mingw32-gcc-posix BUILD=build/win -j"$(nproc)" peer
+        run: tools/ci_apt_install.sh gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix
+      # as the windows-build job of ci.yml; pzsign.exe with OpenSSL for Windows (some minutes)
+      - name: Build pzsolve.exe, pzpeer.exe and pzsign.exe
+        run: |
+          make windows -j"$(nproc)"
+          make CC=x86_64-w64-mingw32-gcc-posix BUILD=build/win -j"$(nproc)" peer
+          make -j"$(nproc)" winsigner
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: pzpeer-exe
-          path: build/win/pzpeer.exe
+          name: mainnet-exe
+          path: |
+            build/win/pzsolve.exe
+            build/win/pzpeer.exe
+            build/win/pzsign.exe
           if-no-files-found: error
           retention-days: 3
 
@@ -68,6 +110,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: pzpeer-exe
+          name: mainnet-exe
       - name: The main chain through the public servers
         run: tests/peer/mainnet.sh ./pzpeer.exe

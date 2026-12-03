@@ -92,6 +92,7 @@ typedef struct {
     int nbt_routers;
     bool portmap;                  /* ask the router of the LAN to let the listening port in (portmap.h) */
     bool verbose;                  /* what the node does, on stderr */
+    void (*say)(const char *fmt, ...);   /* a line for the user (the notice of a port the others do not reach); NULL: on stderr */
     const block_net *blocks;       /* a linear search: the claims of its blocks are kept (claims.bin) and answered, and no records (any x
                                     * with the zero bits passes their checks, with no walk); NULL: a search of records, without claims */
 } dht_config;

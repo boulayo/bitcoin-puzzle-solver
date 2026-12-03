@@ -28,12 +28,13 @@ const char *sweep_tx(const session_chain *ch, const uint8_t sec[32], const payou
     btc_tx outs;
     int unseen;
     btc_tx_init(&outs);
-    info->total = info->fee = info->cut = 0, info->listed = info->taken = 0, info->raw = NULL, info->len = 0;
+    info->total = info->fee = info->cut = 0, info->listed = info->taken = 0, info->raw = NULL, info->len = 0, info->nothing = false;
     if (!btc_key_script(sec, spk)) return "not a key";
     int n = info->listed = session_coins(ch, spk, named, nnamed, coins, (int)(sizeof coins / sizeof *coins), &unseen);
     if (unseen)
         return "the chain did not answer about every coin of the address: a sweep of some of them would show the public key and leave the"
                " others to whoever is first. Try again";
+    info->nothing = true;                                       /* until a transaction is made: the chain answered */
     if (!n) return "the address has no confirmed coin";
     /* Twice the estimate, 50 to 1000 sat/vB: no server sets the fee of a prize. The floor is above the 20 sat/vB of a pair (home.c): a
      * pair can pay again at a higher rate, while this transaction goes once, and whoever sees its key in it races it */
@@ -55,7 +56,7 @@ const char *sweep_tx(const session_chain *ch, const uint8_t sec[32], const payou
     if (!ok || left - info->cut < BTC_DUST || (author && info->cut < BTC_DUST)) return "its coins do not pay the fee";
     outs.out[0].value = left - info->cut;
     if (author) outs.out[1].value = info->cut;
-    info->taken = n;
+    info->taken = n, info->nothing = false;
     return (info->raw = btc_sign_all(&outs, op, (size_t)n, sec, &info->len)) ? NULL : "out of memory";
 }
 

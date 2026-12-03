@@ -184,6 +184,10 @@ bool netfile_parse(const char *text, netfile *nf, char *err, size_t errlen)
     if (nf->linear && (pz_base58check_decode(nf->address, raw, sizeof raw) != 21 || raw[0] != (strcmp(nf->chain, "main") ? 0x6f : 0)))
         return fail(err, errlen, "the address is not a P2PKH address of the chain:", nf->address);
     if (nf->linear) memcpy(nf->h160, raw + 1, 20);
+    char pub[67];
+    pz_hex_encode(nf->pubkey33, 33, pub);
+    for (int i = 0; i < PZ_NUM_PUZZLES && !nf->linear; i++)   /* a puzzle whose key the table gives: nothing to win */
+        if (PZ_PUZZLES[i].privkey[0] && !strcmp(PZ_PUZZLES[i].pubkey, pub)) nf->solved = PZ_PUZZLES[i].n;
     char canon_imm[NIMM * NETFILE_LINE_MAX];
     size_t li = 0;
     (void)join_sorted(imm, nimm, canon_imm, sizeof canon_imm, &li);   /* fits: NIMM lines of NETFILE_LINE_MAX at most */
@@ -229,7 +233,6 @@ bool netfile_puzzle(int n, netfile *nf, char *err, size_t errlen)
         snprintf(err, errlen, n ? "puzzle %d: not in the table" : "no open puzzle with a public key", n);
         return false;
     }
-    if (p->privkey[0]) return snprintf(err, errlen, "puzzle %d is solved: its key is public (pzsolve puzzle %d), there is nothing to search", n, n), false;
     char a[PZ_U256_HEX_BUF], b[PZ_U256_HEX_BUF], text[2400], js[65];
     pz_u256 lo = pz_u256_pow2((unsigned)p->n - 1), hi = pz_u256_pow2((unsigned)p->n), one = pz_u256_from_u64(1);
     pz_u256_sub(&hi, &hi, &one);
@@ -243,7 +246,8 @@ bool netfile_puzzle(int n, netfile *nf, char *err, size_t errlen)
         memcpy(m + 12, pub, 33);
         pz_sha256(m, sizeof m, seed);
         for (int i = 0; i < 32; i++) snprintf(js + 2 * i, 3, "%02x", seed[i]);
-        const int dp = (p->n - 1) / 2 - 44 > 8 ? (p->n - 1) / 2 - 44 : 8;
+        /* an open puzzle is for thousands of homes; a solved one is a test of a few, which keep and publish far fewer points */
+        const int few = p->privkey[0] ? 22 : 44, dp = (p->n - 1) / 2 - few > 8 ? (p->n - 1) / 2 - few : 8;
         l = snprintf(text, sizeof text, "net=p%d\npuzzle=%d\npubkey=%s\nrange=%s:%s\njumpseed=%s\nschema=net-06\ndpbits=%d\nchain=main\n", p->n, p->n,
                      p->pubkey, pz_u256_to_hex(&lo, a), pz_u256_to_hex(&hi, b), js, dp);
     }
@@ -274,7 +278,11 @@ const char *netfile_opt(const netfile *nf, const char *key, int i, char *out, si
     return NULL;
 }
 
-bool netfile_get(const char *path, int n, netfile *nf, char *err, size_t errlen)
+bool netfile_get(const char *path, int n, bool allow_solved, netfile *nf, char *err, size_t errlen)
 {
-    return path ? netfile_load(path, nf, err, errlen) : netfile_puzzle(n, nf, err, errlen);
+    if (!(path ? netfile_load(path, nf, err, errlen) : netfile_puzzle(n, nf, err, errlen))) return false;
+    if (nf->solved && !allow_solved)
+        return snprintf(err, errlen, "puzzle %d is solved: its key is public (pzsolve puzzle %d). --allow-solved runs its network all the"
+                                     " same, as a test", nf->solved, nf->solved), false;
+    return true;
 }

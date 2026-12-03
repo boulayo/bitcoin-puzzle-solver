@@ -419,6 +419,15 @@ static void *meet_main(void *arg)
     return NULL;
 }
 
+/* a line for the user, where the caller gives no way to say it */
+static void say_stderr(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    fputs("pzpeer: ", stderr), vfprintf(stderr, fmt, ap), fputc('\n', stderr);
+    va_end(ap);
+}
+
 /* Tells the user when the others do not reach the port of this node, and when they do again. A node that does not listen has no port
  * to reach, and one with no contact has nobody to reach it. since: when the port last counted as open (maintenance thread). */
 static void port_notice(dht *d, int contacts, int64_t now, int64_t *since)
@@ -428,10 +437,9 @@ static void port_notice(dht *d, int contacts, int64_t now, int64_t *since)
     if (shut ? !dialled(d) : now - *since < SHUT_PROBES * d->probe_ms) return;
     atomic_store(&d->shut, !shut);
     dlog(d, shut ? "the port is open again" : "the port is shut");
-    if (shut) fprintf(stderr, "pzpeer: other nodes connect to this one again on TCP port %u.\n", (unsigned)d->port);
-    else fprintf(stderr, "pzpeer: other nodes cannot connect to this one on TCP port %u.\n"
-                         "pzpeer: A home still searches and gets paid, but keeps no records for others.\n"
-                         "pzpeer: To let them in, forward that port on the router to this computer.\n", (unsigned)d->port);
+    if (shut) d->cfg.say("other nodes connect to this one again on TCP port %u", (unsigned)d->port);
+    else d->cfg.say("other nodes cannot connect to this one on TCP port %u. A home still searches and gets paid, but keeps no records for"
+                    " others. To let them in, forward that port on the router to this computer", (unsigned)d->port);
 }
 
 /* between two polls of the mailboxes: a node the others reach gets its alerts by itself, and its mailboxes hold the few that missed it */
@@ -504,6 +512,7 @@ dht *dht_create(const dht_config *cfg, char *err, size_t errlen)
         return NULL;
     }
     d->cfg = *cfg;
+    if (!d->cfg.say) d->cfg.say = say_stderr;
     d->cfg.dir = d->dir;
     d->lfd = d->ownfd = -1;
     d->retry_ms = 1000LL * (cfg->retry_s ? cfg->retry_s : 60);

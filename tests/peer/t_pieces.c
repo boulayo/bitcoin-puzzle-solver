@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* t_pieces.c - the pieces of the key of a coincidence, for the three kinds of pair (tame with wild +, tame with wild -, wild + with wild -),
- * and, when PZSIGN names a pzsign binary, a whole two-party signing driven through signer.c with the pieces of a coincidence, once with
- * each party first, the signatures checked with libsecp256k1. */
+/* t_pieces.c - the pieces of the key of a coincidence, for the three kinds of pair (tame with wild +, tame with wild -, wild + with wild -);
+ * the lines that publish them, the key from two of them and the lines that make none; and, when PZSIGN names a pzsign binary, a whole
+ * two-party signing driven through signer.c with the pieces of a coincidence, once with each party first, the signatures checked with
+ * libsecp256k1. */
 #include "peertest.h"
 #include "pieces.h"
 #include "signer.h"
@@ -119,6 +120,58 @@ static void test_pieces(int ta, int tb, const char *label)
     CHECK(memcmp(e1, e2, 32) != 0);
 }
 
+/* The pieces published (pzpeer piece, pzpeer key): the line of each home read back, among other words too, the key from the two, and
+ * what makes none: the same piece twice, another pair, another puzzle, a wrong digit, a line that is not whole. */
+static void test_lines(void)
+{
+    fixture f, g;
+    make(&f, 0, 1, "lines"), make(&g, 0, -1, "other lines");
+    uint8_t x[2][32], eid[32], key[32];
+    char line[2][PIECES_LINE_MAX], text[2 * PIECES_LINE_MAX];
+    pieces_line p[2], q;
+    pieces_eid(&f.net, f.pair, eid);
+    for (int i = 0; i < 2; i++) {
+        CHECK(pieces_secret(ctx, &f.net, f.base, f.pair, i, f.d[i], x[i]));
+        pieces_line_write(f.p33, eid, x[i], line[i]);
+        CHECK(strlen(line[i]) == 149 && !strncmp(line[i], "pzpiece1:", 9) && pieces_line_read(ctx, line[i], &q));
+        snprintf(text, sizeof text, "the piece of my home: %s (published today)\r\n", line[i]);
+        CHECK(pieces_line_read(ctx, text, &p[i]) && !memcmp(&p[i], &q, sizeof q));
+        CHECK(!memcmp(p[i].piece, x[i], 32) && !memcmp(p[i].pubkey33, f.p33, 33) && !memcmp(p[i].pair, eid, 4));
+    }
+    CHECK(pieces_join(ctx, &p[0], &p[1], key) == PIECES_KEY && !memcmp(key, f.k, 32));
+    CHECK(pieces_join(ctx, &p[1], &p[0], key) == PIECES_KEY && !memcmp(key, f.k, 32));
+    CHECK(pieces_join(ctx, &p[0], &p[0], key) == PIECES_SAME);
+    q = p[1], q.pair[3] ^= 1;
+    CHECK(pieces_join(ctx, &p[0], &q, key) == PIECES_OTHER_PAIR);
+    q = p[1], memcpy(q.pubkey33, g.p33, 33);
+    CHECK(pieces_join(ctx, &p[0], &q, key) == PIECES_OTHER_PUZZLE);
+    for (int at = 85; at < 149; at += 9) {                      /* a wrong digit of the piece, anywhere */
+        memcpy(text, line[1], PIECES_LINE_MAX), text[at] = text[at] == '7' ? '8' : '7';
+        CHECK(pieces_line_read(ctx, text, &q) && pieces_join(ctx, &p[0], &q, key) == PIECES_WRONG);
+    }
+    memcpy(text, line[1], PIECES_LINE_MAX), text[30] = text[30] == '7' ? '8' : '7';   /* or of the public key: no point, or another one */
+    CHECK(!pieces_line_read(ctx, text, &q) || pieces_join(ctx, &p[0], &q, key) == PIECES_OTHER_PUZZLE);
+    for (int i = 9; i < 149; i++) text[i] = line[0][i] >= 'a' ? (char)(line[0][i] - 32) : line[0][i];   /* capital digits are digits */
+    CHECK(pieces_line_read(ctx, text, &q) && !memcmp(&q, &p[0], sizeof q));
+    /* not whole: a digit lost at the end or in the middle, one too many, a letter that is no digit, a public key that is no point, a piece
+     * that is 0 or the order of the curve, no line at all */
+    memcpy(text, line[0], PIECES_LINE_MAX), text[148] = 0;
+    CHECK(!pieces_line_read(ctx, text, &q));
+    memcpy(text, line[0], 40), memcpy(text + 40, line[0] + 41, PIECES_LINE_MAX - 41);
+    CHECK(!pieces_line_read(ctx, text, &q));
+    snprintf(text, sizeof text, "%s0", line[0]);
+    CHECK(!pieces_line_read(ctx, text, &q));
+    memcpy(text, line[0], PIECES_LINE_MAX), text[100] = 'g';
+    CHECK(!pieces_line_read(ctx, text, &q));
+    memcpy(text, line[0], PIECES_LINE_MAX), text[10] = '5';
+    CHECK(!pieces_line_read(ctx, text, &q));
+    memcpy(text, line[0], PIECES_LINE_MAX), memset(text + 85, '0', 64);
+    CHECK(!pieces_line_read(ctx, text, &q));
+    memcpy(text + 85, "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141", 64);
+    CHECK(!pieces_line_read(ctx, text, &q));
+    CHECK(!pieces_line_read(ctx, line[0] + 1, &q) && !pieces_line_read(ctx, "", &q));
+}
+
 /* one direction of the relay: the frames of party `from` go to the other as messages; its final answer is kept, and ends the other's input */
 typedef struct { signer *s; int from; uint8_t *answer; size_t len; bool ok; } relay;
 
@@ -187,6 +240,7 @@ int main(void)
     test_pieces(0, -1, "tame and wild -");
     test_pieces(1, -1, "wild + and wild -");
     test_pieces(-1, 0, "wild - and tame");
+    test_lines();
     const char *bin = getenv("PZSIGN");
     if (bin) test_signing(bin, 0), test_signing(bin, 1);
     else printf("  two-party signing skipped (set PZSIGN)\n");
