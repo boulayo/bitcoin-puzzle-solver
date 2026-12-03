@@ -5,7 +5,6 @@
 #include "../src/envopts.h"
 #include <pzcore/ec.h>
 #include <pzcore/hash.h>
-#include <assert.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>

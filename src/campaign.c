@@ -6,7 +6,6 @@
 #include <pzcore/seal.h>
 #include <pzcore/seed.h>
 #include "platform.h"
-#include <time.h>
 #include <errno.h>
 
 /* ---- modes, ranges and block sizes ---- */

@@ -295,8 +295,8 @@ static void test_timeouts(void)
     sys_close(l2);
 }
 
-/* An initiator that sends each handshake message just within one timeout of the last: before, each message had a timeout of its own and
- * this held a handler for about three; now the whole handshake has one. */
+/* An initiator that sends each handshake message just within one timeout of the last: the whole handshake has one timeout, so this
+ * does not hold a handler for about three. */
 static void test_drip(void)
 {
     server s;

@@ -15,7 +15,6 @@
  * (pieces_first), which neither side can choose. */
 #include "dbg.h"
 #include "session.h"
-#include "net.h"
 #include "signer.h"
 #include "sys.h"
 #include <pzcore/hash.h>
@@ -218,7 +217,7 @@ static bool hello(sess *s)
     /* anything but the script of a standard address would make the transaction non-standard */
     if (!btc_script_standard(t->pay_spk[you], t->pay_len[you]) || !btc_script_standard(c->pay_spk, c->pay_len))
         return stop(s, "a payout address is not standard");
-    t->first = s->F;
+    t->f = s->F;
     const unsigned v = in[HELLO_FIXED - 2] < PAYOUT_TERMS ? in[HELLO_FIXED - 2] : PAYOUT_TERMS;   /* the older of the two versions */
     if (!payout_author(v, t)) return stop(s, "the partner gives terms of the payout this home does not know (version %u)", v);
     /* the proofs of possession: each over the nonce of the other */
@@ -398,7 +397,7 @@ typedef struct {
     signer sg;
     bool heard;                             /* a whole message of the partner's pzsign came */
     uint8_t *result;                        /* the answer of pzsign (0x82), when it gave one */
-    bool unpaid;                            /* it ended as P2 that gave all its messages, without the signatures of P1 (0x84) */
+    bool no_signatures;                     /* it ended as P2 that gave all its messages, without the signatures of P1 (0x84) */
     atomic_bool in_done;                    /* the partner's messages are all given to pzsign, whose input is closed */
     size_t result_len;
 } relay;
@@ -431,7 +430,7 @@ static void *relay_out(void *arg)
     for (const int64_t until = sys_now_ms() + 2LL * r->s->wait_ms; !p && !atomic_load(&r->in_done) && sys_now_ms() < until;) sys_sleep_ms(50);
     if (!p && atomic_load(&r->in_done) && signer_recv(&r->sg, &type, &p, &len, 5000) && type == SIGNER_OUT) free(p), p = NULL;
     if (p && type == SIGNER_RESULT) r->result = p, r->result_len = len, p = NULL;
-    r->unpaid = p && type == SIGNER_UNPAID;
+    r->no_signatures = p && type == SIGNER_NO_SIGNATURES;
     free(p);
     const uint8_t st = r->result != NULL;
     (void)send_msg(r->s, S_SIGNED, &st, 1);
@@ -520,7 +519,7 @@ static int sign_jointly(sess *s, btc_tx *tx, size_t n, char tag)
     /* a pzsign that did not start told nothing, and one that got no message of the partner answered none: a partner that is late, or
      * gone, costs no count (the leak the limit bounds is in the answers to its messages). Nor does a P2 that gave all its answers and
      * only lacks the signatures of P1: a partner that keeps them learns nothing from it, and could otherwise use up this home's count */
-    if (ok || !started || !r.heard || r.unpaid) (void)limit_try(s, -1, false);
+    if (ok || !started || !r.heard || r.no_signatures) (void)limit_try(s, -1, false);
     if (!ok && !s->why[0]) stop(s, "the joint signature of the %s transaction failed", tag == 'A' ? "first" : "second");
     return ok ? 1 : !started || !r.heard ? -1 : 0;
 }
@@ -574,10 +573,10 @@ static int wait_for(sess *s, const uint8_t txid[32], uint32_t vout, int conf, ui
 int session_coins(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *named, int nnamed, payout_coin *out,
                   int max, int *unseen)
 {
-    const int scanned = ch->coins(ch->ctx, spk, out, max - SESSION_PRIZES_MAX);
+    const int scanned = ch->scan(ch->ctx, spk, out, max - SESSION_NAMED_MAX);
     int n = scanned < 0 ? 0 : scanned;
     *unseen = scanned < 0;
-    for (int i = 0; i < nnamed && i < SESSION_PRIZES_MAX; i++) {
+    for (int i = 0; i < nnamed && i < SESSION_NAMED_MAX; i++) {
         bool have = false;
         for (int j = 0; j < n && !have; j++) have = !memcmp(out[j].txid, named[i].txid, 32) && out[j].vout == named[i].vout;
         const int k = have ? 0 : ch->coin(ch->ctx, named[i].txid, named[i].vout, spk, &out[n]);
@@ -619,18 +618,18 @@ static int coins_both(sess *s, payout_coin *coins, int n)
 /* F's tiny coins of earlier sessions of this pair that did not end in a payout or a cancel (a failure or a restart after their first
  * transaction) to its payout address: those whose first transaction's prize output is spent in a block, which no second transaction
  * can take any more. The coin key is the same in every session of a pair (keys_coin). */
-static void sweep_tiny(sess *s)
+static void reclaim_tiny(sess *s)
 {
     const session_chain *ch = s->c->chain;
     payout_coin coins[SESSION_COINS_MAX];
     btc_tx x;
     int k = 0, unseen;
     const int n = s->me == s->F ? coins_of(s, s->t.coin_spk[s->me], NULL, 0, coins, &unseen) : 0;
-    /* the largest first, and only those worth more than their input: dust sent to the coin key would make the sweep cost more than it takes */
+    /* the largest first, and only those worth more than their input: dust sent to the coin key would cost more than it gives */
     const size_t worth = payout_largest(coins, (size_t)n, (size_t)n, btc_fee(BTC_P2PKH_IN_SIZE, s->t.feerate) + 1);
     for (size_t i = 0; i < worth && k < BTC_MAX_IN; i++)
         if (coins[i].vout == 1 && ch->confirmations(ch->ctx, coins[i].txid, 0) == -1) coins[k++] = coins[i];
-    bool ok = k && payout_sweep(&s->t, coins, (size_t)k, &x);
+    bool ok = k && payout_reclaim(&s->t, coins, (size_t)k, &x);
     for (int i = 0; ok && i < k; i++) ok = btc_sign_p2pkh(&x, (size_t)i, s->c->coin_sec);
     if (ok && send_tx(s, &x)) note(s, "%d tiny coins of earlier tries of this pair sent to the payout address of this home", k);
 }
@@ -652,9 +651,9 @@ static bool second_ok(const sess *s, const uint8_t *raw, size_t n, btc_tx *b)
     if (!btc_tx_parse(b, raw, n) || b->n_in != 2 || b->n_out != 3) return false;
     const uint8_t *first = b->in[0].prev_txid;
     const bool ours = p && (p->paid_at || p->second_len) ? !memcmp(first, p->first, 32)
-                    : s->me == t->first || (b->out[s->me].script_len == c->pay_len && !memcmp(b->out[s->me].script, c->pay_spk, c->pay_len));
+                    : s->me == t->f || (b->out[s->me].script_len == c->pay_len && !memcmp(b->out[s->me].script, c->pay_spk, c->pay_len));
     return ours && b->in[0].prev_vout == 0 && !memcmp(b->in[1].prev_txid, first, 32) && b->in[1].prev_vout == 1 &&
-           btc_verify_p2pkh(b, 0, t->puzzle_spk, BTC_P2PKH_LEN) && btc_verify_p2pkh(b, 1, t->coin_spk[t->first], BTC_P2PKH_LEN);
+           btc_verify_p2pkh(b, 0, t->puzzle_spk, BTC_P2PKH_LEN) && btc_verify_p2pkh(b, 1, t->coin_spk[t->f], BTC_P2PKH_LEN);
 }
 
 /* the second transaction of this pair, signed, kept by the caller (on disk) before it goes to the chain: a restart then finds it */
@@ -796,7 +795,7 @@ static session_result paid(sess *s, const uint8_t aid[32], const btc_tx *b, bool
         return snprintf(s->why, s->whylen, k ? "the chain does not say whether the second transaction is in a block: a later session settles it"
                                              : "the first transaction was spent, but not by the second: nothing was paid"), SESSION_FAILED;
     (void)limit_payout(s, -1);
-    sweep_tiny(s);                                              /* the tiny coins of the tries before this one */
+    reclaim_tiny(s);                                              /* the tiny coins of the tries before this one */
     snprintf(s->why, s->whylen, "paid: %s BTC to the payout address of this home", btc_amount(b->out[s->me].value, v));
     dbg("session %s: %s", s->tag, s->why);
     if (!p) return SESSION_PAID;
@@ -829,11 +828,11 @@ session_result session_run(const session_cfg *c, char *why, size_t whylen)
      * the address, also after a payout: coins that came since */
     if (!swap_second(&s) || !fees(&s) || !settle(&s)) return SESSION_FAILED;
     const bool was_paid = c->paid && c->paid->paid_at;
-    sweep_tiny(&s);
+    reclaim_tiny(&s);
     /* the first transaction: the coins of the puzzle back to its address, and the tiny coins */
     payout_coin coins[SESSION_COINS_MAX];
     btc_tx a, b, x;
-    int unseen, nc = coins_of(&s, s.t.puzzle_spk, c->prizes, c->nprizes, coins, &unseen);   /* a scan of its address, and its named coins */
+    int unseen, nc = coins_of(&s, s.t.puzzle_spk, c->named, c->nnamed, coins, &unseen);   /* a scan of its address, and its named coins */
     if (!payout_first(&s.t, coins, (size_t)nc, &a)) {           /* no coin, or only dust: nothing a payout takes */
         if (unseen) return stop(&s, "the chain does not answer about the coins of the puzzle address"), SESSION_FAILED;
         if (was_paid) return stop(&s, "paid before: nothing new is at the puzzle address"), SESSION_PAID;

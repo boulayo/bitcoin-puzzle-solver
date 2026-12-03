@@ -28,7 +28,7 @@ typedef struct {
 typedef struct {
     void *ctx;
     /* the confirmed coins of a P2PKH script, their values verified from the transactions that made them; -1 when the chain cannot be asked */
-    int (*coins)(void *ctx, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max);
+    int (*scan)(void *ctx, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max);
     bool (*broadcast)(void *ctx, const uint8_t *raw, size_t n);   /* true when the chain has the transaction, sent now or before */
     /* the confirmations of an output: -1 spent in a block or unknown, 0 in the mempool, n in the n-th block from the top; -2 when the chain
      * did not answer (never taken for spent: F would not cancel). A spend that is not in a block does not count: it can still leave the
@@ -50,13 +50,13 @@ typedef struct {
     int (*spender)(void *ctx, const uint8_t txid[32], uint32_t vout, uint8_t *raw, size_t cap, size_t *len);
 } session_chain;
 
-#define SESSION_PRIZES_MAX 16               /* the named coins of a puzzle address (prize= of the network file, data/prizes.csv) */
+#define SESSION_NAMED_MAX 16               /* the named coins of a puzzle address (prize= of the network file, data/prizes.csv) */
 #define SESSION_COINS_MAX 64                /* the coins of an address a session looks at */
 
 /* The coins of a P2PKH script, for the session and for a sweep alike: the largest of a scan of it and, of the named ones (at most
- * SESSION_PRIZES_MAX; their values are the chain's), those the scan did not list, each looked up alone (coin). The scan of a node fails
+ * SESSION_NAMED_MAX; their values are the chain's), those the scan did not list, each looked up alone (coin). The scan of a node fails
  * when the address holds thousands of coins of dust, and the servers of a light chain may all hide a coin from theirs: the named coins
- * are found all the same. Into out (max entries, SESSION_PRIZES_MAX of them for the named coins); returns how many. *unseen: what the
+ * are found all the same. Into out (max entries, SESSION_NAMED_MAX of them for the named coins); returns how many. *unseen: what the
  * chain did not answer about (the scan, each named coin): 0 when the coins are all it has of the script. */
 int session_coins(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *named, int nnamed, payout_coin *out,
                   int max, int *unseen);
@@ -101,8 +101,8 @@ typedef struct {
     size_t pay_len;
     uint64_t min_feerate, max_feerate;      /* the fee rate this home proposes is twice the estimate of its chain, within these (satoshis
                                              * per 1000 virtual bytes); the higher of the two homes is taken, and one above max ends the session */
-    payout_coin prizes[SESSION_PRIZES_MAX]; /* the named coins of the puzzle address: the prize= outpoints of the network file */
-    int nprizes;
+    payout_coin named[SESSION_NAMED_MAX];   /* the named coins of the puzzle address: the prize= outpoints of the network file */
+    int nnamed;
     const char *pzsign;                    /* the signer */
     const char *pzsign_log;                 /* where its messages go (NULL: where pzpeer's go) */
     session_limit *limit;                   /* NULL: no limit (tests) */

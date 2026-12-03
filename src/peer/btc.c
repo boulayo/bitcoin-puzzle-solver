@@ -6,7 +6,6 @@
 #include "sys.h"
 #include <pzcore/address.h>
 #include <pzcore/hash.h>
-#include <pzcore/seal.h>
 #include <secp256k1.h>
 #include <stdio.h>
 #include <stdlib.h>

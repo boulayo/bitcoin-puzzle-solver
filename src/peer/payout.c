@@ -38,8 +38,8 @@ size_t payout_largest(payout_coin *coins, size_t n, size_t max, uint64_t least)
 /* the output of F's cancel and its fee at a rate, for a cancel of n tiny coins */
 static uint64_t cancel_out(const payout_terms *t, size_t n, uint64_t rate, btc_out *out)
 {
-    *out = (btc_out){.script_len = (uint8_t)t->pay_len[t->first]};
-    memcpy(out->script, t->pay_spk[t->first], t->pay_len[t->first]);
+    *out = (btc_out){.script_len = (uint8_t)t->pay_len[t->f]};
+    memcpy(out->script, t->pay_spk[t->f], t->pay_len[t->f]);
     return btc_fee(btc_vsize_p2pkh(n, out, 1), rate);
 }
 
@@ -53,7 +53,7 @@ static bool second_values(const payout_terms *t, uint64_t all, uint64_t v[3])
     const uint64_t fee = btc_fee(btc_vsize_p2pkh(2, out, 3), t->feerate);
     if (!t->author_len || t->author_pct > 50 || all < fee) return false;
     const uint64_t left = all - fee, cut = left * t->author_pct / 100, half = (left - cut) / 2;   /* left: below 2^51 */
-    v[t->first] = half, v[1 - t->first] = left - cut - half, v[2] = cut;
+    v[t->f] = half, v[1 - t->f] = left - cut - half, v[2] = cut;
     return half >= BTC_DUST && cut >= BTC_DUST;
 }
 
@@ -80,13 +80,13 @@ bool payout_first(const payout_terms *t, const payout_coin *coins, size_t n, btc
     btc_out out[2] = {{0}};                                     /* the outputs as they will be, for the size */
     for (int k = 0; k < 2; k++) {
         out[k].script_len = BTC_P2PKH_LEN;
-        memcpy(out[k].script, k ? t->coin_spk[t->first] : t->puzzle_spk, BTC_P2PKH_LEN);
+        memcpy(out[k].script, k ? t->coin_spk[t->f] : t->puzzle_spk, BTC_P2PKH_LEN);
     }
     const uint64_t fee = btc_fee(btc_vsize_p2pkh(tx->n_in, out, 2), t->feerate);
     uint64_t v[3];                                              /* the prize must stay larger than a tiny coin, and pay the second */
     if (!tx->n_in || total < fee + 2 * tiny || !second_values(t, total - fee, v)) return false;
     return btc_tx_add_out(tx, total - fee - tiny, t->puzzle_spk, BTC_P2PKH_LEN) &&
-           btc_tx_add_out(tx, tiny, t->coin_spk[t->first], BTC_P2PKH_LEN);
+           btc_tx_add_out(tx, tiny, t->coin_spk[t->f], BTC_P2PKH_LEN);
 }
 
 /* the second transaction: outputs 0 and 1 of the first (txid), worth all, to the payout addresses and the author of t. Its inputs signal
@@ -122,14 +122,14 @@ bool payout_bump(const payout_terms *t, const btc_tx *second, uint64_t all, btc_
 bool payout_cancel(const payout_terms *t, const btc_tx *first, btc_tx *tx)
 {
     payout_coin c = {.vout = 1, .value = first->out[1].value};
-    return btc_tx_txid(first, c.txid) && payout_sweep(t, &c, 1, tx);
+    return btc_tx_txid(first, c.txid) && payout_reclaim(t, &c, 1, tx);
 }
 
-bool payout_sweep(const payout_terms *t, const payout_coin *coins, size_t n, btc_tx *tx)
+bool payout_reclaim(const payout_terms *t, const payout_coin *coins, size_t n, btc_tx *tx)
 {
     btc_out out;
     uint64_t all = 0;
-    bool ok = n && n <= BTC_MAX_IN && t->pay_len[t->first] <= BTC_SPK_MAX;
+    bool ok = n && n <= BTC_MAX_IN && t->pay_len[t->f] <= BTC_SPK_MAX;
     btc_tx_init(tx);
     for (size_t i = 0; ok && i < n; i++) all += coins[i].value, ok = btc_tx_add_in(tx, coins[i].txid, coins[i].vout, BTC_SEQUENCE_FINAL);
     const uint64_t fee = ok ? cancel_out(t, n, t->feerate, &out) : 0;

@@ -236,14 +236,14 @@ static void set_target(const opts_t *o, campaign_cfg *c)
         if (pz_address_to_hash160(db->address, hd) && memcmp(hd, c->target_h160, 20) != 0)
             pz_log(PZ_LOG_WARN, "the given target is not the one of puzzle %d in the database (%s): using the given one", db->n, db->address);
     }
-    const char *retired = o->puzzle ? puzzle_retired_address(o->puzzle) : NULL;
-    if (!have_target && retired) {
+    const char *withdrawn = o->puzzle ? puzzle_withdrawn_address(o->puzzle) : NULL;
+    if (!have_target && withdrawn) {
         /* puzzles 161..256: the address is known, the funds are gone */
-        pz_address_to_hash160(retired, c->target_h160);
-        pz_strlcpy(c->address, retired, sizeof c->address);
+        pz_address_to_hash160(withdrawn, c->target_h160);
+        pz_strlcpy(c->address, withdrawn, sizeof c->address);
         have_target = true;
-        pz_log(PZ_LOG_WARN, "puzzle %d was emptied by the creator in 2017 (block 475240): address %s holds no "
-               "funds, the search is only an exercise (and with 2^%d keys it cannot finish)", o->puzzle, retired, o->puzzle - 1);
+        pz_log(PZ_LOG_WARN, "puzzle %d was withdrawn by the creator in 2017 (block 475240): address %s holds no "
+               "funds, the search is only an exercise (and with 2^%d keys it cannot finish)", o->puzzle, withdrawn, o->puzzle - 1);
     }
     if (!have_target) pz_die("a target is required: --address or --pubkey");
     if (!c->address[0]) pz_hash160_to_address(c->target_h160, c->address, sizeof c->address);
@@ -429,7 +429,7 @@ static void check_options_for_campaign(const opts_t *o, const campaign_cfg *c, c
 /* ---- encrypting the key that is found (docs/USAGE.md, "Encrypting the key") ---- */
 
 /* Core dumps and same-user ptrace off, once: the plain key is in memory for a moment when it is found, and the password while it is typed. */
-void harden_process(void)
+static void harden_process(void)
 {
     static bool done;
     if (done) return;

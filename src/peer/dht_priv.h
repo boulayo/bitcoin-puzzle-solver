@@ -261,7 +261,6 @@ uint64_t dht_republish(dht *d, bool all);
 /* dht_alert.c */
 /* SHA256("pznet1/mbox" || owner): the mailboxes of an owner are the DHT_KSTORE nodes closest to it. */
 void dht_mbox_key(const uint8_t owner[32], uint8_t k[32]);
-bool owner_ok(const dht *d, const record *r);
 bool pair_ok(const dht *d, const record *a, const record *b);
 bool alert_in(dht *d, const record *a, const record *b, const uint8_t *proof, const net_addr *from);
 extern const uint8_t CUSTODY_NONCE[32];

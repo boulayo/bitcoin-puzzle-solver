@@ -245,7 +245,7 @@ static void test_limits(void)
 /* Copies of a point planted under other identities before its owner's record (a custodian that saw that record can plant them at the
  * other custodians). With STORE_X_OWNERS - 1 the record is the last owner of a full x, and the next owner of the point is told of it,
  * the newest first; with STORE_X_OWNERS it is refused, then kept once its owner proved it, and told first too. Those proved go past the
- * cap up to twice as many owners. Before, the next owner was told of the copies only (the first seven), for ever. */
+ * cap up to twice as many owners. Told the first owners only, the next owner would hear of the copies alone, for ever. */
 static void test_planted(void)
 {
     char err[200], label[32];
@@ -377,7 +377,7 @@ static bool has_pair(const mbox_pair *p, int n, const record *a, const record *b
 }
 
 /* A crash that lost the line of an owner in PATH.owners but kept its entry: the entry names nobody, and a new owner does not take its
- * number (before, it did, and the entry became the new owner's record) */
+ * number (the entry would become the new owner's record) */
 static void test_lost_owner(void)
 {
     char err[200], opath[256];
@@ -476,7 +476,7 @@ static void test_mbox(void)
     CHECK(mbox_get(m, ida.xonly, pairs, 4) == 1 && has_pair(pairs, 1, &a, &d1));   /* the pair of a with c went: c had too many */
     mbox_free(m);
     /* Whoever holds one point pairs it with records under any names, a's among them, but only at its x: a flood of such pairs pushes out
-     * its own, of a and of all, not the real pair of a, nor that of c and d (before, the oldest went: both) */
+     * its own, of a and of all, not the real pair of a, nor that of c and d (dropping the oldest would lose both) */
     uint8_t xf[32];
     point_x("m5", xf);
     const record c2 = make(&idc, 1, x2), d2 = make(&idd, 0, x2);

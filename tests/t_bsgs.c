@@ -4,10 +4,7 @@
 #include "../src/envopts.h"
 #include "../src/bsgs_priv.h"
 #include "../src/platform.h"
-#include <pzcore/hash.h>
 #include <unistd.h>
-#include <fcntl.h>
-#include <sys/stat.h>
 #include <pthread.h>
 
 static int fails;

@@ -201,7 +201,7 @@ bool netfile_parse(const char *text, netfile *nf, char *err, size_t errlen)
     return true;
 }
 
-bool netfile_load(const char *path, netfile *nf, char *err, size_t errlen)
+static bool netfile_load(const char *path, netfile *nf, char *err, size_t errlen)
 {
     FILE *f = fopen(path, "rb");
     if (!f) {

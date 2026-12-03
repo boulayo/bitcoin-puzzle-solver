@@ -12,7 +12,7 @@
 
 #define SIGNER_FRAME_MAX (1u << 20)     /* the limit of pzsign */
 
-enum { SIGNER_JOB = 0x01, SIGNER_IN = 0x02, SIGNER_OUT = 0x81, SIGNER_RESULT = 0x82, SIGNER_ERROR = 0x83, SIGNER_UNPAID = 0x84 };
+enum { SIGNER_JOB = 0x01, SIGNER_IN = 0x02, SIGNER_OUT = 0x81, SIGNER_RESULT = 0x82, SIGNER_ERROR = 0x83, SIGNER_NO_SIGNATURES = 0x84 };
 
 typedef struct {
     sys_proc proc;
@@ -36,7 +36,7 @@ void signer_stop(signer *s);
 #define SIGNER_JOB_MAX (166 + 32 * SIGNER_DIGESTS_MAX)
 
 /* The job of a signing (signer/README.md): party i; p1, the party that gets the signatures first and gives them to the other (S of a
- * session, the partner of the party `first` of payout_terms); the id of the signing; the own piece; the two public pieces and the key
+ * session, the partner of party f of payout_terms); the id of the signing; the own piece; the two public pieces and the key
  * (compressed); 1 to SIGNER_DIGESTS_MAX digests. Written to out; returns its length. It holds the secret piece: the caller wipes it
  * (pz_secure_zero) once sent. The answer (0x82) is r || s of each digest. */
 size_t signer_job(uint8_t out[SIGNER_JOB_MAX], int i, int p1, const uint8_t id[32], const uint8_t piece[32], const uint8_t pub[2][33],

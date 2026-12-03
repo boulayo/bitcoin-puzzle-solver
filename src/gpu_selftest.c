@@ -244,7 +244,7 @@ static bool test_kang_one(gpu_session *s, unsigned R, u64 dp_mask, int ROUNDS, u
             uint32_t ref[KANG_STATE_WORDS];
             pack_state(ref, w2, i);
             if (memcmp(ref, back + (size_t)i * KANG_STATE_WORDS, KANG_STATE_WORDS * 4) != 0) {
-                rt_log(PZ_LOG_ERR, "GPU kangaroo self-test: state of kangaroo %d differs from the CPU", i);
+                rt_log(PZ_LOG_ERR, "GPU kangaroo self-test: state of walker %d differs from the CPU", i);
                 ok = false;
                 s->mismatch = true;
             }
@@ -555,6 +555,9 @@ int gpu_selftest(void)
         gpu_session_release(s);
         free(s);
     }
-    if (!tested) pz_result_line("GPU", "none found%s%s. To try an OpenCL CPU device set PZ_OPENCL_ALL=1", note[0] ? ": " : "", note);
+    if (!tested) {
+        pz_result_line("GPU", "none found");
+        pz_printf_wrap(stdout, 4, "    %s%sPZ_OPENCL_ALL=1 tries an OpenCL CPU device.\n", note, note[0] ? ". " : "");
+    }
     return fails;
 }

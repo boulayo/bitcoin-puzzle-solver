@@ -1999,7 +1999,7 @@ puzzle 71 then came in and are the ground truth it is checked against.
   hash, whose 16 lanes are one chain of 64 + 80 rounds; two batches interleaved at the instruction level would need 32 registers for the states
   alone. GPU: fewer ALU-pipe instructions in the hash (1909 of 2230 per key); the SHA-256 message schedule is 48 × 11 operations of that pipe per
   key, the RIPEMD-160 lines 160 × 7, both at the minimum of their expressions. Neither is a table or a constant (10.4). What a laptop user can do
-  today is in USAGE 8: `--gpu 0`, `-t`, `--prio-gpu`, `--limit`, `--retune`; the heat budget decides the rest.
+  today is in USAGE 8: `--gpu 0`, `-t`, `PZ_PRIO_GPU`, `--limit`, `--retune`; the heat budget decides the rest.
 
 ### 10.6 Cycles per key and per step: where the latency is (after 1.15.1)
 

@@ -324,11 +324,11 @@ static bool write_found_plain(run_ctx *r)
     n += snprintf(buf + n, sizeof buf - (size_t)n,
         "private key hex: 0x%s\n"
         "WIF compressed:  %s\n"
-        "public key:      %s\n"
-        "campaign seed:   %s\n"
+        "public key:\n%s\n"                                      /* 66 and 64 digits: on a line of their own, within 80 columns */
+        "campaign seed:%s%s\n"
         "version:         %s\n\n"
         "KEEP THIS FILE IN A SAFE PLACE and move the funds as soon as possible.\n",
-        hx, wif, pk, seed, PZ_VERSION);
+        hx, wif, pk, r->cfg.net ? "   " : "\n", seed, PZ_VERSION);
     const bool ok = found_save(r, buf, (size_t)n);
     pz_secure_zero(hx, sizeof hx);
     pz_secure_zero(wif, sizeof wif);

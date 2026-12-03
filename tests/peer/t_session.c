@@ -136,7 +136,7 @@ static bool ch_broadcast(void *c, const uint8_t *raw, size_t n)
     return btc_tx_parse(&tx, raw, n) && ch_take(&tx);
 }
 
-static int ch_coins(void *c, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max)
+static int ch_scan(void *c, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max)
 {
     (void)c;
     int n = 0;
@@ -213,11 +213,11 @@ typedef struct {
     const uint8_t *behind;             /* the txid of a coin its scan does not list yet (a chain a block behind) */
 } flaky;
 
-static int fl_coins(void *c, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max)
+static int fl_scan(void *c, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max)
 {
     flaky *f = c;
     if (f->slow_ms) usleep((useconds_t)f->slow_ms * 1000);
-    int n = f->scan_fails ? -1 : f->in.coins(f->in.ctx, spk, out, max);
+    int n = f->scan_fails ? -1 : f->in.scan(f->in.ctx, spk, out, max);
     for (int i = 0; i < n; i++)
         if (f->behind && !memcmp(out[i].txid, f->behind, 32)) out[i--] = out[--n];
     return n;
@@ -321,7 +321,7 @@ static uint64_t balance(const uint8_t spk[BTC_P2PKH_LEN])
         CHECK(rpc_client(&c));
         mine(&c, 1);                                            /* what is in the mempool, confirmed first */
         const session_chain ch = chain_rpc_iface(&cr);
-        const int n = ch.coins(ch.ctx, spk, coins, 64);
+        const int n = ch.scan(ch.ctx, spk, coins, 64);
         for (int i = 0; i < n; i++) v += coins[i].value;
         btc_rpc_done(&c);
         return v;
@@ -348,7 +348,7 @@ static void fund(const uint8_t spk[BTC_P2PKH_LEN], const uint8_t txid_seed[32])
         const session_chain ch = chain_rpc_iface(&cr);
         payout_coin pc[2];
         int there = 0;
-        for (int k = 0; k < 20 && there < 1; k++) mine(&c, 1), there = ch.coins(ch.ctx, spk, pc, 2);
+        for (int k = 0; k < 20 && there < 1; k++) mine(&c, 1), there = ch.scan(ch.ctx, spk, pc, 2);
         CHECK(there == 1);
         btc_rpc_done(&c);
         return;
@@ -785,7 +785,7 @@ static void run_case(const tcase *tc, const char *bin)
             CHECK(rpc_client(&rpcs[i]));
             crpc[i] = (chain_rpc){.rpc = &rpcs[i], .chain = BTC_REGTEST};
             chn[i].in = chain_rpc_iface(&crpc[i]);
-        } else chn[i].in = (session_chain){i ? (void *)1 : NULL, ch_coins, ch_broadcast, ch_conf, ch_height, ch_feerate, ch_coin, ch_ready, true,
+        } else chn[i].in = (session_chain){i ? (void *)1 : NULL, ch_scan, ch_broadcast, ch_conf, ch_height, ch_feerate, ch_coin, ch_ready, true,
                                            tc->node ? NULL : ch_spender};   /* a node has no call for the spender of an output */
         chn[i].lost = tc->lost_heights, chn[i].frozen = tc->frozen, chn[i].scan_fails = tc->scan_fails, chn[i].at = 0, chn[i].behind = NULL;
         chn[i].refuse = i == S_home ? tc->refuse_s : 0, chn[i].stop_at_second = i == S_home && tc->restart_s;
@@ -795,8 +795,8 @@ static void run_case(const tcase *tc, const char *bin)
         g->block_ms = i == S_home && tc->restart_s ? 10 : tc->block_ms;   /* a stopped chain ends S's waits soon */
         if (!tc->taken) {                                       /* the prize, as a line of the network file gives it */
             payout_coin pc[64];
-            CHECK(chn[i].in.coins(chn[i].in.ctx, puzzle_spk, pc, 64) == 1);
-            g->prizes[0] = pc[0], g->nprizes = 1;
+            CHECK(chn[i].in.scan(chn[i].in.ctx, puzzle_spk, pc, 64) == 1);
+            g->named[0] = pc[0], g->nnamed = 1;
         }
         g->chan = &chan[i];
         g->timeout_ms = 6000, g->poll_ms = 50, g->cancel_blocks = tc->cancel_blocks ? tc->cancel_blocks : 3, g->alive_ms = 1;
@@ -828,7 +828,7 @@ static void run_case(const tcase *tc, const char *bin)
             snprintf(bl, sizeof bl, "%s dust %d", label, j), hashed(bl, id);
             add_utxo(id, 0, 1000, (const uint8_t[]){0x6a}, 1, chain.tip);
             chain.u[chain.n - 1].spent = true, memcpy(chain.u[chain.n - 1].by, by, 32);
-            add_utxo(id, 1, j ? 546 : 10000, coin_spk, BTC_P2PKH_LEN, chain.tip);
+            add_utxo(id, 1, j ? BTC_DUST : 10000, coin_spk, BTC_P2PKH_LEN, chain.tip);
         }
     }
     pthread_mutex_unlock(&chain.mu);
@@ -848,7 +848,7 @@ static void run_case(const tcase *tc, const char *bin)
     session_chain ifc[2];
     for (int i = 0; i < 2; i++) {
         if (tc->hidden) chn[i].hidden = f_coin;
-        ifc[i] = (session_chain){&chn[i], fl_coins, fl_broadcast, fl_conf, fl_height, fl_feerate, fl_coin, fl_ready, !tc->node,
+        ifc[i] = (session_chain){&chn[i], fl_scan, fl_broadcast, fl_conf, fl_height, fl_feerate, fl_coin, fl_ready, !tc->node,
                                  chn[i].in.spender ? fl_spender : NULL};
         h[i].cfg.chain = &ifc[i];
     }
@@ -992,7 +992,7 @@ static void run_copied(const char *bin, unsigned terms)
     queue q[2] = {{.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER}, {.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER}};
     end e[2] = {{.in = &q[0], .out = &q[1]}, {.in = &q[1], .out = &q[0]}};
     session_chan chan = {&e[0], q_send, q_recv};
-    session_chain chn = {NULL, ch_coins, ch_broadcast, ch_conf, ch_height, ch_feerate, ch_coin, ch_ready, true, ch_spender};
+    session_chain chn = {NULL, ch_scan, ch_broadcast, ch_conf, ch_height, ch_feerate, ch_coin, ch_ready, true, ch_spender};
     session_cfg *g = &h.cfg;
     memset(g, 0, sizeof *g);
     g->ctx = ctx, g->net = &net, g->identity = &h.id, g->mine = mine, g->theirs = theirs;
@@ -1079,7 +1079,7 @@ int main(void)
         {.name = "limit of the payouts of the home reached", .expect = NOTHING, .pays = 10, .why = "payouts of this home on this network"},
         /* a coin came to the address in a block that one home's chain does not have yet: both pay the coins they both see */
         {.name = "a chain a block behind the other", .expect = PAYOUT, .behind = true, .memory = true},
-        /* dust at F's coin key, as output 1 of transactions whose output 0 is spent: F still sweeps its tiny coin of an earlier try */
+        /* dust at F's coin key, as output 1 of transactions whose output 0 is spent: F still takes back its tiny coin of an earlier try */
         {.name = "dust at the coin key of F", .expect = PAYOUT, .tiny_dust = true, .fee = 10000, .memory = true},
         /* the one that hangs was sent messages and counts a failure; the other never got one and counts none (a partner that is gone) */
         {.name = "a pzsign that hangs", .expect = NOTHING, .bin = {hang, flood}, .fails_F = 1, .fails_S = 1, .silent0 = true},

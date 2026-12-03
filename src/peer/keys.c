@@ -2,7 +2,6 @@
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* keys.c - the keys of a home (see keys.h). */
 #include "keys.h"
-#include "btc.h"
 #include "sys.h"
 #include <pzcore/hash.h>
 #include <pzcore/seal.h>

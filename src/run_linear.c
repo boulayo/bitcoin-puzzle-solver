@@ -4,12 +4,10 @@
 #include "run.h"
 #include "platform.h"
 #include "gpu.h"
-#include <pzcore/hash.h>
 #include "bench_tg.h"
 #include "outfmt.h"
 #include "campaign.h"
 #include <unistd.h>
-#include <time.h>
 
 typedef struct {
     run_ctx *r;

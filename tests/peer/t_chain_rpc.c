@@ -12,7 +12,6 @@
 #include <pthread.h>
 #include <stdbool.h>
 #include <sys/socket.h>
-#include <time.h>
 #include <unistd.h>
 
 #ifndef MSG_NOSIGNAL
@@ -238,7 +237,7 @@ static char *scan_result(int n, unsigned long long (*value)(int), const char *(*
     return r;
 }
 
-static unsigned long long dust_then_prize(int k) { return k == 99 ? 100000000ull : 546 + (unsigned)k; }
+static unsigned long long dust_then_prize(int k) { return k == 99 ? 100000000ull : BTC_DUST + (unsigned)k; }
 static unsigned long long three(int k) { return 10000ull * (unsigned)(k + 1); }
 static const char *other_spk(int k) { return k == 1 ? "0014751e76e8199196d454941c45d1b3a323f1433bd6" : SPK_HEX; }
 static bool coinbase_all(int k) { (void)k; return true; }
@@ -251,13 +250,13 @@ static void test_coins(void)
     /* 99 tiny coins first, the prize last: on a pruned node, from the values of the scan, the prize among them */
     unspents = scan_result(100, dust_then_prize, NULL, NULL, NULL);
     start(ans_pruned, BTC_REGTEST);
-    int n = CH.coins(CH.ctx, SPK, pc, 64);
+    int n = CH.scan(CH.ctx, SPK, pc, 64);
     CHECK(n == 64);
     int prize = -1;
     for (int k = 0; k < n; k++)
         if (pc[k].value == 100000000) prize = k;
     CHECK(prize >= 0 && pc[prize].txid[0] == 100 && pc[prize].vout == 1);
-    for (int k = 0; k < n; k++) CHECK(pc[k].value == 100000000 || pc[k].value >= 546 + 99 - 63);   /* the 63 largest of the others */
+    for (int k = 0; k < n; k++) CHECK(pc[k].value == 100000000 || pc[k].value >= BTC_DUST + 99 - 63);   /* the 63 largest of the others */
     CHECK(called("scantxoutset "));   /* nothing else: the node's values are the chain's */
     CHECK(strstr(N.calls, "getrawtransaction") == NULL);
     btc_rpc_done(&R);
@@ -267,21 +266,21 @@ static void test_coins(void)
     unspents = scan_result(3, three, other_spk, NULL, NULL);
     busy_scans = 2;
     start(ans_pruned, BTC_REGTEST);
-    n = CH.coins(CH.ctx, SPK, pc, 64);
+    n = CH.scan(CH.ctx, SPK, pc, 64);
     CHECK(n == 2 && pc[0].value + pc[1].value == 40000);   /* the second coin is of another script: not taken */
     CHECK(called("scantxoutset scantxoutset scantxoutset "));
     btc_rpc_done(&R);
     /* room for one: the largest */
     busy_scans = 0;
     start(ans_pruned, BTC_REGTEST);
-    CHECK(CH.coins(CH.ctx, SPK, pc, 1) == 1 && pc[0].value == 30000);
+    CHECK(CH.scan(CH.ctx, SPK, pc, 1) == 1 && pc[0].value == 30000);
     btc_rpc_done(&R);
     free(unspents);
 
     /* coinbase coins: spendable 100 blocks after theirs, the next block being the tip + 1 */
     unspents = scan_result(3, three, NULL, coinbase_all, heights);
     start(ans_pruned, BTC_REGTEST);
-    n = CH.coins(CH.ctx, SPK, pc, 64);
+    n = CH.scan(CH.ctx, SPK, pc, 64);
     CHECK(n == 1 && pc[0].value == 20000);
     btc_rpc_done(&R);
     free(unspents);

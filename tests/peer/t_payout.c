@@ -31,7 +31,7 @@ int main(void)
 {
     ctx = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
     uint8_t puzzle[32], coin[2][32];
-    payout_terms t = {.feerate = 2000, .first = 1};             /* 2 sat/vB */
+    payout_terms t = {.feerate = 2000, .f = 1};             /* 2 sat/vB */
     key("puzzle", puzzle, t.puzzle_spk);
     key("coin 0", coin[0], t.coin_spk[0]);
     key("coin 1", coin[1], t.coin_spk[1]);
@@ -111,10 +111,10 @@ int main(void)
     /* F's tiny coins of earlier tries, together: one output, the fee of their inputs off; not when they do not pay it */
     payout_coin tiny[2] = {{.vout = 1, .value = PAYOUT_TINY_MIN}, {.vout = 1, .value = PAYOUT_TINY_MIN}};
     tiny[1].txid[0] = 1;
-    CHECK(payout_sweep(&t, tiny, 2, &c) && c.n_in == 2 && c.n_out == 1 && !memcmp(c.out[0].script, t.pay_spk[1], t.pay_len[1]));
-    CHECK(c.out[0].value > 2 * PAYOUT_TINY_MIN - 2000 && c.out[0].value < 2 * PAYOUT_TINY_MIN && !payout_sweep(&t, tiny, 0, &c));
+    CHECK(payout_reclaim(&t, tiny, 2, &c) && c.n_in == 2 && c.n_out == 1 && !memcmp(c.out[0].script, t.pay_spk[1], t.pay_len[1]));
+    CHECK(c.out[0].value > 2 * PAYOUT_TINY_MIN - 2000 && c.out[0].value < 2 * PAYOUT_TINY_MIN && !payout_reclaim(&t, tiny, 0, &c));
     tiny[0].value = tiny[1].value = 300;
-    CHECK(!payout_sweep(&t, tiny, 2, &c));
+    CHECK(!payout_reclaim(&t, tiny, 2, &c));
     /* refusal: nothing worth spending */
     CHECK(!payout_first(&t, coins, 2, &a2));
     /* a high fee rate makes the tiny coins larger: F's cancel always leaves at least its own fee and the dust limit */
@@ -128,7 +128,7 @@ int main(void)
      * and a partner F that proposes 4 times the other's rate gains little for it (it keeps its tiny coin when it stops the payout) */
     payout_terms push = hot;
     push.low_feerate = hot.feerate / 4;
-    CHECK(payout_first(&push, coins, 10, &ha) && payout_cancel(&push, &ha, &hc) && hc.out[0].value == 546);
+    CHECK(payout_first(&push, coins, 10, &ha) && payout_cancel(&push, &ha, &hc) && hc.out[0].value == BTC_DUST);
     push.low_feerate = hot.feerate / 4 * 3;
     CHECK(payout_tiny(&push) > ha.out[1].value && payout_tiny(&push) < payout_tiny(&hot));
     /* a first transaction only when its prize pays for the second: at 25 sat/vB with P2PKH payouts the second needs more than a tiny coin */

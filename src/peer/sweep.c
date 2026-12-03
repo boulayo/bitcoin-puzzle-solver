@@ -24,7 +24,7 @@ const char *sweep_tx(const session_chain *ch, const uint8_t sec[32], const payou
                      const payout_terms *author, sweep_info *info)
 {
     uint8_t spk[BTC_P2PKH_LEN], op[SWEEP_MAX_IN * 36];
-    payout_coin coins[SWEEP_MAX_IN + 1 + SESSION_PRIZES_MAX];   /* one more than it takes: it knows when it leaves some */
+    payout_coin coins[SWEEP_MAX_IN + 1 + SESSION_NAMED_MAX];   /* one more than it takes: it knows when it leaves some */
     btc_tx outs;
     int unseen;
     btc_tx_init(&outs);
@@ -61,41 +61,30 @@ const char *sweep_tx(const session_chain *ch, const uint8_t sec[32], const payou
 }
 
 /* the named coins of the address of a key, from the table of the program (data/prizes.csv): those of the open puzzle it is the key of */
-static int named_coins(const uint8_t spk[BTC_P2PKH_LEN], payout_coin out[SESSION_PRIZES_MAX])
+static int named_coins(const uint8_t spk[BTC_P2PKH_LEN], payout_coin out[SESSION_NAMED_MAX])
 {
     uint8_t h160[20], a[20];
     int n = 0;
     (void)btc_script_is_p2pkh(spk, BTC_P2PKH_LEN, h160);
     for (int i = 0; i < PZ_NUM_PUZZLES; i++)
         if (pz_address_to_hash160(PZ_PUZZLES[i].address, a) && !memcmp(a, h160, 20))
-            for (const puzzle_prize *z = PZ_PRIZES; z->n && n < SESSION_PRIZES_MAX; z++)
+            for (const puzzle_prize *z = PZ_PRIZES; z->n && n < SESSION_NAMED_MAX; z++)
                 if (z->n == PZ_PUZZLES[i].n && btc_hash_from_hex(z->txid, out[n].txid)) out[n++].vout = z->vout;
     return n;
 }
 
 /* ---- the terminal ---- */
 
-#define COLS 80
-
-/* A message, wrapped between its words at COLS columns, the lines after the first indented by two. A word that does not fit (a txid, a
- * path) is on a line of its own. */
-static void say(FILE *f, const char *fmt, ...) __attribute__((format(SYS_PRINTF, 2, 3)));
-static void say(FILE *f, const char *fmt, ...)
+/* a message on stdout, wrapped (home_wrap), the lines after the first indented by two */
+static void out(const char *fmt, ...) __attribute__((format(SYS_PRINTF, 1, 2)));
+static void out(const char *fmt, ...)
 {
     char text[1200];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(text, sizeof text, fmt, ap);
     va_end(ap);
-    int col = 0;
-    for (const char *w = text; *w;) {
-        const int n = (int)strcspn(w, " ");
-        if (col > 2 && col + 1 + n > COLS) col = fprintf(f, "\n  ") - 1;
-        else if (col) col += fprintf(f, " ");
-        col += fprintf(f, "%.*s", n, w);
-        w += n + (w[n] == ' ');
-    }
-    fputc('\n', f);
+    home_wrap(stdout, 2, text);
 }
 
 static const char USAGE[] =
@@ -129,7 +118,7 @@ static int bad(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(what, sizeof what, fmt, ap);
     va_end(ap);
-    say(stderr, "pzpeer sweep: %s (see 'pzpeer sweep --help')", what);
+    home_err("pzpeer sweep: %s (see 'pzpeer sweep --help')", what);
     return 2;
 }
 
@@ -140,7 +129,7 @@ static bool send_private(const char *url, const char *hex)
     const char *argv[] = {"curl", "-sS", "--max-time", "60", "-H", "Content-Type: application/json", "--data-binary", "@-", "-w", "\nHTTP %{http_code}\n", url, NULL};
     int to = -1, from = -1;
     const sys_proc p = sys_spawn(argv, NULL, &to, &from);
-    if (!p) return say(stderr, "cannot start curl: install it, or give the transaction to the pool by hand"), false;
+    if (!p) return home_err("cannot start curl: install it, or give the transaction to the pool by hand");
     const bool sent = sys_pipe_write(to, "{\"tx_hex\":\"", 11) && sys_pipe_write(to, hex, strlen(hex)) && sys_pipe_write(to, "\"}", 2);
     sys_pipe_close(to);
     char ans[2048];
@@ -151,12 +140,12 @@ static bool send_private(const char *url, const char *hex)
     int st = -1;
     (void)sys_proc_ended(p, true, &st);
     const bool ok = sent && st == 0 && strstr(ans, "\nHTTP 2") != NULL;
-    say(stdout, ok ? "The pool at %s took the transaction: wait for its block. Its answer:" : "The pool at %s did NOT take the transaction. Its answer:", url);
+    out(ok ? "The pool at %s took the transaction: wait for its block. Its answer:" : "The pool at %s did NOT take the transaction. Its answer:", url);
     for (char *line = ans, *end; *line; line = end + (*end != 0)) {   /* a line each, and nothing that would act on a terminal */
         end = line + strcspn(line, "\n");
         for (char *c = line; c < end; c++)
             if ((unsigned char)*c < 0x20 || (unsigned char)*c >= 0x7f) *c = '?';
-        if (end > line) say(stdout, "%.*s", (int)(end - line), line);
+        if (end > line) out("%.*s", (int)(end - line), line);
     }
     return ok;
 }
@@ -215,15 +204,15 @@ static int parse(int argc, char **argv, options *o)
 static int sweep(const options *o, const session_chain *ch, const chain_spv *light, const uint8_t sec[32], const uint8_t spk[BTC_P2PKH_LEN])
 {
     sweep_info si = {.rate = o->rate};
-    payout_coin named[SESSION_PRIZES_MAX];
+    payout_coin named[SESSION_NAMED_MAX];
     const char *no = sweep_tx(ch, sec, named, o->chain == BTC_MAIN ? named_coins(spk, named) : 0, o->to_spk, o->to_len, NULL, &si);
     if (no && light && light->unproven[0])
-        return say(stderr, "no transaction: %s. Left behind, that coin would go to whoever reads the public key in the transaction. Leave that"
-                           " server out (--electrum gives the others), or use a node of your own (--rpc)", light->unproven), 1;
-    if (no) return say(stderr, "no transaction: %s", no), 1;
+        return home_err("no transaction: %s. Left behind, that coin would go to whoever reads the public key in the transaction. Leave that"
+                        " server out (--electrum gives the others), or use a node of your own (--rpc)", light->unproven), 1;
+    if (no) return home_err("no transaction: %s", no), 1;
     char id[65], a[32], *hex = malloc(2 * si.len + 1);
     uint8_t txid[32];
-    if (!hex) return free(si.raw), say(stderr, "out of memory"), 1;
+    if (!hex) return free(si.raw), home_err("out of memory"), 1;
     btc_txid(si.raw, si.len, txid), btc_hash_to_hex(txid, id), pz_hex_encode(si.raw, si.len, hex);
     printf("coins:  %d, %s BTC\n", si.taken, btc_amount(si.total, a));
     printf("to:     %s\n", o->to);
@@ -232,14 +221,14 @@ static int sweep(const options *o, const session_chain *ch, const chain_spv *lig
     printf("txid:   %s\n\n%s\n\n", id, hex);
     static const char FIRST[] = "once this transaction shows the public key, whoever is first takes them";
     const int left = si.listed - si.taken;
-    if (left && si.taken == SWEEP_MAX_IN) say(stdout, "The address holds more coins than a standard transaction takes: the smallest stay there, and %s.", FIRST);
-    else if (left == 1) say(stdout, "1 coin worth less than its input at this rate is left where it is: %s.", FIRST);
-    else if (left) say(stdout, "%d coins worth less than their input at this rate are left where they are: %s.", left, FIRST);
+    if (left && si.taken == SWEEP_MAX_IN) out("The address holds more coins than a standard transaction takes: the smallest stay there, and %s.", FIRST);
+    else if (left == 1) out("1 coin worth less than its input at this rate is left where it is: %s.", FIRST);
+    else if (left) out("%d coins worth less than their input at this rate are left where they are: %s.", left, FIRST);
     if (!o->pool)
-        say(stdout, "NOT SENT. Give this transaction to a mining pool that takes private transactions, and wait for its block: pzpeer sweep"
-                    " --private does it, with the same options. Do not give it to a wallet, a block explorer or a node: in the public mempool it"
-                    " shows the public key, and with a key this short a program finds the private key from it in seconds and takes the coins"
-                    " with a transaction of its own.");
+        out("NOT SENT. Give this transaction to a mining pool that takes private transactions, and wait for its block: pzpeer sweep"
+            " --private does it, with the same options. Do not give it to a wallet, a block explorer or a node: in the public mempool it"
+            " shows the public key, and with a key this short a program finds the private key from it in seconds and takes the coins"
+            " with a transaction of its own.");
     const bool ok = !o->pool || send_private(o->pool, hex);
     free(hex), free(si.raw);
     return ok ? 0 : 1;
@@ -266,13 +255,13 @@ int sweep_main(int argc, char **argv)
     const bool key_ok = strlen(hex) == 64 && pz_unhex(hex, 64, sec) && btc_key_script(sec, spk);
     pz_secure_zero(hex, sizeof hex);
     if (!key_ok) {
-        say(stderr, "the key must be 64 hex digits on the standard input");
+        home_err("the key must be 64 hex digits on the standard input");
         goto done;
     }
     /* the chain: the node of the user, or Electrum servers whose answers are proven */
     if (o.rpc[0]) {
         if (!btc_rpc_init_arg(&rpc, o.rpc, o.cookie)) {
-            say(stderr, "--rpc: %s", rpc.err.msg);
+            home_err("--rpc: %s", rpc.err.msg);
             goto done;
         }
         ch = chain_rpc_iface(&node);
@@ -280,16 +269,16 @@ int sweep_main(int argc, char **argv)
         if (!home_own_dir(o.dir)) goto done;
         snprintf(headers, sizeof headers, "%s/headers.bin", o.dir);
         if (!(have_light = chain_spv_init(&light, o.chain, 0, NULL, o.servers, o.nservers, headers))) {
-            say(stderr, "no chain: give --rpc (a bitcoind of your own) or --electrum HOST:PORT");
+            home_err("no chain: give --rpc (a bitcoind of your own) or --electrum HOST:PORT");
             goto done;
         }
-        light.whole = btc_fee(BTC_P2PKH_IN_SIZE, o.rate ? o.rate : SWEEP_MIN_RATE) + 1;   /* what the sweep takes */
+        light.must_prove = btc_fee(BTC_P2PKH_IN_SIZE, o.rate ? o.rate : SWEEP_MIN_RATE) + 1;   /* what the sweep takes */
         if (!spv_tip(&light.headers, &tip))
-            say(stderr, "the block headers since block %llu are fetched from the servers into %s (the first time: minutes)",
-                (unsigned long long)light.headers.base, headers);
+            home_err("the block headers since block %llu are fetched from the servers into %s (the first time: minutes)",
+                     (unsigned long long)light.headers.base, headers);
         ch = chain_spv_iface(&light);
     }
-    if (ch.ready(ch.ctx, why, sizeof why) != 1) say(stderr, "the chain is not ready: %s", why);
+    if (ch.ready(ch.ctx, why, sizeof why) != 1) home_err("the chain is not ready: %s", why);
     else rc = sweep(&o, &ch, have_light ? &light : NULL, sec, spk);
 done:
     if (have_light) chain_spv_free(&light);

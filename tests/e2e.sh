@@ -80,7 +80,7 @@ OUT=$($BIN hunt -p 20 -a "$A" -c nf -d "$DIR" --ui log -q --no-gpu 2>&1); RC=$?
 echo "$OUT" | grep -q "key (hex): *0x9a3b1" && echo "$OUT" | grep -q "NOT SAVED: .*FOUND.txt could not be written" && ! echo "$OUT" | grep -q "saved in" \
   && ok "the box shows the key and says that FOUND.txt was not written" || bad "FOUND.txt not written: rc=$RC $(echo "$OUT" | grep -E 'saved|SAVED|key \(hex\)' | tr '\n' ' ')"
 # a key that is on the screen only is an error, and its place is not recorded as searched: the next start, with the way clear, finds it
-# again (before, the state took the block for done and the campaign ended "completed without the key"); the reports do not call it found
+# again (a block taken for done would end the campaign "completed without the key"); the reports do not call it found
 rmdir "$DIR/nf/FOUND.txt"
 [ "$RC" = 2 ] && $BIN where -c nf -d "$DIR" --key 9a3b1 | grep -q "state *not yet scanned" && ok "a key that could not be saved: exit status 2, its place not scanned in the state" \
   || bad "key not saved: rc=$RC, $($BIN where -c nf -d "$DIR" --key 9a3b1 2>&1 | tail -1)"
@@ -438,8 +438,8 @@ $BIN hunt -p 20 -a 1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMX -c bad -d "$DIR" -q >/dev/
 $BIN hunt -r 1:ffff -c bad2 -d "$DIR" -q >/dev/null 2>&1 && bad "missing target accepted" || ok "missing target rejected"
 $BIN hunt -p 257 -c bad4 -d "$DIR" -q >/dev/null 2>&1 && bad "puzzle 257 accepted" || ok "puzzle 257 rejected"
 run_until 'running "$DIR/p161"' $BIN hunt -p 161 -c p161 -d "$DIR" --ui log --no-gpu -t 1 >"$DIR/p161.out" 2>&1
-grep -q "emptied by the creator" "$DIR/p161.out" && grep -q "^address=1JkqBQcC4tHcb1JfdCH6nrWYwTPGznHANh" "$DIR/p161/campaign.conf" 2>/dev/null \
-  && ok "puzzle 161 (emptied): warning and address from the database" || bad "puzzle 161: warning or address missing"
+grep -q "withdrawn by the creator" "$DIR/p161.out" && grep -q "^address=1JkqBQcC4tHcb1JfdCH6nrWYwTPGznHANh" "$DIR/p161/campaign.conf" 2>/dev/null \
+  && ok "puzzle 161 (withdrawn): warning and address from the database" || bad "puzzle 161: warning or address missing"
 $BIN hunt -p 20 -a 1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH -k 02e0cd1ed3ab4d2d3d6f3c2b1a5c4f3e2d1c0b9a8f7e6d5c4b3a291807f6e5d4c3 -c bad3 -d "$DIR" -q >/dev/null 2>&1 && bad "invalid pubkey accepted" || ok "invalid pubkey rejected"
 # the kangaroo takes at most 2^188 keys: one key more (puzzle 190 and above, or a custom interval) is refused with the reason, before a campaign is created
 KP=$(field 0x1234567 pub); KA=$(field 0x1234567 addr)
@@ -705,7 +705,7 @@ OUT=$(printf '%s\n' "$EPRIV" | $BIN decrypt-key --raw-key --address "$(field 0x2
 OUT=$(printf '%s\n' "$EPRIV" | $BIN decrypt-key --raw-key --address "not an address" "$DIR/line.txt" 2>&1); RC=$?
 [ $RC -eq 2 ] && ! echo "$OUT" | grep -q "0x$HEXL" && ok "decrypt-key: an address that is not one is refused" || bad "bad address: rc=$RC"
 OUT=$(printf '%s\n' "$EPRIV" | $BIN decrypt-key --raw-key --puzzle 26 "$DIR/line.txt" 2>&1); RC=$?
-[ $RC -eq 2 ] && ok "decrypt-key: --puzzle no longer exists" || bad "--puzzle accepted"
+[ $RC -eq 2 ] && ok "decrypt-key: --puzzle is not an option" || bad "--puzzle accepted"
 printf 'puzzle: 99\naddress: %s\n%s\n' "$(field 0x2a3f5c2 addr)" "$LINE" > "$DIR/ctx.txt"
 OUT=$(printf '%s\n' "$EPRIV" | $BIN decrypt-key --raw-key "$DIR/ctx.txt" 2>&1); RC=$?
 [ $RC -eq 1 ] && echo "$OUT" | grep -q "MISMATCH" && echo "$OUT" | grep -q "puzzle: *#99" && ok "decrypt-key: the address: line of the text is the one checked (and a puzzle: line is shown)" || bad "address line of the text: rc=$RC $OUT"
@@ -718,7 +718,7 @@ $BIN list -d "$DIR" 2>&1 | grep -q "^encl .* FOUND " && $BIN info -c encl -d "$D
   && ok "list shows it as FOUND, and info says why it has no report" || bad "list / info of an encrypted campaign that found its key: $($BIN info -c encl -d "$DIR" 2>&1 | head -2)"
 # an end between the find and the deletion (a second Ctrl-C, kill -9, a power cut) leaves the seed and the files of the search next to
 # FOUND.txt; here a FOUND.txt is put into campaigns that were stopped, which gives the same folder at once (a kill from --on-found is a race
-# with the deletion). The next hunt (linear), or merge (kangaroo), deletes them; before, both showed FOUND.txt and left them for ever
+# with the deletion). The next hunt (linear), or merge (kangaroo), shows FOUND.txt and deletes them
 K=$(rndkey 44 92); KM=$(rndkey 70 93); rm -rf "$DIR/enc9" "$DIR/enck9"
 run_until 'running "$DIR/enc9"' $BIN hunt -p 44 -a "$(field "$K" addr)" -c enc9 -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" >/dev/null 2>&1
 run_until 'running "$DIR/enck9"' $BIN hunt -p 70 -a "$(field "$KM" addr)" -k "$(field "$KM" pub)" -m kangaroo -c enck9 -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" >/dev/null 2>&1
@@ -729,7 +729,7 @@ for c in enc9 enck9; do [ "$(ls -A "$DIR/$c" | tr '\n' ' ')" = "FOUND.txt campai
 [ "$RC" = " kept kept shown shown forgotten forgotten" ] && ok "an end before the deletion: the next hunt (linear) and merge (kangaroo) forget the seed and the files left behind" \
   || bad "an end before the deletion:$RC, left $(ls -A "$DIR/enc9" "$DIR/enck9" | tr '\n' ' ')"
 # with --part the command carries -s, and after the find the campaign has no seed to compare it with: the same command shows FOUND.txt, and
-# 'where' says that the visit order went with the seed (before: a seed that "does not match", and an order made from the zero seed)
+# 'where' says that the visit order went with the seed (not a seed that "does not match", nor an order made from the zero seed)
 rm -rf "$DIR/encs"
 for i in 1 2; do $BIN hunt -p 28 -c encs -d "$DIR" -m linear --part 1/2 -s myseed --ui log -q --no-gpu --encrypt-pubkey "$EPUB" >"$DIR/encs.out" 2>&1; RC=$?; done
 OUT=$($BIN where -c encs -d "$DIR" --key 8000000 2>&1); RCW=$?
@@ -809,7 +809,7 @@ K=$(rndkey 22 5); A=$(field $K addr); rm -rf "$DIR/encn" "$DIR/encn.env"
 $BIN hunt -p 22 -a "$A" -c encn -d "$DIR" --ui log -q --no-gpu --on-found "env > '$DIR/encn.env'" >/dev/null 2>&1
 grep -q "^PZ_FOUND_SEALED=\$" "$DIR/encn.env" && grep -q "^PZ_FOUND_ADDRESS=$A\$" "$DIR/encn.env" && grep -q "^PZ_FOUND_FILE=$DIR/encn/FOUND.txt\$" "$DIR/encn.env" && ! grep -q -i -e "${K#0x}" -e "$(field $K wif)" "$DIR/encn.env" \
   && ok "--on-found without encryption: the line is empty, the file is given, the key is not in the environment" || bad "--on-found without encryption: $(grep PZ_FOUND "$DIR/encn.env")"
-grep -q "private key hex: 0x${K#0x}" "$DIR/encn/FOUND.txt" && grep -q "public key:" "$DIR/encn/FOUND.txt" && ok "without encryption FOUND.txt is as before (key, WIF, public key)" || bad "plain FOUND.txt changed"
+grep -q "private key hex: 0x${K#0x}" "$DIR/encn/FOUND.txt" && grep -q "public key:" "$DIR/encn/FOUND.txt" && ok "without encryption FOUND.txt is plain (key, WIF, public key)" || bad "plain FOUND.txt"
 # a command that fails: logged, never in the way
 K=$(rndkey 21 6); A=$(field $K addr); rm -rf "$DIR/enchk"
 $BIN hunt -p 21 -a "$A" -c enchk -d "$DIR" --ui log -q --no-gpu --on-found "exit 3" >/dev/null 2>&1; RC=$?

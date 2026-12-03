@@ -89,10 +89,10 @@ int cmd_puzzle(int argc, char **argv)
         pz_prop_line("public key", "%s", p->pubkey[0] ? p->pubkey : "not known (it never appeared on the blockchain)");
         if (p->privkey[0]) pz_prop_line("status", "solved, the key is 0x%s", p->privkey);
         else pz_prop_line("status", "open when this version was made: check that the funds are still there");
-    } else if (puzzle_retired_address(n)) {
-        pz_prop_line("address", "%s", puzzle_retired_address(n));
+    } else if (puzzle_withdrawn_address(n)) {
+        pz_prop_line("address", "%s", puzzle_withdrawn_address(n));
         pz_prop_line("public key", "not known");
-        pz_prop_line("status", "emptied: the creator took the funds of puzzles 161..256 back in 2017");
+        pz_prop_line("status", "withdrawn: the creator took the funds of puzzles 161..256 back in 2017");
     }
     pz_prop_line("range", "0x%s - 0x%s", ha, hb);
     if (n <= 64) {                                 /* in digits while they say something */
@@ -116,7 +116,7 @@ int cmd_puzzle(int argc, char **argv)
         if (solved) printf("A test run (the key is known): pzsolve hunt -p %d\n", n);
         else printf("To start the campaign: pzsolve hunt -p %d\n", n);
     } else {
-        long double w = ldexpl(1.0L, n - 1);          /* emptied: no public key, so only the linear search */
+        long double w = ldexpl(1.0L, n - 1);          /* withdrawn: no public key, so only the linear search */
         pz_section("Mean effort");
         pz_prop_line("linear search", "%.3Le keys on average (2^%d), %.3Le in the worst case", w / 2, n - 2, w);
     }
@@ -147,7 +147,7 @@ int cmd_puzzles(int argc, char **argv)
     }
     char tail[300];
     snprintf(tail, sizeof tail, "%d of %d puzzles (%d solved, %d open). Mean effort: steps of the kangaroo with a public key, keys of the "
-             "linear search without. Puzzles 161..256, emptied in 2017: 'pzsolve puzzle N'.\n", shown, PZ_NUM_PUZZLES, nsolved, nopen);
+             "linear search without. Puzzles 161..256, withdrawn in 2017: 'pzsolve puzzle N'.\n", shown, PZ_NUM_PUZZLES, nsolved, nopen);
     putchar('\n');
     pz_fputs_wrap(stdout, tail, PZ_LINE_MAX, 2);
     return 0;

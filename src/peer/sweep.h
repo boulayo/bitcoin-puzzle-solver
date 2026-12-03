@@ -29,7 +29,7 @@ typedef struct {
  * takes the rest. Every coin worth more than the fee of its own input (the address of a puzzle collects dozens of coins of dust), as many
  * as a standard transaction holds, less a fee that passes at once. With author, the share of the author of what the fee leaves goes to
  * its script (payout_author). NULL, or why there is no transaction: also when the chain did not answer about the address or about a
- * named coin (the scan of a node failed, a server hid a coin, or listed one that no server proves, chain_spv.whole). */
+ * named coin (the scan of a node failed, a server hid a coin, or listed one that no server proves, chain_spv.must_prove). */
 const char *sweep_tx(const session_chain *ch, const uint8_t sec[32], const payout_coin *named, int nnamed, const uint8_t *to, size_t to_len,
                      const payout_terms *author, sweep_info *info);
 

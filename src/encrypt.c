@@ -4,8 +4,6 @@
 #include "encrypt.h"
 #include "platform.h"
 #include "envopts.h"
-#include <pzcore/address.h>
-#include <pzcore/hash.h>
 
 bool enc_parse_pubkey(const char *hex, pz_ge *q, u8 q33[33], char *err, size_t errn)
 {

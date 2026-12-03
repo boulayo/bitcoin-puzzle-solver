@@ -12,10 +12,10 @@ const puzzle_info *puzzle_find(int n)
     return p->n == n ? p : NULL;
 }
 
-const char *puzzle_retired_address(int n)
+const char *puzzle_withdrawn_address(int n)
 {
-    if (n < PZ_FIRST_RETIRED || n >= PZ_FIRST_RETIRED + PZ_NUM_RETIRED) return NULL;
-    return PZ_RETIRED[n - PZ_FIRST_RETIRED];
+    if (n < PZ_FIRST_WITHDRAWN || n >= PZ_FIRST_WITHDRAWN + PZ_NUM_WITHDRAWN) return NULL;
+    return PZ_WITHDRAWN[n - PZ_FIRST_WITHDRAWN];
 }
 
 int puzzles_verify(char *err, size_t errlen)
@@ -49,9 +49,9 @@ int puzzles_verify(char *err, size_t errlen)
             if (have_pub && memcmp(pk, pub, 33) != 0) FAIL(p->n, "puzzle %d: the public key is not k*G", p->n);
         }
     }
-    for (int i = 0; i < PZ_NUM_RETIRED; i++) {
+    for (int i = 0; i < PZ_NUM_WITHDRAWN; i++) {
         u8 h[20];
-        if (!pz_address_to_hash160(PZ_RETIRED[i], h)) FAIL(PZ_FIRST_RETIRED + i, "puzzle %d: invalid address %s (Base58Check)", PZ_FIRST_RETIRED + i, PZ_RETIRED[i]);
+        if (!pz_address_to_hash160(PZ_WITHDRAWN[i], h)) FAIL(PZ_FIRST_WITHDRAWN + i, "puzzle %d: invalid address %s (Base58Check)", PZ_FIRST_WITHDRAWN + i, PZ_WITHDRAWN[i]);
     }
     for (const puzzle_prize *z = PZ_PRIZES; z->n; z++) {      /* of an open puzzle, a txid of 64 hex digits */
         const puzzle_info *p = puzzle_find(z->n);

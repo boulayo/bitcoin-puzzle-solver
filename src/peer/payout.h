@@ -29,7 +29,7 @@ typedef struct {
     size_t pay_len[2];
     uint64_t feerate;                     /* satoshis per 1000 virtual bytes: the higher of the two homes' */
     uint64_t low_feerate;                 /* the lower, which sizes the tiny coin (payout_tiny) */
-    int first;                            /* F, the party whose tiny coin goes into the second transaction */
+    int f;                                /* F, the party whose tiny coin goes into the second transaction */
     uint8_t author_spk[BTC_SPK_MAX];      /* the share of the author (payout_author) */
     size_t author_len;
     unsigned author_pct;
@@ -63,7 +63,7 @@ bool payout_bump(const payout_terms *t, const btc_tx *second, uint64_t all, btc_
 bool payout_cancel(const payout_terms *t, const btc_tx *first, btc_tx *tx);
 /* F's tiny coins (n of them, at most BTC_MAX_IN) to its own payout address, less the fee; false when they do not pay it and more than
  * the dust limit. Unsigned: each input is F's coin key. */
-bool payout_sweep(const payout_terms *t, const payout_coin *coins, size_t n, btc_tx *tx);
+bool payout_reclaim(const payout_terms *t, const payout_coin *coins, size_t n, btc_tx *tx);
 /* The satoshis of a tiny coin: twice the fee of F's cancel at the lower rate, but at half the fee rate at least, and the dust limit;
  * PAYOUT_TINY_MIN at least. F can therefore always cancel at the fee rate; were its coin worth less than that fee, S could hold the second
  * transaction back for free. F keeps the coin when a try fails: a rate far above the partner's would make it larger for nothing. */

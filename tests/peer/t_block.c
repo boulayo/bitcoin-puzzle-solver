@@ -28,7 +28,7 @@ static void test_blocks(void)
     CHECK(block_range(&big, (1ull << 26) - 1, &first, &last) && !block_range(&big, 1ull << 26, &first, &last));
     pz_u256_from_be(&want, big.end);
     CHECK(!pz_u256_cmp(&last, &want));                         /* the last key of the last block is the end of the range */
-    CHECK(block_range(&big, (1ull << 20) + 1, &first, &last)); /* the blocks past 2^20 (refused before: 63 of 64 of puzzle 71) */
+    CHECK(block_range(&big, (1ull << 20) + 1, &first, &last)); /* the blocks past 2^20 (63 of 64 of puzzle 71) */
     pz_u256 off = pz_u256_from_u64((1ull << 20) + 1);
     off = pz_u256_shl(&off, 44);
     pz_u256_from_be(&want, big.start), pz_u256_add(&want, &want, &off);

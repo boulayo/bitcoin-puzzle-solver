@@ -52,8 +52,8 @@ int main(void)
     CHECK(netfile_puzzle(140, &a, err, sizeof err) && !strcmp(a.net, "p140") && a.puzzle == 140 && a.dpbits == 25 && !strcmp(a.chain, "main") &&
           !memcmp(a.pubkey33, m + 12, 33) && !memcmp(a.jumpseed, seed, 32) && a.start.w[2] == 1ull << 11 && a.end.w[2] == (1ull << 12) - 1);
     CHECK(netfile_puzzle(0, &b, err, sizeof err) && b.puzzle == 140 && !memcmp(a.fp, b.fp, 32));
-    /* the coins the creator put at its address as its prize= lines (data/prizes.csv), the three of them and nothing else (before, also
-     * what strangers had sent there when the table was made); they are no part of the fingerprint */
+    /* the coins the creator put at its address as its prize= lines (data/prizes.csv), the three of them and nothing else (not
+     * what strangers sent there); they are no part of the fingerprint */
     char line[NETFILE_LINE_MAX];
     static const char *const CREATOR[3] = {"08389f34c98c606322740c0be6a7125d9860bb8d5cb182c02f98461e5fa6cd15:139:14000000",
                                            "12f34b58b04dfb0233ce889f674781c0e0c7ba95482cca469125af41a78d13b3:64:1260000000",

@@ -520,7 +520,7 @@ int kangaroo_bench_together(int threads, const char *gpu_filter, tg_choice *choi
     for (int i = 0; i < r->nws && gi < ngpu; i++)
         if (r->ws[i].kind == 'G') gw[gi++] = i;
 
-    tg_printf("  preparing: %d CPU thread%s and %d GPU%s (the kangaroos of the GPUs are built on the CPU)...\n", total, total == 1 ? "" : "s", ngpu, ngpu == 1 ? "" : "s");
+    tg_printf("  preparing: %d CPU thread%s and %d GPU%s (the walkers of the GPUs are built on the CPU)...\n", total, total == 1 ? "" : "s", ngpu, ngpu == 1 ? "" : "s");
     const double tw = pz_mono();
     for (;;) {
         bool ready = true;

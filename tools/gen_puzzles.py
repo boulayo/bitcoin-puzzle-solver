@@ -146,7 +146,7 @@ def render(rows, withdrawn, prizes):
         out.append('    {%d, "%s", "%s", "%s"},' % (n, addr, pub, priv))
     out.append('};')
     out += ['', '/* puzzles 161..256: funds withdrawn by the creator in 2017 (data/puzzles_withdrawn.csv) */',
-            'const char *const PZ_RETIRED[PZ_NUM_RETIRED] = {']
+            'const char *const PZ_WITHDRAWN[PZ_NUM_WITHDRAWN] = {']
     for n, addr in withdrawn:
         out.append('    "%s", /* %d */' % (addr, n))
     out.append('};')

@@ -13,7 +13,6 @@
 #include "puzzles.h"
 #include "bsgs.h"
 #include "outfmt.h"
-#include "encrypt.h"
 #include <unistd.h>
 #include <sys/stat.h>
 
@@ -82,7 +81,7 @@ static void t_puzzle_db(void)
     if (bad) printf("  %s\n", err);
     CHECK(bad == 0);
     if (bad) pz_result_line("puzzle database", "FAILED");
-    else pz_result_line("puzzle database", "OK: %d puzzles + %d emptied", PZ_NUM_PUZZLES, PZ_NUM_RETIRED);
+    else pz_result_line("puzzle database", "OK: %d puzzles + %d withdrawn", PZ_NUM_PUZZLES, PZ_NUM_WITHDRAWN);
 }
 
 static void t_bsgs(void)

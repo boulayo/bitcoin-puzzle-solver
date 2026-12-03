@@ -22,7 +22,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 
 #ifdef _WIN32
@@ -175,7 +174,7 @@ static int netcheck_chain(const netfile *nf)
     if (nf->linear && btc_address_script(BTC_MAIN, nf->address, spk) != BTC_P2PKH_LEN) return home_err("--chain: not a P2PKH address"), 1;
     if (!nf->linear) pz_hash160(nf->pubkey33, 33, h160), btc_script_p2pkh(h160, spk);
     if (!home_own_dir(SWEEP_DIR) || !chain_spv_init(&spv, BTC_MAIN, 0, NULL, NULL, 0, SWEEP_DIR "/headers.bin")) return 1;
-    spv.whole = 1;                                              /* every coin listed must be proven */
+    spv.must_prove = 1;                                         /* every coin listed must be proven */
     if (!spv_tip(&spv.headers, &tip)) {
         snprintf(text, sizeof text, "the block headers since block %llu are fetched from the servers into " SWEEP_DIR "/headers.bin (the first"
                  " time: minutes)", (unsigned long long)spv.headers.base);
@@ -194,7 +193,7 @@ static int netcheck_chain(const netfile *nf)
         else printf("%s\n", k == 0 ? "unspent, in no block proven yet" : k == -1 ? "spent, proven" : "no server gives it");
         ok = k != -2;
     }
-    const int m = ok ? ch.coins(ch.ctx, spk, coins, COINS + 1) : -1;
+    const int m = ok ? ch.scan(ch.ctx, spk, coins, COINS + 1) : -1;
     uint64_t total = 0;
     for (int i = 0; i < m && i < COINS; i++) total += coins[i].value;
     if (ok && m > COINS)
@@ -224,7 +223,7 @@ static int cmd_netcheck(int argc, char **argv)
              nf.solved ? " (solved)" : "", nf.chain, pz_u256_to_hex(&nf.start, a), pz_u256_to_hex(&nf.end, b), kind, fp);
     home_wrap(stdout, 13, text);
     if (chain) return netcheck_chain(&nf);
-    for (int i = 0; netfile_opt(&nf, "prize", i, line, sizeof line); i++) printf("%s%s\n", i ? "" : "prizes (txid:output:satoshis)\n", line);
+    for (int i = 0; netfile_opt(&nf, "prize", i, line, sizeof line); i++) printf("%s%s\n", i ? "" : "named coins (txid:output:satoshis)\n", line);
     return 0;
 }
 
@@ -341,10 +340,11 @@ static int cmd_node(const secp256k1_context *ctx, int argc, char **argv)
     if (!d) return pz_secure_zero(&id, sizeof id), home_err("%s", err), 1;
     pz_hex_encode(id.xonly, 4, idhex);
     sys_on_stop(on_signal);
-    const int n = dht_start(d);
+    const int n = dht_start(d, err, sizeof err);
     char how[40] = "not listening";
     if (opt.listen_port) snprintf(how, sizeof how, "listening on port %u", dht_port(d));
-    if (n >= 0) home_say("node %s on network %s: %s, %d contact%s", idhex, nf.net, how, n, n == 1 ? "" : "s");   /* else dht_start said why */
+    if (n >= 0) home_say("node %s on network %s: %s, %d contact%s", idhex, nf.net, how, n, n == 1 ? "" : "s");
+    else home_err("%s", err);
     for (int tick = 1; n >= 0 && !interrupted; tick++) {
         sys_sleep_ms(200);
         if (tick % 300 == 0) {                                 /* every minute */

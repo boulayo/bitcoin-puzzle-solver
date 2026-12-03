@@ -28,6 +28,14 @@ static void order_minus(const uint8_t mag[32], uint8_t out[32])
     }
 }
 
+/* whether tagk, the first word of a record, is the tag of the point x: bits 131 to 191 of x (x.n[2] of pzsolve) above the kind */
+static bool tag_is(uint64_t tagk, const uint8_t x[32])
+{
+    uint64_t limb2 = 0;
+    for (int i = 8; i < 16; i++) limb2 = limb2 << 8 | x[i];
+    return !((tagk ^ limb2) >> 3);
+}
+
 bool dpfeed_point(const secp256k1_context *ctx, const record_net *net, const uint8_t rec[DPBIN_REC], own_point *out)
 {
     static const int COEF[3] = {0, 1, -1};                    /* the kinds of src/kangaroo_priv.h: tame, wild +, wild - */
@@ -64,9 +72,7 @@ bool dpfeed_point(const secp256k1_context *ctx, const record_net *net, const uin
         ok = secp256k1_ec_seckey_negate(ctx, out->d);
     }
     if (ok) memcpy(out->x, c + 1, 32);
-    uint64_t limb2 = 0;                                        /* x.n[2] of pzsolve: bits 128 to 191 */
-    for (int i = 8; i < 16; i++) limb2 = limb2 << 8 | out->x[i];
-    ok = ok && (limb2 & ~7ULL) == (tagk & ~7ULL) && record_dp_ok(out->x, net->dpbits);
+    ok = ok && tag_is(tagk, out->x) && record_dp_ok(out->x, net->dpbits);
     pz_secure_zero(mag, sizeof mag);
     pz_secure_zero(w, sizeof w);
     if (!ok) pz_secure_zero(out, sizeof *out);
@@ -116,4 +122,20 @@ int dpfeed_read(const secp256k1_context *ctx, const record_net *net, dpfeed *df,
     clearerr(df->f);                                           /* the next call sees what pzsolve appended meanwhile */
     pz_secure_zero(rec, sizeof rec);
     return n;
+}
+
+bool dpfeed_find(const secp256k1_context *ctx, const record_net *net, const char *path, const uint8_t x[32], int t, uint8_t d[32])
+{
+    static uint8_t rec[512][DPBIN_REC];
+    dpfeed df;
+    own_point p;
+    bool found = false;
+    if (!dpfeed_open(&df, path)) return false;
+    for (size_t n; !found && (n = fread(rec, DPBIN_REC, 512, df.f)) > 0;)
+        for (size_t i = 0; i < n && !found; i++)                /* by the tag, few are recomputed */
+            found = tag_is(le64(rec[i]), x) && dpfeed_point(ctx, net, rec[i], &p) && !memcmp(p.x, x, 32) && p.t == t;
+    if (found) memcpy(d, p.d, 32);
+    pz_secure_zero(&p, sizeof p), pz_secure_zero(rec, sizeof rec);
+    dpfeed_close(&df);
+    return found;
 }

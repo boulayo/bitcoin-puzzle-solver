@@ -474,7 +474,7 @@ int main(void)
     /* an honest server: the prize with its value, not the spent coin; the height; the fee */
     view(&c, &ch, &honest, NULL, NULL);
     CHECK(chain_spv_ready(&c, why, sizeof why) == 1 && ch.height(ch.ctx) == 4);
-    CHECK(ch.coins(ch.ctx, pspk, coins, 8) == 1 && coins[0].value == 100000000 && !memcmp(coins[0].txid, fid, 32) && coins[0].vout == 0);
+    CHECK(ch.scan(ch.ctx, pspk, coins, 8) == 1 && coins[0].value == 100000000 && !memcmp(coins[0].txid, fid, 32) && coins[0].vout == 0);
     CHECK(ch.confirmations(ch.ctx, fid, 0) == 4 && ch.confirmations(ch.ctx, f2id, 0) == -1 && ch.confirmations(ch.ctx, other, 0) == -2);
     {   /* the transaction that spent a coin, whole, by the same proof; none for a coin that is unspent, unknown, or too long to give */
         uint8_t by[BTC_TX_MAX_SIZE];
@@ -545,12 +545,12 @@ int main(void)
         pz_sha256d(W.hdr[2], 80, cp2);
         CHECK(chain_spv_init(&c, BTC_REGTEST, 2, cp2, one, 1, NULL));
         c.timeout_ms = 3000, ch = chain_spv_iface(&c);
-        CHECK(ch.coins(ch.ctx, pspk, coins, 8) == 0 && ch.coin(ch.ctx, fid, 0, pspk, &pc) == 1 && pc.value == 100000000 && !memcmp(pc.txid, fid, 32));
+        CHECK(ch.scan(ch.ctx, pspk, coins, 8) == 0 && ch.coin(ch.ctx, fid, 0, pspk, &pc) == 1 && pc.value == 100000000 && !memcmp(pc.txid, fid, 32));
         CHECK(ch.coin(ch.ctx, fid, 0, aspk, &pc) == 0 && ch.coin(ch.ctx, f2id, 0, pspk, &pc) == 0 && ch.coin(ch.ctx, other, 0, pspk, &pc) == -1);
         /* A sweep of the key of the address (a key found alone: pzpeer sweep, the solo payout of a home). With the coins of the address
          * named it takes the prize, which no scan proves, and finds the other one spent. A named coin no server gives, and it refuses: the
          * transaction would show the public key and leave the rest of the coins to whoever is first. So does a sweep that takes a coin
-         * only with its proof (whole, pzpeer sweep) when a server lists one that none proves, here the prize below the checkpoint, named
+         * only with its proof (must_prove, pzpeer sweep) when a server lists one that none proves, here the prize below the checkpoint, named
          * or not: it names that server, as a coin left behind would go to whoever reads the public key */
         payout_coin named[3] = {{.vout = 0}, {.vout = 0}, {.vout = 0}};
         memcpy(named[0].txid, fid, 32), memcpy(named[1].txid, f2id, 32), memcpy(named[2].txid, other, 32);
@@ -562,7 +562,7 @@ int main(void)
         free(si.raw);
         no = sweep_tx(&ch, psec, named, 3, aspk, BTC_P2PKH_LEN, NULL, &si);
         CHECK(no && strstr(no, "did not answer") && !si.raw);
-        c.whole = 1;
+        c.must_prove = 1;
         no = sweep_tx(&ch, psec, named, 2, aspk, BTC_P2PKH_LEN, NULL, &si);
         CHECK(no && !si.raw && strstr(c.unproven, honest.addr) && strstr(c.unproven, "block 1)"));
         chain_spv_free(&c);
@@ -578,59 +578,59 @@ int main(void)
          * server whose proofs prove nothing is asked in vain, and the sweep refuses; next to an honest one, which proves what it lists,
          * the sweep goes on, whichever comes first */
         view(&c, &ch, &honest, NULL, NULL);
-        c.whole = 1;
+        c.must_prove = 1;
         CHECK(!sweep_tx(&ch, psec, NULL, 0, aspk, BTC_P2PKH_LEN, NULL, &si) && si.taken == 1 && btc_tx_parse(&sw, si.raw, si.len) &&
               !memcmp(sw.in[0].prev_txid, fid, 32));
         free(si.raw);
         chain_spv_free(&c);
         view(&c, &ch, &noproof, NULL, NULL);
-        c.whole = 1;
+        c.must_prove = 1;
         CHECK(sweep_tx(&ch, psec, NULL, 0, aspk, BTC_P2PKH_LEN, NULL, &si) && strstr(c.unproven, noproof.addr));
-        c.whole = 100000001;                                  /* a coin worth less than a sweep takes: left, as it would be anyway */
+        c.must_prove = 100000001;                                  /* a coin worth less than a sweep takes: left, as it would be anyway */
         CHECK((no = sweep_tx(&ch, psec, NULL, 0, aspk, BTC_P2PKH_LEN, NULL, &si)) && strstr(no, "no confirmed coin") && !c.unproven[0]);
         chain_spv_free(&c);
         view(&c, &ch, &noproof, &honest, NULL);
-        c.whole = 1;
+        c.must_prove = 1;
         CHECK(!sweep_tx(&ch, psec, NULL, 0, aspk, BTC_P2PKH_LEN, NULL, &si) && si.taken == 1 && !c.unproven[0]);
         free(si.raw);
         chain_spv_free(&c);
         /* a node whose scan fails: no sweep, as the named coins alone would leave the rest */
-        session_chain node = {.coins = scan_fails, .coin = named_there, .feerate = a_rate};
+        session_chain node = {.scan = scan_fails, .coin = named_there, .feerate = a_rate};
         CHECK((no = sweep_tx(&node, psec, named, 1, aspk, BTC_P2PKH_LEN, NULL, &si)) && strstr(no, "did not answer") && !si.raw);
     }
 
     /* a server that hides the coins: alone it gives none (a delay); next to an honest one the prize is there */
     view(&c, &ch, &hider, NULL, NULL);
-    CHECK(ch.coins(ch.ctx, pspk, coins, 8) == 0);
+    CHECK(ch.scan(ch.ctx, pspk, coins, 8) == 0);
     chain_spv_free(&c);
     view(&c, &ch, &hider, &honest, NULL);
-    CHECK(ch.coins(ch.ctx, pspk, coins, 8) == 1 && coins[0].value == 100000000);
+    CHECK(ch.scan(ch.ctx, pspk, coins, 8) == 1 && coins[0].value == 100000000);
     CHECK(ch.feerate(ch.ctx) == 2000);                        /* the median of 2000 and 3000 is the lower one: a raise needs a majority */
     chain_spv_free(&c);
 
     /* a server that lists a spent coin and hides who spent it: alone it is believed (the first transaction would be refused by the
      * network: a delay); the honest one proves the spend, and the coin is dropped. Its absurd fee does not win the median of three */
     view(&c, &ch, &stale, NULL, NULL);
-    CHECK(ch.coins(ch.ctx, pspk, coins, 8) == 2);
+    CHECK(ch.scan(ch.ctx, pspk, coins, 8) == 2);
     chain_spv_free(&c);
     view(&c, &ch, &stale, &honest, &hider);
-    CHECK(ch.coins(ch.ctx, pspk, coins, 8) == 1 && !memcmp(coins[0].txid, fid, 32));
+    CHECK(ch.scan(ch.ctx, pspk, coins, 8) == 1 && !memcmp(coins[0].txid, fid, 32));
     CHECK(ch.feerate(ch.ctx) == 3000);
     CHECK(ch.confirmations(ch.ctx, f2id, 0) == -1);
     chain_spv_free(&c);
 
     /* proofs that prove nothing: no coin, no confirmation */
     view(&c, &ch, &noproof, NULL, NULL);
-    CHECK(ch.coins(ch.ctx, pspk, coins, 8) == 0 && ch.confirmations(ch.ctx, fid, 0) == 0 && ch.confirmations(ch.ctx, f2id, 0) == 0);
+    CHECK(ch.scan(ch.ctx, pspk, coins, 8) == 0 && ch.confirmations(ch.ctx, fid, 0) == 0 && ch.confirmations(ch.ctx, f2id, 0) == 0);
     chain_spv_free(&c);
 
     /* blocks without work: not taken, the chain ends where the work ends, and the server that announced them is left alone, as it could
      * hold every operation for a minute; next to an honest one the answers are the true ones */
     view(&c, &ch, &nowork, NULL, NULL);
-    CHECK(ch.height(ch.ctx) == 4 && ch.coins(ch.ctx, pspk, coins, 8) == -1);
+    CHECK(ch.height(ch.ctx) == 4 && ch.scan(ch.ctx, pspk, coins, 8) == -1);
     chain_spv_free(&c);
     view(&c, &ch, &nowork, &honest, NULL);
-    CHECK(ch.height(ch.ctx) == 4 && ch.coins(ch.ctx, pspk, coins, 8) == 1 && ch.confirmations(ch.ctx, fid, 0) == 4);
+    CHECK(ch.height(ch.ctx) == 4 && ch.scan(ch.ctx, pspk, coins, 8) == 1 && ch.confirmations(ch.ctx, fid, 0) == 4);
     chain_spv_free(&c);
 
     /* no server at all */
@@ -641,7 +641,7 @@ int main(void)
         CHECK(chain_spv_init(&c, BTC_REGTEST, 0, cp, nobody, 1, NULL));
         c.timeout_ms = 500;
         ch = chain_spv_iface(&c);
-        CHECK(chain_spv_ready(&c, why, sizeof why) == 0 && ch.coins(ch.ctx, pspk, coins, 8) == -1 && ch.confirmations(ch.ctx, fid, 0) == -2);
+        CHECK(chain_spv_ready(&c, why, sizeof why) == 0 && ch.scan(ch.ctx, pspk, coins, 8) == -1 && ch.confirmations(ch.ctx, fid, 0) == -2);
         chain_spv_free(&c);
     }
 
@@ -674,7 +674,7 @@ int main(void)
     CHECK(ch.confirmations(ch.ctx, fid, 0) == 4);
     chain_spv_free(&c);
     view(&c, &ch, &blind, &honest, NULL);
-    CHECK(ch.confirmations(ch.ctx, fid, 0) == 4 && ch.coins(ch.ctx, pspk, coins, 8) == 1);
+    CHECK(ch.confirmations(ch.ctx, fid, 0) == 4 && ch.scan(ch.ctx, pspk, coins, 8) == 1);
     /* confirmed: spent by proof; what it paid has one confirmation, then two; the headers grew by themselves */
     mine_block();
     uint8_t pid[32];
@@ -689,7 +689,7 @@ int main(void)
     c.tip_ms = 60000;
     CHECK(ch.height(ch.ctx) == 6);
     mine_block();
-    CHECK(ch.height(ch.ctx) == 6 && ch.coins(ch.ctx, pspk, coins, 8) == 0 && ch.height(ch.ctx) == 7);
+    CHECK(ch.height(ch.ctx) == 6 && ch.scan(ch.ctx, pspk, coins, 8) == 0 && ch.height(ch.ctx) == 7);
     chain_spv_free(&c);
 
     /* dust between a coin and its spend: 260 transactions to its script in the blocks between do not hide the spend. What each spends is
@@ -711,7 +711,7 @@ int main(void)
             btc_tx d;
             btc_tx_init(&d);
             pz_sha256((const uint8_t *)&tag, sizeof tag, prev);
-            CHECK(btc_tx_add_in(&d, prev, 0, BTC_SEQUENCE_FINAL) && btc_tx_add_out(&d, 546, dspk, BTC_P2PKH_LEN));
+            CHECK(btc_tx_add_in(&d, prev, 0, BTC_SEQUENCE_FINAL) && btc_tx_add_out(&d, BTC_DUST, dspk, BTC_P2PKH_LEN));
             add_tx(&d);
         }
         pthread_mutex_unlock(&W.mu);
@@ -740,7 +740,7 @@ int main(void)
     view(&c, &ch, &slow, &honest, NULL);
     c.op_ms = 2000;
     const int64_t t1 = sys_now_ms();
-    CHECK(ch.coins(ch.ctx, dspk, coins, 8) >= 0 && sys_now_ms() - t1 < 20000);
+    CHECK(ch.scan(ch.ctx, dspk, coins, 8) >= 0 && sys_now_ms() - t1 < 20000);
     chain_spv_free(&c);
 
     /* a coin spent by a transaction of 17 inputs, more than a btc_tx holds: every input of it is looked at, as a wallet that sweeps many
@@ -771,13 +771,13 @@ int main(void)
         btc_tx f;
         btc_tx_init(&f);
         CHECK(btc_tx_add_in(&f, other, 20 + (uint32_t)t, BTC_SEQUENCE_FINAL));
-        for (int o = 0; o < (t < 2 ? 10 : 2); o++) CHECK(btc_tx_add_out(&f, t < 2 ? 100000 + 10 * (uint64_t)o + (uint64_t)t : 546, mspk, BTC_P2PKH_LEN));
+        for (int o = 0; o < (t < 2 ? 10 : 2); o++) CHECK(btc_tx_add_out(&f, t < 2 ? 100000 + 10 * (uint64_t)o + (uint64_t)t : BTC_DUST, mspk, BTC_P2PKH_LEN));
         add_tx(&f);
     }
     pthread_mutex_unlock(&W.mu);
     mine_block();
     view(&c, &ch, &honest, NULL, NULL);
-    c.whole = 1;
+    c.must_prove = 1;
     sweep_info si = {.rate = 50000};
     const btc_out to_a = {.script_len = BTC_P2PKH_LEN};
     size_t nop = 0;

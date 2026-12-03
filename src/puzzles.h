@@ -10,8 +10,8 @@
 #define PZ_NUM_PUZZLES 160
 /* Puzzles 161..256 were outputs of the same 2015 transaction; the creator withdrew their funds in 2017 (block 475240).
  * Only their addresses are kept, so that a search for them (an exercise: they hold nothing) needs no -a. */
-#define PZ_FIRST_RETIRED 161
-#define PZ_NUM_RETIRED 96
+#define PZ_FIRST_WITHDRAWN 161
+#define PZ_NUM_WITHDRAWN 96
 
 typedef struct {
     int n;                 /* puzzle number: the key lies in [2^(n-1), 2^n - 1] */
@@ -31,13 +31,13 @@ typedef struct {
 } puzzle_prize;
 
 extern const puzzle_info PZ_PUZZLES[PZ_NUM_PUZZLES];
-extern const char *const PZ_RETIRED[PZ_NUM_RETIRED];
+extern const char *const PZ_WITHDRAWN[PZ_NUM_WITHDRAWN];
 extern const puzzle_prize PZ_PRIZES[];   /* ended by n = 0 */
 
 /* NULL when n is outside 1..160. */
 const puzzle_info *puzzle_find(int n);
 /* Address of a withdrawn puzzle (161..256), NULL otherwise. */
-const char *puzzle_retired_address(int n);
+const char *puzzle_withdrawn_address(int n);
 /* Verifies the whole table (checksums, ranges, key -> address, pubkey -> address).
  * Returns 0 on success, otherwise the number of the first inconsistent puzzle. Includes the withdrawn ones and the coins of the prizes. */
 int puzzles_verify(char *err, size_t errlen);

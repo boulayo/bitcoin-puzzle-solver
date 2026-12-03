@@ -4,7 +4,6 @@
  * gpu_variant.h. A new configuration of the kangaroo kernel is one row of KV_FORMS, a new width of the herd one name in KV_WIDE_NAMES. */
 #include "gpu_variant.h"
 #include <stdio.h>
-#include <string.h>
 
 /* The configurations of the kangaroo kernel (KV_CFG), the row being the number: the word that the name of a variant has for it, the suffix of
  * PZ_GPU_NK that selects it (0: none, the plain one) and the option that the OpenCL build takes for it. */

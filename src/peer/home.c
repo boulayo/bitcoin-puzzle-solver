@@ -24,7 +24,6 @@
 #include "netfile.h"
 #include "json.h"
 #include <pzcore/seal.h>
-#include <pzcore/seed.h>
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
@@ -95,8 +94,8 @@ typedef struct {
     int ended;                      /* sessions that ended, and how: for exit_when_done */
     bool paid;
     session_limit limit;            /* the failed signings, counted in the home folder */
-    payout_coin prizes[SESSION_PRIZES_MAX];   /* the prize= lines of the network file */
-    int nprizes;
+    payout_coin named[SESSION_NAMED_MAX];    /* the named coins: the prize= lines of the network file */
+    int nnamed;
     char limitpath[1200], pairspath[1200], signlog[1200];
     bool prize_paid;                /* a session of this home paid the prize: pzsolve has nothing more to search */
     bool prize_gone;                /* nothing is at the puzzle address for a pair to pay: the prize was taken by others, this home sent
@@ -419,7 +418,7 @@ static bool solo_payout(home *h, const char *found, bool last)
         char id[65];
         const char *no;
         const bool terms = payout_author(PAYOUT_TERMS, &t);
-        if (!si.raw && (no = terms ? sweep_tx(&ch, sec, h->prizes, h->nprizes, h->pay_spk, h->pay_len, &t, &si) : "no terms")) {
+        if (!si.raw && (no = terms ? sweep_tx(&ch, sec, h->named, h->nnamed, h->pay_spk, h->pay_len, &t, &si) : "no terms")) {
             if (h->nf.solved && si.nothing) done = true, home_say("no coin worth a payout is at the puzzle address: nothing is sent");
             else snprintf(why, sizeof why, "%s", no);
         }
@@ -716,7 +715,7 @@ static void *session_main(void *arg)
                        .poll_ms = h->chain == BTC_REGTEST ? 1000 : cfg->rpc ? 2000 : 15000};
     memcpy(sc.base, h->base, 32), memcpy(sc.pubkey33, h->nf.pubkey33, 33);
     memcpy(sc.pay_spk, h->pay_spk, h->pay_len);
-    memcpy(sc.prizes, h->prizes, sizeof sc.prizes), sc.nprizes = h->nprizes;
+    memcpy(sc.named, h->named, sizeof sc.named), sc.nnamed = h->nnamed;
     const uint32_t n = (uint32_t)s->eid[0] << 24 | (uint32_t)s->eid[1] << 16 | (uint32_t)s->eid[2] << 8 | s->eid[3];
     if (!own_distance(h, s->mine.x, s->mine.t, sc.d) || !keys_coin(h->ctx, h->seed, h->nf.fp, n, sc.coin_sec)) {
         snprintf(why, sizeof why, "the distance of the own point is not in dp.bin");
@@ -1102,14 +1101,14 @@ int home_run(const home_cfg *cfg, const netfile *nf)
     if (!keys_identity(h->ctx, h->seed, h->nf.fp, cfg->id_bits, &h->id)) return home_err("no identity from this home seed"), 1;
     pairs_load(h);
     char line[NETFILE_LINE_MAX];
-    /* the prizes, prize=txid:vout:sats (the txid as explorers show it; the value is the chain's), of the file or of the program for its
+    /* the named coins, prize=txid:vout:sats (the txid as explorers show it; the value is the chain's), of the file or of the program for its
      * networks: a session finds them even when no scan of the puzzle address lists them (session_coins) */
-    for (int i = 0; h->nprizes < SESSION_PRIZES_MAX && netfile_opt(&h->nf, "prize", i, line, sizeof line); i++) {
+    for (int i = 0; h->nnamed < SESSION_NAMED_MAX && netfile_opt(&h->nf, "prize", i, line, sizeof line); i++) {
         char tx[65];
         unsigned vout;
         unsigned long long sats;
-        if (sscanf(line, "%64[0-9a-fA-F]:%u:%llu", tx, &vout, &sats) == 3 && btc_hash_from_hex(tx, h->prizes[h->nprizes].txid))
-            h->prizes[h->nprizes++].vout = vout;
+        if (sscanf(line, "%64[0-9a-fA-F]:%u:%llu", tx, &vout, &sats) == 3 && btc_hash_from_hex(tx, h->named[h->nnamed].txid))
+            h->named[h->nnamed++].vout = vout;
         else home_say("the line prize=%s of the network file is not TXID:VOUT:SATOSHIS: it is left out", line);
     }
     char nodedir[1100];
@@ -1118,10 +1117,11 @@ int home_run(const home_cfg *cfg, const netfile *nf)
     dc.on_alert = on_alert, dc.own_distance = own_distance, dc.on_session = on_session, dc.user = h;
     if (!(h->d = dht_create(&dc, err, sizeof err))) return home_err("%s", err), 1;
     sys_on_stop(on_signal);
-    const int nc = dht_start(h->d);
+    const int nc = dht_start(h->d, err, sizeof err);
     char idhex[9];
     pz_hex_encode(h->id.xonly, 4, idhex);
-    int rc = nc < 0;                                            /* dht_start said why it did not start */
+    int rc = nc < 0;
+    if (rc) home_err("%s", err);
     if (!rc) home_say("home %s on network %s: %d contact%s, %s", idhex, h->nf.net, nc, nc == 1 ? "" : "s", cfg->listen_port ? "listening" : "not listening");
     if (!rc && h->nf.solved) home_say("puzzle %d is solved: a test, with nothing to win", h->nf.solved);
     if (!rc && h->prize_paid) home_say("the prize of this network is paid: pzsolve is not started");
@@ -1265,29 +1265,6 @@ int home_run(const home_cfg *cfg, const netfile *nf)
 
 /* ---- pzpeer piece ---- */
 
-/* The distance of an own point, from dp.bin read through: a record begins with the tag pzsolve gave it, bits 131 to 191 of the x of its
- * point above its kind (dpfeed.c), so few are recomputed. */
-static bool dp_distance(const secp256k1_context *ctx, const record_net *net, const char *dpbin, const record *r, uint8_t d[32])
-{
-    static uint8_t rec[512][DPBIN_REC];
-    dpfeed df;
-    own_point p;
-    uint64_t tag = 0;
-    bool found = false;
-    for (int i = 8; i < 16; i++) tag = tag << 8 | r->x[i];
-    if (!dpfeed_open(&df, dpbin)) return false;
-    for (size_t n; !found && (n = fread(rec, DPBIN_REC, 512, df.f)) > 0;)
-        for (size_t i = 0; i < n && !found; i++) {
-            uint64_t t = 0;
-            for (int b = 7; b >= 0; b--) t = t << 8 | rec[i][b];
-            found = !((t ^ tag) >> 3) && dpfeed_point(ctx, net, rec[i], &p) && !memcmp(p.x, r->x, 32) && p.t == r->t;
-        }
-    if (found) memcpy(d, p.d, 32);
-    pz_secure_zero(&p, sizeof p), pz_secure_zero(rec, sizeof rec);
-    dpfeed_close(&df);
-    return found;
-}
-
 int home_piece(const netfile *nf, const char *dir, bool unpaid)
 {
     const secp256k1_context *ctx = keys_ctx();
@@ -1317,7 +1294,7 @@ int home_piece(const netfile *nf, const char *dir, bool unpaid)
         const int me = !memcmp(pair[1].owner, k.mine.owner, 32);
         /* the piece of this home, from the distance of its point, and the public piece of the one the partner proved it holds: together
          * they are the key of the puzzle */
-        if (dp_distance(ctx, &net, dpbin, &k.mine, d) && pieces_secret(ctx, &net, base, pair, me, d, piece) &&
+        if (dpfeed_find(ctx, &net, dpbin, k.mine.x, k.mine.t, d) && pieces_secret(ctx, &net, base, pair, me, d, piece) &&
             secp256k1_ec_pubkey_create(ctx, &mine, piece) && pieces_public(ctx, &net, base, pair, 1 - me, &theirs) &&
             secp256k1_ec_pubkey_combine(ctx, &sum, both, 2) && secp256k1_ec_pubkey_parse(ctx, &key, nf->pubkey33, 33) &&
             !secp256k1_ec_pubkey_cmp(ctx, &sum, &key)) {

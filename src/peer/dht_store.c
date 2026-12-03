@@ -3,7 +3,6 @@
 /* dht_store.c - the records (docs/NETWORK.md 7.3, 7.4): what this node takes as a custodian, and what it publishes (own.bin, the
  * republish). */
 #include "dht_priv.h"
-#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 

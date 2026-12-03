@@ -32,7 +32,7 @@ int chain_rpc_ready(chain_rpc *c, char *why, size_t cap)
     return 1;
 }
 
-static int coins(void *ctx, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max)
+static int scan(void *ctx, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max)
 {
     chain_rpc *c = ctx;
     char addr[64];
@@ -116,5 +116,5 @@ static int ready(void *ctx, char *why, size_t cap) { return chain_rpc_ready(ctx,
 
 session_chain chain_rpc_iface(chain_rpc *c)
 {
-    return (session_chain){c, coins, broadcast, confirmations, height, feerate, coin, ready, false, NULL};
+    return (session_chain){c, scan, broadcast, confirmations, height, feerate, coin, ready, false, NULL};
 }

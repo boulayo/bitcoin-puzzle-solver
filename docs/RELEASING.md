@@ -159,8 +159,8 @@ The public versions start at 1.8.0.
 
 | Version | What changes |
 |---------|--------------|
-| 1.9.1 | a `dp.bin` of 1.8.x and 1.9.0 written with fewer than 256 kangaroos (small ranges; `PZDP1` to `PZDP3`) cannot be used: up to 1.23.4 `hunt` set it aside and started a new one, from 1.24.0 it refuses it (move the file away); `merge` refuses it. Other campaigns resume. `--no-progress` is gone (use `--ui log`) |
-| 1.11.0 | BSGS tables are saved as `PZBSGS02`, which earlier versions cannot read. The Italian spellings of the options (`--parte`, `--nodo`, `--limite`, ...) are gone |
+| 1.9.1 | a `dp.bin` of 1.8.x and 1.9.0 written with fewer than 256 walkers (small ranges; `PZDP1` to `PZDP3`) cannot be used: up to 1.23.4 `hunt` set it aside and started a new one, from 1.24.0 it refuses it (move the file away); `merge` refuses it. Other campaigns resume. `--no-progress` is gone (use `--ui log`) |
+| 1.11.0 | BSGS tables are saved as `PZBSGS02`, which earlier versions cannot read. The Italian spellings of the options are gone: use those of `--help` |
 | 1.12.0 | a new `dp.bin` is `PZDP5` (with the jump table id in its header), which earlier versions cannot read; a `PZDP4` file of 1.9.1 to 1.11.0 is read and continued as it is. `--limit 100` is refused (it meant no limit: leave `--limit` out) |
 | 1.14.0 | BSGS tables are saved as `PZBSGS03` (4-byte cells), which 1.13.0 and earlier cannot read |
 | 1.24.0 | BSGS tables of 1.13.0 and earlier (`PZBSGS01`, `PZBSGS02`) are refused: delete the file, and the next run builds the table again as `PZBSGS03`, in half the RAM. A campaign with `--step`, or of the shared network, has `requires=1.24.0` |

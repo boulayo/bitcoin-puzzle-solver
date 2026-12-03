@@ -166,8 +166,8 @@ puzzles fixed in 2015: nobody chose it, so nobody could have picked one that sui
 that starts the day it gets the program and one that starts a year later are on the same network, and the second meets the walks of the
 first. Knowing the seed before others is only being able to walk before them: the same work, which counts the same. The least zero bits
 are the delay rule of section 6 for a network of 2^40 walkers (a million GPUs): each home adds up to 8 to them. A solved puzzle, which
-only `--allow-solved` gives, is a test of a few homes: `dpbits = max(8, (N - 1) / 2 - 22)`, some three million points a home in the
-whole search (section 10). A puzzle of the table whose public key is not known has the network of a linear search instead (section 11): `address=` (its P2PKH address, of its chain) and
+only `--allow-solved` gives, is a test of a few homes: `dpbits = max(8, (N - 1) / 2 - 22)` (section 10). A puzzle of the table whose
+public key is not known has the network of a linear search instead (section 11): `address=` (its P2PKH address, of its chain) and
 `blockbits=44` in place of `pubkey=`, `jumpseed=`, `schema=` and `dpbits=`. A network file is for tests (a puzzle of one's own, another
 chain) and for a puzzle that is not in the table.
 
@@ -184,11 +184,12 @@ the program, as the parameters of a chain come with a node of that chain.
 
 The other lines are settings of the node that reads them, and each is checked where it is used: `entry=host:port` (a node to start
 from), `electrum=host:port` and `checkpoint=HEIGHT:HASH` (section 8.2), `prize=txid:vout:sats` (a named coin of the puzzle address,
-found even when no scan of the address lists it; its value and script are read from the chain). Any number of each, at most 16
-`prize=`. The networks written in the program, of either kind, carry as `prize=` lines the coins the creator put at their address
-(`data/prizes.csv`; `pzpeer netcheck 140` lists them): three a puzzle, of 2015, 2017 and 2023, history that never changes. What others
-send there is in no table: every coin of a puzzle address is above the checkpoint of the servers, and their scans show it as a node's
-does (8.2). The named coins are a defence of a home without a node: servers that all hide a coin of the prize cannot make it look gone.
+found even when no scan of the address lists it; the txid as explorers show it; `sats` is not used, its value and script are read
+from the chain). Any number of each, at most 16 `prize=`. The networks written in the program, of either kind, carry as `prize=`
+lines the coins the creator put at their address (`data/prizes.csv`; `pzpeer netcheck 140` lists them): three an open puzzle, of
+2015, 2017 and 2023, history that never changes. What others send there is in no table: every coin of a puzzle address is above the
+checkpoint of the servers, and their scans show it as a node's does (8.2). The named coins are a defence of a home without a node:
+servers that all hide a coin of the prize cannot make it look gone.
 
 A line is `key=value`; from `#` on it is a comment, and spaces at the ends of the key and of the value do not count. Canonical lines:
 the defining lines rebuilt as `key=value`, sorted bytewise, joined with `\n` (no `\n` at the end). An unknown key, or a repeated or
@@ -556,7 +557,7 @@ waits for a custodian.
   own key only. The two lookups around K in the order of their targets are tried (the nearest: they share the longest prefix with K),
   else a lookup of K itself. A custodian that answers "not a custodian", or does not answer, makes the node forget the lookup it came
   from. A home thus makes a lookup per region of the IDs per hour, not per record: on a test of 31 nodes 2000 records go out in 0.5 s
-  instead of 1.4.
+  (1.4 s with a lookup per record).
 - **`own.bin`** keeps the records the node published, in their order: `PZOWN002`, F, then the short form of each. A record is written
   once its STORE went out (one cut by a stop is given again after the restart). After a restart the home gives its records again from
   the first (it reads its `dp.bin` from the start): those `own.bin` has, in the same order, are not sent again (whatever their zero
@@ -775,7 +776,7 @@ it survives a restore of the seed; the file is next to the seed and goes with it
 author of pzpeer, at `bc1qfw2y5xzvsy6w70rwqfq6n65tahk906678c7tvz`, and each home gets 45%. The share and the address are in the code,
 by version of the terms (`payout_author`), not in the network file nor in an option: nobody sets them, and they are outside the
 fingerprint of the network, so a later version may change the address or lower the share without a new network and without losing a
-point. A pair pays by the older version of its two homes, which a newer one knows: from this version on, an older home and a newer one
+point. A pair pays by the older version of its two homes, which a newer one knows: an older home and a newer one
 always pay each other. The second transaction is signed by both homes together, and a home checks its outputs before it signs (the
 plan; one it gets later from the partner, `second_ok`, carries that signature over all of them): a home that runs a program changed to
 leave the share out pays it all the same when its partner runs this one, and the session fails otherwise. A home whose pzsolve finds
@@ -1032,8 +1033,8 @@ at the same time find each other's address there. No real router has been tried.
 
 - Inputs: P2PKH only (the puzzle address and the tiny coins), legacy signature hash, `SIGHASH_ALL`, low `s`. The first transaction
   of a pair takes at most 8 coins of the puzzle, the largest (each is a two-party signing), and leaves those worth less than 3 times
-  the fee of their input; the second has two, the prize and F's tiny coin; F's sweep of its tiny coins has at most 16; the sweep of a
-  key up to 675, the most a standard transaction (100 000 virtual bytes) holds.
+  the fee of their input; the second has two, the prize and F's tiny coin; the one that sends F its tiny coins of earlier sessions has at
+  most 16; the sweep of a key up to 675, the most a standard transaction (100 000 virtual bytes) holds.
 - Outputs to any standard address of the chain of the network file, none below the dust limit of P2PKH (546 satoshis, the highest of
   the standard forms). The second transaction pays 10% to the author and the rest half each (7.5).
 - Amounts: the signature of a legacy input does not cover the value it spends, and a value too low would give the difference to the
@@ -1053,9 +1054,7 @@ at the same time find each other's address there. No real router has been tried.
   (`make peer-fuzz`, under the sanitizers: `make BUILD=build_asan OPT="-O1 -fsanitize=address,undefined" peer-fuzz FUZZ_SECONDS=300`).
 
 **The coins of an address** are the same for a session, for the solo payout of a home and for `pzpeer sweep` (`session_coins`): the
-largest a scan of the address lists, and its named coins. The named coins are the `prize=txid:vout:sats` lines of the network file
-(at most 16; the txid as explorers show it; `sats` is not used, the value is the chain's); the networks written in the program have
-those of its table (`data/prizes.csv`), the three coins the creator put at the address of each open puzzle. A named coin the scan
+largest a scan of the address lists, and its named coins, the `prize=` lines of the network file (section 5). A named coin the scan
 does not list is looked up alone, by its txid: the prize is found also when the scan of a node fails (8.1) or every server hides it
 (8.2). A session looks at 64 coins, 48 of them of the scan; two homes that see different coins build the first transaction from
 those both see (`S_COINS`, 7.5), and a coin only one of them sees is left to a later session. It is assumed that the creator of the

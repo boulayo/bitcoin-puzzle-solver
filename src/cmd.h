@@ -68,8 +68,6 @@ int cmd_devices(void);
 
 /* ---- what hunt and merge share (cmd_hunt.c): the encryption of the key that is found, and the key when it has been ---- */
 
-/* Core dumps and same-user ptrace off, once. */
-void harden_process(void);
 /* The campaign c already encrypts to a public key: --encrypt-pubkey must name the same one (a message and the exit otherwise). */
 void check_encrypt_resume(const opts_t *o, const campaign_cfg *c);
 /* A campaign that is resumed or merged, with its lock taken: one that has no public key yet gets the one of the options. */

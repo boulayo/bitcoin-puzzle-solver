@@ -36,5 +36,7 @@ int dpfeed_read(const secp256k1_context *ctx, const record_net *net, dpfeed *df,
 /* The point of one record of dp.bin (the 32 bytes as in the file). False for a kind the network has not (wild on 3Q), d = 0, or a point
  * that does not match the tag or the zero bits. */
 bool dpfeed_point(const secp256k1_context *ctx, const record_net *net, const uint8_t rec[DPBIN_REC], own_point *out);
+/* The distance d of the record of the dp.bin at path whose point is x, of type t: the file is read through. False when it has none. */
+bool dpfeed_find(const secp256k1_context *ctx, const record_net *net, const char *path, const uint8_t x[32], int t, uint8_t d[32]);
 
 #endif

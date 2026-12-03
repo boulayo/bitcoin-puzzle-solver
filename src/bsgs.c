@@ -8,7 +8,6 @@
 #include "envopts.h"
 #include "outfmt.h"
 #include <errno.h>
-#include <fcntl.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <math.h>

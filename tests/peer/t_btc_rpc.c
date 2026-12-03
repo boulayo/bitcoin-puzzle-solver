@@ -364,13 +364,13 @@ static void test_calls(void)
     served();
     /* An address with more coins than room: thousands of tiny ones may be sent to a puzzle address, and the node lists them in the
      * order of their txids, so the prize can come after the room is full. The largest are kept; of equal values, the smaller
-     * outpoints. Here 59 coins of 546 satoshis, 40 of 2000, and the prize last: the 23 of 546 with the smallest txids make 64. */
+     * outpoints. Here 59 coins of dust, 40 of 2000 satoshis, and the prize last: the 23 of dust with the smallest txids make 64. */
     {
         enum { NU = 100, ROOM = 64 };
         char *many = malloc(NU * 300 + 256);
         size_t at = (size_t)sprintf(many, "{\"result\":{\"success\":true,\"height\":870000,\"unspents\":[");
         for (int k = 0; k < NU; k++) {
-            const unsigned long long sat = k < 59 ? 546 : k < 99 ? 2000 : 100000000;
+            const unsigned long long sat = k < 59 ? BTC_DUST : k < 99 ? 2000 : 100000000;
             at += (size_t)sprintf(many + at, "%s{\"txid\":\"%064x\",\"vout\":0,\"scriptPubKey\":\"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac\","
                                  "\"amount\":%llu.%08llu,\"height\":%d}", k ? "," : "", k + 1, sat / 100000000, sat % 100000000, 1000 + k);
         }
@@ -383,7 +383,7 @@ static void test_calls(void)
         for (int k = 0; k < ROOM; k++) {
             prize += w[k].value == 100000000;
             mid += w[k].value == 2000;
-            if (w[k].value == 546) tiny++, last_tiny = w[k].txid[0] > last_tiny ? w[k].txid[0] : last_tiny;
+            if (w[k].value == BTC_DUST) tiny++, last_tiny = w[k].txid[0] > last_tiny ? w[k].txid[0] : last_tiny;
         }
         CHECK(prize == 1 && mid == 40 && tiny == 23 && last_tiny == 23);
         free(many);

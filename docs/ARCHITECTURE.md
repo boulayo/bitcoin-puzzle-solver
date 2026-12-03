@@ -18,7 +18,7 @@
 | `canary.h/.c` | the canary of silent misses of the linear search: the near misses of the CPU engine and of each GPU against the keys they mark as scanned, windows of 2^38 keys, a worker that misses keys condemned and its keys given back (ALGORITHMS.md 2.4) |
 | `campaign.h/.c` | immutable campaign configuration (with the public key to encrypt the found key to), seed generation |
 | `encrypt.h/.c`, `cmd_encrypt.h/.c`, `onfound.h/.c` | the encryption of the found key on top of `pzcore/seal.h`: the public key of the options, the random scalar, the key of a password (scrypt in a locked and wiped buffer); the commands `encrypt-keygen` and `decrypt-key`; the command of `--on-found` (a thread, at most 120 s, started when `FOUND.txt` is written, joined when the box is out) |
-| `puzzles.h/.c`, `puzzles_data.c` | database of the 160 puzzles (generated from `data/puzzles.csv`) plus the addresses of the emptied puzzles 161-256 (`data/puzzles_withdrawn.csv`) and its verification |
+| `puzzles.h/.c`, `puzzles_data.c` | database of the 160 puzzles (generated from `data/puzzles.csv`) plus the addresses of the withdrawn puzzles 161-256 (`data/puzzles_withdrawn.csv`) and its verification |
 | `campaigns.h/.c` | campaign lock (via `platform.h`), `list` command |
 | `eta.h/.c`, `ui.h/.c` | time / probability estimation models and the speed estimator (`rate_est`); rendering of the panel and the status line (pure formatting, no I/O) |
 | `bench_tg.h/.c`, `profile.h/.c`, `doctor.h/.c` | joint CPU+GPU comparison (`bench --together` and the first-run tuning), machine profile, `doctor` command |
@@ -116,7 +116,8 @@ kang_insert_dps (under the table mutex): inserts or compares with the existing e
   1/2 wild on `Q` with sign, 3/4 wild on `3Q` with sign; `d` = 192-bit signed exponent). `PZDP4` (versions 1.9.1 to 1.11.0) is the same
   without the jump table id (a header of 38 bytes): it is loaded, appended to and merged as it is. A file whose jump table id differs from the
   campaign's is refused by `hunt` and `merge`. The magics `PZDP1` to `PZDP3` are older layouts (versions up to 1.9.0, campaigns with fewer than
-  256 kangaroos), whose points cannot be used: such a file is refused like any file that is not a log of the campaign. Any other `PZDP` magic is a later version's: `hunt` and `merge`
+  256 walkers), whose points cannot be used: such a file is refused like any file that is not a log of the campaign. Any other `PZDP`
+  magic is a later version's: `hunt` and `merge`
   say so and leave the file as it is. A file shorter than the header that is the beginning of this campaign's header (the program stopped while
   creating it) holds no point and is replaced.
 * BSGS table (`--table`): 4 KiB header (magic, SHA-256, `T`, size of the body in 8-byte words, abscissa of `T·G`, checksum) + the
@@ -140,7 +141,7 @@ kang_insert_dps (under the table mutex): inserts or compares with the existing e
   halved), and it grows, with the old and the new table side by side for a while, only if both fit in the limit.
 * The devices start at the same time, one thread each; the saved tuning (`gpu_tune.txt`) is updated in one step under a lock, and a device whose
   type is being measured by another waits for the result. Progress counters are atomic *relaxed*; the stop flag is atomic.
-* Each thread allocates its own buffers (no false sharing); threads are pinned to cores with `sched_setaffinity` (Windows: "ideal" processor, a hint to the scheduler).
+* Each thread allocates its own buffers (no false sharing); threads are pinned to cores on Linux (`sysinfo_pin_thread`; Windows: the "ideal" processor, a hint to the scheduler; macOS: the scheduler decides).
 * The only shared hot writes are the counters; ThreadSanitizer reports nothing on CPU, GPU and mixed campaigns.
 * Memory: linear search ≈ a few MiB; kangaroo: `16 bytes × entries` (limit `--mem`, which also counts a copy of 32 bytes for each point that is in no `dp.bin`; the table never exceeds it, also while it is being rebuilt) plus ≈ 0.4 KiB per walker.
 
@@ -172,6 +173,7 @@ stays. The variables of the users are described in [`USAGE.md`](USAGE.md) (secti
 | `PZ_TEST_DP_CAP` | `test_dp_cap` | `kangaroo.c` (`kang_configure`): the first size of the table of distinguished points (at least 64: a tiny table exercises its growth and thinning) |
 | `PZ_TEST_CHECKPOINT_INTERVAL` | `test_checkpoint_interval` | `run_common.c` (`run_init`): the seconds between saves of the state (1 to 86400) in place of 60, for the tests that need a save within seconds |
 | `PZ_TEST_SEAL_LOG2N` | `test_seal_log2n` | `encrypt.c` (`enc_log2n`): the scrypt cost of the key of a password, 2^N (1 to 17) instead of 2^18, so that the tests of the password take milliseconds; a warning is printed whenever it is in effect, and the real cost stays reachable only without it |
+| `PZ_TEST_HERD` | `test_herd` | `cmd_hunt.c`, `kangaroo.c`: `tame` or `wild`, one kind of walker in a new kangaroo campaign, which keeps it (`test_herd=` in `campaign.conf`): for the tests of two homes, whose walks must meet each other. A wild campaign does not solve a pair of two wild points, so neither kind finds the key alone |
 
 None of them is read in a loop that runs per key or per step: they are read at start-up, when a device or a campaign is set up, or in a one-time choice.
 The tests that need another value set the field and put it back (`xdg_cache_home` in the self-tests, `test_dp_cap` for the first size of a table);

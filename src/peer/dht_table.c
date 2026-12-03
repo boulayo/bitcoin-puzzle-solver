@@ -3,7 +3,6 @@
 /* dht_table.c - the routing table (docs/NETWORK.md 7.4): the buckets and the limits by address block in them, the exchanges with a
  * contact and what the table learns from them, NODES, the iterative lookups, the bootstrap, the refresh of the buckets, peers.txt. */
 #include "dht_priv.h"
-#include "btc.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

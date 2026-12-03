@@ -7,9 +7,7 @@
 #include "bsgs.h"
 #include "gpu.h"
 #include <unistd.h>
-#include <time.h>
 #include <errno.h>
-#include <math.h>
 
 typedef enum { PH_START = 0, PH_LOAD, PH_BUILD, PH_SAVE, PH_SEARCH, PH_DONE } bs_phase;
 

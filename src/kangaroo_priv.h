@@ -24,7 +24,7 @@
 
 #define KANG_R 256               /* jump table size */
 #define KANG_KSHIFT 3            /* bits of the kind code at the bottom of tagk */
-#define KANG_K_THREAD_MAX 4096   /* kangaroos per CPU thread: one field inversion per round of the herd (measured optimum) */
+#define KANG_K_THREAD_MAX 4096   /* walkers per CPU thread: one field inversion per round of the herd (measured optimum) */
 #define KANG_LOG_BUF_INIT 32768  /* records in each of the two buffers of the log of distinguished points (1 MiB) */
 /* Steps, in units of sqrt(W), whose distinguished points the table must hold at 80 % load when memory sets dp_bits; the table starts with
  * room for them too. The search costs 1.06 sqrt(W) on average and goes beyond 1.3 sqrt(W) about once in three: then the table thins
@@ -128,7 +128,7 @@ typedef struct kang_state {
     pz_ge Q3;                       /* 3*Qp */
     long double sqrtW;
     kang_params_t P;
-    int K_thread;                /* kangaroos per CPU thread */
+    int K_thread;                /* walkers per CPU thread */
     int K_total;
     /* DP table */
     dp_ent *tab;
@@ -294,9 +294,9 @@ int kang_merge_file(kang_state *ks, const char *path, kang_merge_stats *st);    
 /* The file of distinguished points (kang_log.c) and the table it feeds (kangaroo.c). Header of the logs of this campaign: the magic, the
  * fingerprint of the campaign (kang_log_fp) and the first 4 bytes of the hash of the jump table (jump_tag): a log written with another
  * jump table (another seed) holds points the walks of this one never meet. Logs of version 4 ("PZDP4", versions 1.9.1 to 1.11.0) have the
- * same records and no jump table in their header: they are loaded, appended to and merged as they are. Logs of earlier layouts of the
- * walkers ("PZDP1" to "PZDP3", written by versions before 1.9.1) have other kind codes and another base: they are not this program's
- * any more, and are refused as any file that is not a log of the campaign. */
+ * same records and no jump table in their header: they are loaded, appended to and merged as they are. Logs of other layouts of the
+ * walkers ("PZDP1" to "PZDP3", written by versions up to 1.9.0) have other kind codes and another base: they are refused as any file
+ * that is not a log of the campaign. */
 #define KANG_LOG_MAGIC "PZDP5\n"
 #define KANG_LOG_MAGIC4 "PZDP4\n"
 #define KANG_LOG_HDR 42          /* magic, fingerprint, jump table */
@@ -342,7 +342,7 @@ const kang_round_variant *kang_round_variants(int *n);
 kang_round_fn kang_pick_round(void);
 /* Makes w->x / w->y current (after lane-parallel rounds). */
 void kang_worker_sync(kang_worker *w);
-/* Runs `fn` and the portable scalar round side by side on identical herds (distinguished points, restarts, a kangaroo
+/* Runs `fn` and the portable scalar round side by side on identical herds (distinguished points, restarts, a walker
  * forced onto its jump point) and compares everything; false at the first difference. */
 bool kang_round_check(kang_round_fn fn, int K, int rounds);
 /* PZ_KANG_MIX: whether the threads after the first of a core run the scalar step. env 0 or 1 decides; -1: the rates of whole cores

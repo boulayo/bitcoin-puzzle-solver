@@ -398,7 +398,7 @@ static void kround_pick(void)
         }
     for (int i = 0; i < NKROUNDS; i++) {
         if (!g_kround_ok[i]) continue;
-        pz_log(PZ_LOG_DEBUG, "kangaroo CPU: %-22s %.2f M steps/s (1 thread)", KROUNDS[i].name, rate[i] / 1e6);
+        pz_log(PZ_LOG_DEBUG, "kangaroo CPU: %-18s %.2f M steps/s (1 thread)", KROUNDS[i].name, rate[i] / 1e6);
         if (rate[i] > best * 1.03) { best = rate[i]; g_kround = i; }
     }
     kround_choose_pair();

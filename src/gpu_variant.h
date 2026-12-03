@@ -16,7 +16,7 @@
 #define VAR_HALF(v) ((v) & 0xFFFF)
 #define VAR_MINB(v) (((v) >> 16) & 7)
 
-/* Kangaroo kernel variants: kangaroos per work-item (NK: one field inversion is shared by NK steps, so larger is cheaper
+/* Kangaroo kernel variants: walkers per work-item (NK: one field inversion is shared by NK steps, so larger is cheaper
  * in arithmetic but needs more private memory) | configuration << 16: 0 keeps the running product of the batch inversion
  * for every walker, 1 only for every other one (half the traffic for those products, half a field multiplication more per
  * step), 2 every fourth. Bits 20 to 23 are unused. Measured on the device like the linear variants. */

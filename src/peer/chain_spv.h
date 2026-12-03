@@ -36,7 +36,7 @@ typedef struct {
     unsigned min_work;                        /* with less than 2^min_work hashes of work in its headers the chain is not ready, and
                                                * gives way to a server's own from the checkpoint that holds more: headers a liar
                                                * gave first (0: any; chain_spv_init sets it from the built-in checkpoint down) */
-    uint64_t whole;                           /* for a sweep, the least value of a coin it takes, and coins is -1 when a server lists
+    uint64_t must_prove;                      /* for a sweep, the least value of a coin it takes, and scan is -1 when a server lists
                                                * one that no server proves (a sweep that left it would show the public key to whoever
                                                * takes it); 0 for sessions, which one lying server would stop so */
     char unproven[300];                       /* that coin and the server that lists it (io) */

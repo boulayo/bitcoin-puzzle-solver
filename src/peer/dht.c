@@ -569,33 +569,30 @@ dht *dht_create(const dht_config *cfg, char *err, size_t errlen)
     return d;
 }
 
-/* the end of a start that failed, and why, on stderr */
-static int start_failed(const char *why) { return fprintf(stderr, "pzpeer: %s\n", why), -1; }
-
-int dht_start(dht *d)
+int dht_start(dht *d, char *err, size_t errlen)
 {
-    if (d->started) return -1;
+    if (d->started) return snprintf(err, errlen, "the node is started already"), -1;
     if (d->cfg.listen_port != 0) {
         const uint16_t want = d->cfg.listen_port == DHT_ANY_PORT ? 0 : (uint16_t)d->cfg.listen_port;
-        if ((d->lfd = net_listen(d->cfg.listen_host, want, &d->port)) < 0) {
-            fprintf(stderr, "pzpeer: cannot listen on TCP port %u:\npzpeer: %.72s\n", (unsigned)want, sys_net_why());
-            return start_failed("Use --listen PORT for another port, or --listen 0 not to listen.");
-        }
+        if ((d->lfd = net_listen(d->cfg.listen_host, want, &d->port)) < 0)
+            return snprintf(err, errlen, "cannot listen on TCP port %u: %s. Use --listen PORT for another port, or --listen 0 not to listen",
+                            (unsigned)want, sys_net_why()), -1;
         d->ncfg.port = d->me.addr.port = d->port;
     }
     d->started = true;
-    if (!(d->th_handlers = calloc((size_t)d->cfg.handlers, sizeof *d->th_handlers))) return start_failed("out of memory");
+    snprintf(err, errlen, "cannot start the threads of the node");
+    if (!(d->th_handlers = calloc((size_t)d->cfg.handlers, sizeof *d->th_handlers))) return -1;
     if (d->lfd >= 0) {
         while (d->nhandlers < d->cfg.handlers && spawn(&d->th_handlers[d->nhandlers], handler_main, d, HANDLER_STACK, false)) d->nhandlers++;
         d->has_accept = d->nhandlers > 0 && spawn(&d->th_accept, accept_main, d, HANDLER_STACK, false);
     }
     d->has_jobs = spawn(&d->th_jobs, jobs_main, d, HANDLER_STACK, false);
-    if ((d->lfd >= 0 && !d->has_accept) || !d->has_jobs) return start_failed("cannot start the threads of the node");
+    if ((d->lfd >= 0 && !d->has_accept) || !d->has_jobs) return -1;
     const int n = bootstrap(d);
     if (n) (void)dht_mbox_poll(d);                             /* the alerts that came while this node was away */
     d->has_maint = spawn(&d->th_maint, maint_main, d, HANDLER_STACK, false);
     if (d->cfg.nbt_routers || (d->cfg.portmap && d->port)) d->has_meet = spawn(&d->th_meet, meet_main, d, HANDLER_STACK, false);
-    if (!d->has_maint) return start_failed("cannot start the threads of the node");
+    if (!d->has_maint) return -1;
     dlog(d, "started, %s, %d contacts", d->port ? "listening" : "not listening", n);
     return n;
 }

@@ -7,10 +7,8 @@
 #include "platform.h"
 #include "envopts.h"
 #include "cpu_engine.h"
-#include <pzcore/hash.h>
 #include "outfmt.h"
 #include <unistd.h>
-#include <time.h>
 #include <math.h>
 
 /* ---------------- device list and selection ---------------- */
@@ -597,7 +595,7 @@ void gpu_kang_release(gpu_session *s)
     s->kprog = NULL;
 }
 
-/* Builds the kernel for s->NK kangaroos per work-item and the buffers for T work-items; a launch runs at most
+/* Builds the kernel for s->NK walkers per work-item and the buffers for T work-items; a launch runs at most
  * `hist_rounds` rounds (the depth of the jump history, 16 bits per walker and round). The kernel of the variant s->kvar that an earlier
  * preparation built is kept (on CUDA a build is a JIT compilation by the driver): the start-up tests prepare it several times. */
 bool gpu_kang_prepare(gpu_session *s, const kang_params_t *P, int T, uint32_t hist_rounds)
@@ -675,7 +673,7 @@ int gpu_kangaroo_start(run_ctx *r, gpu_session **out, int *k_total)
     for (int i = 0; i < n; i++) {
         gpu_session *s = &arr[i];
         size_t t = gpu_kang_items(s);
-        /* small ranges: no more GPU kangaroos than about sqrt(W)/256, so that each still walks a meaningful distance */
+        /* small ranges: no more GPU walkers than about sqrt(W)/256, so that each still walks a meaningful distance */
         if ((long double)t * s->NK > sqrt_w / 256.0L) {
             long double cap = sqrt_w / 256.0L / s->NK;
             t = cap < 64 ? 64 : (size_t)cap;
@@ -733,7 +731,7 @@ static void *gpu_kang_thread(void *p)
     if (!kang_gpu_boot(s, ks, &mirror, 1000 + (u64)s->info.index)) { pz_log(PZ_LOG_ERR, "GPU[%d] %s: kangaroo setup failed", s->info.index, s->info.name); goto done; }
     {
         char mu[80], kt[32], tt[32];
-        pz_log(PZ_LOG_INFO, "GPU[%d]: %s kangaroos (%s work-items x %d), memory used %s", s->info.index, pz_fmt_u64((u64)K, kt, sizeof kt),
+        pz_log(PZ_LOG_INFO, "GPU[%d]: %s walkers (%s work-items x %d), memory used %s", s->info.index, pz_fmt_u64((u64)K, kt, sizeof kt),
                pz_fmt_u64((u64)T, tt, sizeof tt), s->NK, gpu_fmt_devused(&s->info, s->mem_used, mu, sizeof mu));
     }
     uint32_t *dpraw = pz_xcalloc((size_t)s->dps_cap, KANG_DP_WORDS * 4), *rlraw = pz_xcalloc((size_t)s->rlist_cap, 4);

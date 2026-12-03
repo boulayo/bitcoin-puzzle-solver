@@ -357,7 +357,7 @@ static int prove(chain_spv *c, electrum *e, const uint8_t spk[BTC_P2PKH_LEN], co
 }
 
 /* The proven, confirmed coins of a P2PKH script: the union of what the servers list. A coin some server does not list is dropped when that
- * server proves it spent. -1 when no server answered; for a sweep (c->whole) also when a server listed a coin worth what the sweep takes
+ * server proves it spent. -1 when no server answered; for a sweep (c->must_prove) also when a server listed a coin worth what the sweep takes
  * that none proves, named in c->unproven: a sweep that left it would show the public key, and whoever is first would take it. */
 static int gather(chain_spv *c, const uint8_t spk[BTC_P2PKH_LEN], found_coin *out, int max)
 {
@@ -402,7 +402,7 @@ static int gather(chain_spv *c, const uint8_t spk[BTC_P2PKH_LEN], found_coin *ou
             for (int q = 1; q < n; q++) low = out[q].coin.value < out[low].coin.value ? q : low;
             if (n == max && l[k].value <= out[low].coin.value) continue;   /* full of larger coins */
             /* a coin a sweep takes: the others are asked for what this one does not prove */
-            const bool swept = c->whole && l[k].value >= c->whole;
+            const bool swept = c->must_prove && l[k].value >= c->must_prove;
             for (int t = 0; got < 0 && t < (swept ? c->nservers : 1); t++)
                 if (s.up[(i + t) % c->nservers]) got = prove(c, &s.e[(i + t) % c->nservers], spk, &l[k], tip, &value);
             if (got > 0 && (n < max || value > out[low].coin.value)) {
@@ -433,7 +433,7 @@ static int gather(chain_spv *c, const uint8_t spk[BTC_P2PKH_LEN], found_coin *ou
     return n;
 }
 
-static int coins(void *ctx, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max)
+static int scan(void *ctx, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max)
 {
     const int cap = max > COINS_MAX ? max : COINS_MAX;        /* a sweep takes more of them than a session looks at */
     found_coin *f = malloc((size_t)cap * sizeof *f);
@@ -580,7 +580,7 @@ static int ready(void *ctx, char *why, size_t cap) { return chain_spv_ready(ctx,
 
 session_chain chain_spv_iface(chain_spv *c)
 {
-    return (session_chain){c, coins, broadcast, confirmations, height, feerate, coin, ready, true, spender};
+    return (session_chain){c, scan, broadcast, confirmations, height, feerate, coin, ready, true, spender};
 }
 
 int chain_spv_ready(chain_spv *c, char *why, size_t cap)

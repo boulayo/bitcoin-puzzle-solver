@@ -225,7 +225,7 @@ int kang_log_class(const u8 magic[6])
     if (memcmp(magic, "PZDP", 4) != 0) return KANG_LOG_FOREIGN;
     if (memcmp(magic, KANG_LOG_MAGIC, 6) == 0) return KANG_LOG_CURRENT;
     if (memcmp(magic, KANG_LOG_MAGIC4, 6) == 0) return KANG_LOG_V4;
-    return magic[4] >= '1' && magic[4] <= '3' ? KANG_LOG_FOREIGN : KANG_LOG_NEWER;    /* PZDP1 to PZDP3: of versions up to 1.9.0, not ours any more */
+    return magic[4] >= '1' && magic[4] <= '3' ? KANG_LOG_FOREIGN : KANG_LOG_NEWER;    /* PZDP1 to PZDP3, of versions up to 1.9.0: refused */
 }
 
 /* Reads the records of an open log, positioned after the header, into the table; stops at the end of the file or at the record that solves

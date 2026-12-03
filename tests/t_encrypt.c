@@ -7,8 +7,6 @@
 #include "../src/platform.h"
 #include "../src/onfound.h"
 #include "../src/envopts.h"
-#include <pzcore/hash.h>
-#include <errno.h>
 #include <stdlib.h>
 #ifdef _WIN32
 #include <windows.h>

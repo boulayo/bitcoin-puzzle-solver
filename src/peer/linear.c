@@ -6,7 +6,6 @@
 #include "linear.h"
 #include "block.h"
 #include "claims.h"
-#include "dbg.h"
 #include "dht.h"
 #include "keys.h"
 #include "sys.h"
@@ -177,25 +176,25 @@ int linear_run(const home_cfg *cfg, const netfile *nf, const char *dir)
     lin l = {.cfg = cfg, .nf = nf, .dir = dir, .id = &id};
     netfile_blocks(nf, &l.bn);
     l.nblocks = block_count(&l.bn);
-    if (!pz_hash160_to_address(nf->h160, l.addr, sizeof l.addr)) return fprintf(stderr, "invalid address\n"), 1;
+    if (!pz_hash160_to_address(nf->h160, l.addr, sizeof l.addr)) return home_err("network %s: no address", nf->net), 1;
     snprintf(path, sizeof path, "%s/home.seed", dir);
     const int got = keys_seed_file(path, seed, err, sizeof err);
-    if (got <= 0) return fprintf(stderr, "%s\n", err), 1;
+    if (got <= 0) return home_err("%s", err), 1;
     if (got == 2) home_say("a new home seed in %s. Keep a copy: it is the identity of this home", path);
     const bool have_id = keys_identity(keys_ctx(), seed, nf->fp, cfg->id_bits, &id);
     pz_secure_zero(seed, sizeof seed);
-    if (!have_id) return fprintf(stderr, "no identity\n"), 1;
+    if (!have_id) return home_err("no identity from this home seed"), 1;
     snprintf(path, sizeof path, "%s/own_claims.bin", dir);
-    if (!(l.own = claims_open(path, nf->fp, err, sizeof err))) return fprintf(stderr, "%s\n", err), 1;
+    if (!(l.own = claims_open(path, nf->fp, err, sizeof err))) return home_err("%s", err), 1;
     record_net rn = {.dpbits = RECORD_DP_MAX};                 /* a linear network has no records: its nodes take none (dht.c, answer) */
     memcpy(rn.fp, nf->fp, 32);
     snprintf(nodedir, sizeof nodedir, "%s/node", dir);
     dht_config dc = home_node(cfg, nf, &rn, &id, nodedir);
     dc.blocks = &l.bn;
-    if (!(l.d = dht_create(&dc, err, sizeof err))) return fprintf(stderr, "%s\n", err), claims_close(l.own), 1;
+    if (!(l.d = dht_create(&dc, err, sizeof err))) return home_err("%s", err), claims_close(l.own), 1;
     sys_on_stop(on_signal);
-    const int nc = dht_start(l.d);
-    if (nc < 0) return dht_stop(l.d), claims_close(l.own), 1;   /* dht_start said why */
+    const int nc = dht_start(l.d, err, sizeof err);
+    if (nc < 0) return home_err("%s", err), dht_stop(l.d), claims_close(l.own), 1;
     home_say("home on network %s: a linear search for %s", nf->net, nf->address);
     home_say("%llu blocks of 2^%u keys, %llu scanned by this home; %d contact%s", (unsigned long long)l.nblocks, nf->blockbits,
              (unsigned long long)claims_count(l.own), nc, nc == 1 ? "" : "s");

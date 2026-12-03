@@ -10,7 +10,7 @@
 
 /* gpu_tune_pick with invented rates: when the default stays, when another wins, what is saved and what is logged. No device is needed. */
 static struct {
-    double rate[3]; int measured; bool check_ok; int set_to; const double (*seq)[3]; int nth[3];
+    double rate[3]; int measured; bool check_ok; const double (*seq)[3]; int nth[3];
     double len_rate[4]; uint32_t len_size[4]; int len_calls;      /* the rates at the four lengths of a launch and the controller's sizes for them */
     int stop_after;                                               /* the measurement that stops the campaign of the session (0: none), as a Ctrl-C would */
 } g_fake;

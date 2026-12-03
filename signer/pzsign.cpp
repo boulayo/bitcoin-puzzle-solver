@@ -38,7 +38,7 @@ using coinbase::crypto::ecc_point_t;
 using bytes = std::vector<uint8_t>;
 namespace ecdsa2pc = coinbase::mpc::ecdsa2pc;
 
-enum : uint8_t { F_JOB = 0x01, F_FROM_PARTNER = 0x02, F_TO_PARTNER = 0x81, F_RESULT = 0x82, F_ERROR = 0x83, F_UNPAID = 0x84 };   // the frames
+enum : uint8_t { F_JOB = 0x01, F_FROM_PARTNER = 0x02, F_TO_PARTNER = 0x81, F_RESULT = 0x82, F_ERROR = 0x83, F_NO_SIGNATURES = 0x84 };   // the frames
 enum : uint8_t { VERSION = 2, IMPORT = 1, SIGN = 2, SIGS = 3 };   // the version of the job and of the envelopes; the phases
 const size_t MAX_FRAME = 1 << 20, MAX_DIGESTS = 64, JOB_FIXED = 166;
 
@@ -307,11 +307,11 @@ static int sign() {
     return write_frame(F_RESULT, rs.data(), rs.size()) ? 0 : 1;
   } catch (const fail& f) {
     fprintf(stderr, "pzsign[%d]: %s\n", me, f.why.c_str());
-    write_frame(only_the_signatures ? F_UNPAID : F_ERROR, (const uint8_t*)f.why.data(), f.why.size());
+    write_frame(only_the_signatures ? F_NO_SIGNATURES : F_ERROR, (const uint8_t*)f.why.data(), f.why.size());
   } catch (const std::exception& e) {  // an assertion of the library: the signing still ends with an error frame
     const std::string why = std::string("internal error: ") + e.what();
     fprintf(stderr, "pzsign[%d]: %s\n", me, why.c_str());
-    write_frame(only_the_signatures ? F_UNPAID : F_ERROR, (const uint8_t*)why.data(), why.size());
+    write_frame(only_the_signatures ? F_NO_SIGNATURES : F_ERROR, (const uint8_t*)why.data(), why.size());
   }
   return 1;
 }

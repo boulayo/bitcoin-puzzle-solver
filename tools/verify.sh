@@ -172,7 +172,7 @@ rm -rf "$T/c1n"; $MOCK build/pzsolve hunt -a 12pdKoL4t5dCPGAvrUnACpnBaMYyyWST2N 
 rm -rf "$T/c2"; run $MOCK build/pzsolve hunt -p 44 -a "$KA" -k "$KP" -m kangaroo -c c -d "$T/c2" --no-cpu --ui log -q
 check_found "$T/c2/c" "$KK" && echo "  OK kangaroo via CUDA" || { echo "  FAIL kangaroo via CUDA"; fail=$((fail+1)); }
 # the compiled kernel of the kangaroo is built once and kept by the start-up tests (a module load is a JIT compilation by the real driver): the
-# simulated driver counts them, two in all (the field test and the kernel), against eight before
+# simulated driver counts them, two in all (the field test and the kernel)
 rm -rf "$T/c2n"; NLOAD=$($MOCK PZ_MOCK_COUNT=1 build/pzsolve hunt -p 44 -a "$KA" -k "$KP" -m kangaroo -c c -d "$T/c2n" --no-cpu --ui log -q 2>&1 | sed -n 's/.*cuModuleLoadDataEx: \([0-9]*\),.*/\1/p')
 [ "${NLOAD:-99}" -le 2 ] && echo "  OK kangaroo via CUDA: $NLOAD modules loaded (the kernel is built once)" || { echo "  FAIL kangaroo via CUDA loads ${NLOAD:-?} modules"; fail=$((fail+1)); }
 rm -rf "$T/c3"; outhas "limit 40%: .* work-items per launch" $MOCK PZ_GPU_TUNE=1 build/pzsolve hunt -p 26 -a "$A" -m linear -c c -d "$T/c3" --no-cpu --ui log --limit 40 \
@@ -268,7 +268,7 @@ NLOAD=$(sed -n 's/.*cuModuleLoadDataEx: \([0-9]*\),.*/\1/p' "$T/fl.linear.log")
 [ "${NLOAD:-99}" -le 4 ] && echo "  OK GPU recovery (linear): $NLOAD modules loaded" || { echo "  FAIL GPU recovery (linear) loads ${NLOAD:-?} modules"; fail=$((fail+1)); }
 gpu_fault_test kangaroo 135 && echo "  OK GPU error mid-campaign: reopened (kangaroo)" || { echo "  FAIL GPU recovery (kangaroo)"; fail=$((fail+1)); }
 # a transient error of the driver while the start-up tests run (the simulated driver fails the first launch when the file exists at start): the tests
-# are repeated and the GPU is used (before, it was left out of the whole campaign); a wrong result still excludes it at once
+# are repeated and the GPU is used, not left out of the whole campaign; a wrong result still excludes it at once
 rm -rf "$T/st1"; touch "$T/st1.fault"
 outhas "attempt 1 of 3" $MOCK PZ_MOCK_FAIL_FILE="$T/st1.fault" PZ_GPU_TUNE=1 build/pzsolve hunt -p 26 -a "$A" -m linear -c c -d "$T/st1" --no-cpu --ui log \
   && check_found "$T/st1/c" "$K" && echo "  OK GPU error during the start-up tests: repeated, the GPU is used (linear)" || { echo "  FAIL start-up retry (linear)"; fail=$((fail+1)); }
@@ -281,13 +281,13 @@ outhas "attempt 1 of 3" $MOCK PZ_MOCK_FAIL_FILE="$T/st2.fault" build/pzsolve hun
 MD2="env LD_LIBRARY_PATH=$PWD/build/mockcuda PZ_MOCK_DEVICES=2"
 dev_order() { grep -E 'GPU\[[01]\]: Mock' <<<"$1" | sed -E 's/.*GPU\[([01])\].*/\1/' | tr -d '\n'; }
 rm -rf "$T/md1"; MO=$($MD2 PZ_GPU_TUNE=0 build/pzsolve hunt -p 44 -a "$KA" -k "$KP" -m kangaroo -c c -d "$T/md1" --no-cpu --ui log 2>&1)
-[ "$(dev_order "$MO")" = 01 ] && grep -q "GPU\[1\]: .* kangaroos" <<<"$MO" && check_found "$T/md1/c" "$KK" \
+[ "$(dev_order "$MO")" = 01 ] && grep -q "GPU\[1\]: .* walkers" <<<"$MO" && check_found "$T/md1/c" "$KK" \
   && echo "  OK two simulated GPUs, kangaroo: tested together, log lines in the order of the devices, both used" || { echo "  FAIL two simulated GPUs (kangaroo)"; grep -E "GPU\\[|WARN|ERROR" <<<"$MO" | head -n 20; fail=$((fail+1)); }
 rm -rf "$T/md2"; MO=$($MD2 PZ_GPU_TUNE=0 build/pzsolve hunt -p 26 -a "$A" -m linear -c c -d "$T/md2" --no-cpu --ui log 2>&1)
 [ "$(dev_order "$MO")" = 01 ] && check_found "$T/md2/c" "$K" \
   && echo "  OK two simulated GPUs, linear: log lines in the order of the devices" || { echo "  FAIL two simulated GPUs (linear)"; grep -E "GPU\\[|WARN|ERROR" <<<"$MO" | head -n 20; fail=$((fail+1)); }
 rm -rf "$T/md3"; touch "$T/md3.fault"; MO=$($MD2 PZ_MOCK_FAIL_FILE="$T/md3.fault" PZ_GPU_TUNE=0 build/pzsolve hunt -p 44 -a "$KA" -k "$KP" -m kangaroo -c c -d "$T/md3" --no-cpu --ui log 2>&1)
-grep -q "attempt 1 of 3" <<<"$MO" && [ "$(dev_order "$MO" | tr -d '\n' | wc -c)" = 2 ] && grep -q "GPU\[1\]: .* kangaroos" <<<"$MO" && check_found "$T/md3/c" "$KK" \
+grep -q "attempt 1 of 3" <<<"$MO" && [ "$(dev_order "$MO" | tr -d '\n' | wc -c)" = 2 ] && grep -q "GPU\[1\]: .* walkers" <<<"$MO" && check_found "$T/md3/c" "$KK" \
   && echo "  OK two simulated GPUs: an error during the tests is repeated for the device it hit, both are used" || { echo "  FAIL start-up retry with two simulated GPUs"; grep -E "GPU\\[|WARN|ERROR" <<<"$MO" | head -n 20; fail=$((fail+1)); }
 rm -rf "$T/md4" "$T/md4c"; MO=$($MD2 PZ_MOCK_SAME_NAME=1 PZ_GPU_TUNE=1 XDG_CACHE_HOME="$T/md4c" build/pzsolve hunt -p 44 -a "$KA" -k "$KP" -m kangaroo -c c -d "$T/md4" --no-cpu --ui log -v 2>&1)
 [ "$(grep -c 'tuning the kangaroo kernel' <<<"$MO")" = 1 ] && [ "$(grep -c 'GPU\[[01]\]: kangaroo with .* (from earlier tuning)' <<<"$MO")" = 1 ] && check_found "$T/md4/c" "$KK" \
@@ -319,7 +319,7 @@ outhas "another jump table" build/pzsolve merge -c p140 -d "$MA" -f "$ME/p140" &
 { printf 'PZDP4\n'; tail -c +7 "$MB/p140/dp.bin" | head -c 32; tail -c +43 "$MB/p140/dp.bin"; } > "$T/dp.v4"
 outhas "already known" build/pzsolve merge -c p140 -d "$MA" -f "$T/dp.v4" && echo "  OK merge takes a log of version 4" || { echo "  FAIL merge of a log of version 4"; fail=$((fail+1)); }
 # a dp.bin written by an older layout of the walkers ("PZDP2", versions up to 1.9.0 on small intervals) is not the campaign's: hunt stops
-# and leaves it as it is, merge refuses it (since 1.24.0; before, hunt set it aside as dp.bin.v2)
+# and leaves it as it is, merge refuses it
 MC="$T/mc"; mkdir -p "$MC/p140"
 printf 'PZDP2\n' > "$MC/p140/dp.bin"; head -c 32 /dev/zero >> "$MC/p140/dp.bin"; cp "$MC/p140/dp.bin" "$T/dp.old"
 build/pzsolve hunt -p 140 -s "$NS" --dp-bits 22 --node 2 --no-gpu -t 2 --mem 0.05 -c p140 -d "$MC" --ui log >"$T/old.log" 2>&1 && { echo "  FAIL hunt accepted a dp.bin of an older layout"; fail=$((fail+1)); } \

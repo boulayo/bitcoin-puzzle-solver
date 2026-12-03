@@ -167,7 +167,7 @@ const puzzle_info PZ_PUZZLES[PZ_NUM_PUZZLES] = {
 };
 
 /* puzzles 161..256: funds withdrawn by the creator in 2017 (data/puzzles_withdrawn.csv) */
-const char *const PZ_RETIRED[PZ_NUM_RETIRED] = {
+const char *const PZ_WITHDRAWN[PZ_NUM_WITHDRAWN] = {
     "1JkqBQcC4tHcb1JfdCH6nrWYwTPGznHANh", /* 161 */
     "17DTUTXUcUYEgrr5GhivxYei4Lrs1xMnS2", /* 162 */
     "1H6e7SLxv6ZUbuAaZpeUdVNfh3cKBWJRmx", /* 163 */

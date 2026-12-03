@@ -35,7 +35,7 @@ void dht_mbox_key(const uint8_t owner[32], uint8_t k[32])
 }
 
 /* the owner of a record is a node: its node ID has the zero bits (one hash; the other owner finds it by its ID) */
-bool owner_ok(const dht *d, const record *r)
+static bool owner_ok(const dht *d, const record *r)
 {
     uint8_t id[32];
     keys_node_id(r->owner, id);

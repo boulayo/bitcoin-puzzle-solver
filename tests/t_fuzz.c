@@ -6,11 +6,9 @@
 #include "../src/platform.h"
 #include "../src/campaigns.h"
 #include <pzcore/address.h>
-#include <pzcore/hash.h>
 #include "../src/jobq.h"
 #include <unistd.h>
 #include <fcntl.h>
-#include <sys/stat.h>
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)

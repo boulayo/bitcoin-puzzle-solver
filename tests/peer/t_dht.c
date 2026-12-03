@@ -20,7 +20,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 
 static int fails;
@@ -171,8 +170,8 @@ static bool start_node(node *n, int port, int boot)
         cfg.nbootstrap = 1;
     }
     n->d = dht_create(&cfg, err, sizeof err);
-    if (!n->d) printf("t_dht: %s\n", err);
-    const int got = n->d ? dht_start(n->d) : -1;
+    const int got = n->d ? dht_start(n->d, err, sizeof err) : -1;
+    if (got < 0) printf("t_dht: %s\n", err);
     return got >= (boot >= 0 ? 1 : 0);
 }
 
@@ -399,7 +398,7 @@ static void test_coincidences(void)
     CHECK(alerts_of(C, &mine, &theirs, &merge) == 1 && same(&mine, &rC) && same(&theirs, &rD) && merge);
     CHECK(alerts_of(D, &mine, &theirs, &merge) == 1 && same(&mine, &rD) && same(&theirs, &rC) && merge);
     CHECK(alerts_of(Un, &mine, &theirs, &merge) == 1 && same(&mine, &rU) && same(&theirs, &rV) && !merge);
-    /* V cannot dial U for its proof: U, which can dial V, sent its own with its ALERT (before, V's alert waited for a day) */
+    /* V cannot dial U for its proof: U, which can dial V, sent its own with its ALERT (else V's alert would wait for a day) */
     CHECK(alerts_of(V, &mine, &theirs, &merge) == 1 && same(&mine, &rV) && same(&theirs, &rU) && !merge);
     printf("t_dht: the six alerts in %.1f s\n", (double)(ms() - t0) / 1000);
     /* the mailboxes of each owner have the pair: the other owner sent it there, with its proof */
@@ -554,7 +553,7 @@ static void test_malformed(void)
     req[0] = DHT_SESSION_FIRST + 1;
     CHECK(net_exchange(&cli, &a, NULL, req, 5, ans, sizeof ans, &n, NULL) && n == 5);        /* a session: the test's echo */
     /* well formed, refused record by record: zero bits that x has not, a record whose key is far from node 0 (node 0 knows many nodes
-     * closer to it: before, it was stored); and one node 0 is the closest to, stored. A STORE names no owner: it is the sender, so
+     * closer to it); and one node 0 is the closest to, stored. A STORE names no owner: it is the sender, so
      * nobody stores the records of another. And an owner whose node ID has not the zero bits: refused */
     record mk[3];                                              /* of cid: false zero bits, far from node 0, near node 0 */
     for (int i = 0, got = 0; got < 3; i++) {
@@ -761,7 +760,7 @@ static dht *scratch(const char *name, bool allow_private, int port, int boot, ho
     }
     dht *d = dht_create(&cfg, err, sizeof err);
     if (!d) printf("t_dht: %s\n", err);
-    else if (port && dht_start(d) < 0) CHECK(!"started");
+    else if (port && dht_start(d, err, sizeof err) < 0) printf("FAIL t_dht: %s\n", err), fails++;
     return d;
 }
 
@@ -804,8 +803,8 @@ static void seen_port(dht *d, const home_identity *id, uint16_t port)
 }
 
 /* A known contact moves to the address it answered at only when its own failed since it last answered: a node that names it at an
- * address of its own, which passes the bytes on to it, cannot take its place in the table and then cut it out. Before, any answer
- * moved it. A contact whose address stopped answering moves. */
+ * address of its own, which passes the bytes on to it, cannot take its place in the table and then cut it out. A contact
+ * whose address stopped answering moves. */
 static void test_moved_contact(void)
 {
     home_identity id;
@@ -828,7 +827,7 @@ static void test_moved_contact(void)
 /* A linear search (docs/NETWORK.md 11) on six nodes of its own, as its network is not the one of the records: they keep the claims of
  * its blocks, and no records. A claim published by its owner, found by another node, kept once; the same proof keys claimed by another
  * identity, which needs no scan, not kept; the claim refused from anyone but its owner. A STORE, an
- * ALERT and a PROVE are refused, and there is no store.bin: any x with the zero bits passes the checks of a record, with no walk (before,
+ * ALERT and a PROVE are refused, and there is no store.bin: any x with the zero bits passes the checks of a record, with no walk (else
  * anyone could fill the 5 GB store of a node of a linear search, which has no use for records). */
 enum { LINEAR = 6 };
 
@@ -878,7 +877,7 @@ static void linear_checks(dht *const ln[LINEAR], const home_identity ids[LINEAR]
     m[0] = DHT_PROVE, m[1] = 1, record_short_encode(&r, m + 2), memset(m + 2 + RECORD_SHORT, 1, 64);
     CHECK(!net_exchange(&cli, &a, ids[0].xonly, m, 2 + RECORD_SHORT + 64, ans, sizeof ans, &n, NULL));
     CHECK(dht_local_count(ln[0]) == 0 && file_size(dir0, "store.bin") < 0 && file_size(dir0, "claims.bin") > 0);
-    /* nor a relay: that search has no sessions (before, a home waited there as at any node) */
+    /* nor a relay: that search has no sessions */
     uint8_t rq[65] = {DHT_RELAY};
     int waiting, active;
     memcpy(rq + 33, ids[2].xonly, 32);
@@ -921,7 +920,7 @@ static void test_linear(void)
 /* What a public network refuses, and the limits by address block: in NODES answers (loopback and private addresses, port 0) and in the
  * table (2 of a block in a bucket, 4 in the table). An answer may name one address twice and many contacts of one block: they are the
  * candidates of a lookup, which asks 4 nodes of a block at most. A test network takes loopback without a limit. A node of a public
- * network on 127.0.0.1 bootstraps from node 0 and keeps nothing: every answer points at loopback. Before, all of it was taken. */
+ * network on 127.0.0.1 bootstraps from node 0 and keeps nothing: every answer points at loopback. */
 static void test_policy(void)
 {
     home_identity pid, tid, ids[24];
@@ -999,8 +998,8 @@ static void test_policy(void)
 }
 
 /* A table with two identities at one address (a node gone, and the one now at its address, until the old one has failed three times):
- * the NODES answer gives both, and the asker takes it. Before, every asker refused the whole answer (one address, two identities) and
- * counted it as a failure of this node. */
+ * the NODES answer gives both, and the asker takes it: to refuse the whole answer (one address, two identities) would count it as a
+ * failure of this node. */
 static void test_nodes_answer(void)
 {
     home_identity sid, cid, ids[3];
@@ -1028,7 +1027,7 @@ static void test_nodes_answer(void)
 
 /* Hostile nodes near a key answer FIND_NODE with twenty contacts each that do not exist: identities that are no keys (a hash each), closer
  * to the key than any real node, at ports that take a connection and never speak. The lookup must still end with the real nodes closest
- * to the key beside the hostile ones, after a few timeouts (before, it spent all its queries on those names and returned the hostile
+ * to the key beside the hostile ones, after a few timeouts (with all its queries spent on those names it would return the hostile
  * nodes alone: one address block could become the custodian of every record). */
 typedef struct {
     home_identity id;
@@ -1140,8 +1139,8 @@ static void test_hostile_lookup(void)
 }
 
 /* A lookup for a node that one answer names, first, at an address where nobody listens, and a later answer at its own: the node is
- * asked there, and found. Before, the first address named for an ID was the only one, and dht_find failed: no ALERT or POSSESS went to
- * that node, nor a dial of a session. S does not listen, so no node keeps it; its contacts are two nodes of the test. */
+ * asked there, and found: were the first address named for an ID the only one, dht_find would fail, and no ALERT or POSSESS would go
+ * to that node, nor a dial of a session. S does not listen, so no node keeps it; its contacts are two nodes of the test. */
 static void test_named_elsewhere(void)
 {
     static hostile hs[2];
@@ -1169,9 +1168,9 @@ static void test_named_elsewhere(void)
 }
 
 /* A contact of the table whose address fails once, and that two answers name at addresses where nobody listens: the lookup asks it there
- * too, and it stays in the table, as only a failure at its own address counts against it (three drop it). Before, every address
- * counted: one lookup dropped it, and one failure elsewhere let an answer at another address take its place (rt_note). A contact that
- * answers at its own address is never asked at another. */
+ * too, and it stays in the table, as only a failure at its own address counts against it (three drop it): if every address
+ * counted, one lookup would drop it, and one failure elsewhere would let an answer at another address take its place (rt_note). A
+ * contact that answers at its own address is never asked at another. */
 static void test_named_dead(void)
 {
     static hostile hs[2];
@@ -1217,7 +1216,8 @@ static bool closed_within(int fd, int msec)
 
 /* Connections that open and say nothing, from one address, on a node of a public network (whose limits apply to loopback, as to any
  * address there): four hold four handlers, the fifth is closed at once, and so is a request from that address until they go, which is
- * after two seconds. Before, the fifth waited in the queue for a handler, and every request behind it, for the timeout of each idle one. */
+ * after two seconds: a fifth that waited in the queue for a handler would hold every request behind it for the timeout of each idle
+ * one. */
 static void test_slowloris(void)
 {
     home_identity sid, cid;
@@ -1248,8 +1248,8 @@ static void test_slowloris(void)
     sys_close(fifth);
     nap(300);
     CHECK(net_exchange(&cli, &a, sid.xonly, &ping, 1, ans, sizeof ans, &n, NULL) && n == 1 && ans[0] == DHT_PONG);
-    /* a connection that takes its time over the handshake has no more of it for its request: it is closed two seconds after it came
-     * (before, two seconds after the handshake: each had its own) */
+    /* a connection that takes its time over the handshake has no more of it for its request: it is closed two seconds after it came,
+     * not two seconds after the handshake */
     net_conn *c = calloc(1, sizeof *c);
     const int late = raw_connect(a.port);
     nap(1200);
@@ -1263,8 +1263,8 @@ static void test_slowloris(void)
 }
 
 /* A node that asks tells its port itself. One that tells a port nobody reaches (a home behind a router that lets nothing in) stays out
- * of the table of the node it asked; one that listens there is dialled back and enters. Before, both were taken at their word, and the
- * first was given to the others as a node of the table. And a node that listens counts itself a node of the table (here: the closest
+ * of the table of the node it asked; one that listens there is dialled back and enters: taken at its word, the
+ * first would be given to the others as a node of the table. And a node that listens counts itself a node of the table (here: the closest
  * to its own name) only while connections come in: this one doubts its port after a second without any, until node 0 dials it back. */
 static void test_asker(void)
 {
@@ -1298,8 +1298,8 @@ static void test_asker(void)
 }
 
 /* A pair whose other side gave up long ago, started again by a home that comes back after an absence: the other side waits for
- * nothing, so a side that would only wait for its connection dials it too after one slot. Before, a side that the others reach and
- * that is party 1 of the pair waited, then went to the relays, where nobody came. */
+ * nothing, so a side that would only wait for its connection (the others reach it, and it is party 1 of the pair) dials it too after
+ * one slot: at the relays, where it would go next, nobody comes. */
 static void test_partner_back(void)
 {
     node *p0 = &nodes[3], *p1 = &nodes[4];
@@ -1316,8 +1316,7 @@ static void test_partner_back(void)
 }
 
 /* The first home of a network: alone, and past the grace in which it counts its own port open, it publishes its points to nobody. They
- * go at its first contact, not at the republish of the next day: a node that joins holds them within a few seconds. Before, the
- * points of a home that had been alone waited for that republish, or for a restart. */
+ * go at its first contact, not at the republish of the next day: a node that joins holds them within a few seconds. */
 static void test_first_contact(void)
 {
     home_identity aid, bid;
@@ -1357,8 +1356,8 @@ static void test_first_contact(void)
 
 /* A flood of alerts that will never end: a point that A2 does not hold, in a record with its name, and the same point under 1100
  * identities, each with its proof (who holds a point signs for any name). A2 does not know that point's distance, so they all wait, and
- * fill its table of alerts (1024). Then a real coincidence of A2 with B2: before, it was refused (the table was full of waiting alerts
- * and kept them for a day); now the oldest waiting one goes, and the real one gets its on_alert. */
+ * fill its table of alerts (1024). Then a real coincidence of A2 with B2: the oldest waiting one goes, and the real one gets its
+ * on_alert (a table that kept the waiting alerts for their day would refuse it). */
 static void test_alert_flood(void)
 {
     node *A2 = &nodes[17], *B2 = &nodes[19];
@@ -1450,8 +1449,7 @@ static void *stand_in_main(void *arg)
     return NULL;
 }
 
-/* the relays under way at the nodes: all of them, also E and LATE, which listen and may be the relay of a slot (before, only the first N
- * were counted, and a channel relayed by one of those two failed the count, as seen once on a Mac) */
+/* the relays under way at the nodes: all of them, also E and LATE, which listen and may be the relay of a slot */
 static int relaying(void)
 {
     int sum = 0;
@@ -1464,7 +1462,7 @@ static int relaying(void)
 }
 
 /* Two homes that do not listen, U and W, with a useful coincidence: neither can dial the other for a proof, so each sends its own to the
- * other's mailboxes, and both get on_alert (before, both alerts waited for a day: no session could start). Then each asks dht_channel
+ * other's mailboxes, and both get on_alert (else both alerts would wait for a day, and no session could start). Then each asks dht_channel
  * for a channel with the other: through the relay of the slot, a handshake end to end, and a stand-in session of 2 x 2.4 MB on it. */
 static void test_relay_session(void)
 {
@@ -1632,9 +1630,9 @@ static void test_relay_limits(void)
     CHECK(act == 0);
 }
 
-/* A node stopped while it relays a pair: the relay ends within a slice of its copy, both homes see the end, and dht_stop returns. Before,
- * the thread of the relay still read the node after it had told dht_stop it was done, when dht_stop may have freed it (the thread
- * sanitizer reported it). */
+/* A node stopped while it relays a pair: the relay ends within a slice of its copy, both homes see the end, and dht_stop returns. The
+ * thread of the relay does not read the node after it told dht_stop it was done, when dht_stop may have freed it (the thread sanitizer
+ * checks it). */
 static void test_relay_stop(void)
 {
     node r;
@@ -1680,8 +1678,8 @@ static record rec_of(int t, const uint8_t x[32], const uint8_t owner[32])
 /* Copies of a point planted at all its custodians before its owner's record, under as many identities as a custodian keeps owners of
  * one x (a custodian that saw the owner's STORE can plant them at the others before the owner's republish reaches them): the owner's
  * record, refused for a full x, is kept once it is proved, and a real coincidence with that point is still alerted to both owners.
- * Before, two copies kept the pair from the other owner for ever (the custodians gave it the first two of the x), and then seven (the
- * first seven), and eight kept the owner's record out. */
+ * Custodians that told only the first owners of an x would keep the pair from the other owner for ever, and eight copies would keep
+ * the owner's record out. */
 static void test_planted_copies(void)
 {
     node *A = &nodes[10], *B = &nodes[12];
@@ -1729,9 +1727,9 @@ static void test_planted_copies(void)
 }
 
 /* Copies planted on eight other points of an owner, at the custodians of a point where it has a real coincidence, and all nine sent
- * in one STORE, that point last: the owner proves every record a custodian says COINCIDENCE for, and hears of the real one. Before, it
- * proved the first eight of a STORE (and a custodian said COINCIDENCE for eight records of an address block at once): the copies took
- * those places, at every republish again, and the owner never heard of the real one from its custodians. */
+ * in one STORE, that point last: the owner proves every record a custodian says COINCIDENCE for, and hears of the real one. Were only
+ * the first eight of a STORE proved, the copies would take those places, at every republish again, and the owner would never hear of
+ * the real one from its custodians. */
 static void test_starved_coincidence(void)
 {
     enum { COPIES = DHT_PROVE_MAX };
@@ -1999,8 +1997,8 @@ static int pairs_at(dht *d, const uint8_t owner[32], const uint8_t x[32])
 
 static void lying_checks(node *O, node *P, liar *l)
 {
-    /* the answer to PROVE: O takes the pair of the record it proved (before, O refused every answer to PROVE: it waited for type 16), and
-     * not the pair of another point of O, which P could prove too (before, a custodian could bring 64 pairs of any records of O) */
+    /* the answer to PROVE: O takes the pair of the record it proved, and not the pair of another point of O, which P could prove too
+     * (else a custodian could bring 64 pairs of any records of O) */
     uint8_t d[3][32], x[3][32], w[3][32];
     for (int i = 0; i < 3; i++) {
         char label[32];
@@ -2019,12 +2017,12 @@ static void lying_checks(node *O, node *P, liar *l)
     while (ms() - t0 < 10000 && (alerts_of(O, NULL, NULL, NULL) < 1 || alerts_of(P, NULL, NULL, NULL) < 1)) nap(50);
     CHECK(alerts_of(O, &mine, &theirs, &merge) == 1 && same(&mine, &rO[0]) && same(&theirs, &rP[0]));
     CHECK(alerts_of(P, &mine, &theirs, &merge) == 1 && same(&mine, &rP[0]) && same(&theirs, &rO[0]));
-    /* the liar as a mailbox of O: the pair of another point of O, which no owner proved, is no alert (before, any mailbox made one) */
+    /* the liar as a mailbox of O: the pair of another point of O, which no owner proved, is no alert */
     liar_answer(l, pp + 1, 1);
     CHECK(dht_mbox_poll(O->d) == 0);
     printf("t_dht: a custodian's answer to PROVE: the pair of the record proved taken, not one of another record\n");
 
-    /* a custodian that leaves PROVE unanswered costs one timeout for a batch (before: one for each record, one after the other) */
+    /* a custodian that leaves PROVE unanswered costs one timeout for a batch, not one for each record */
     record r20[20];
     for (int i = 0; i < 20; i++) {
         char label[32];
@@ -2042,7 +2040,7 @@ static void lying_checks(node *O, node *P, liar *l)
     printf("t_dht: 20 records to a custodian that does not answer PROVE in %.1f s\n", (double)took / 1000);
     CHECK(took < 2 * timeout_ms + 1500 && atomic_load(&l->proves) == proves + 1);
     /* a PROVE that failed during a republish: its records go to that custodian again at the next one, though it said it holds them
-     * (before, they counted as held, and the custodian was left out until the weekly republish to all) */
+     * (counted as held, they would wait for the weekly republish to all) */
     (void)dht_republish(O->d, true);
     atomic_store(&l->mode, LIAR_OK);
     CHECK(dht_republish(O->d, false) > 0 && dht_republish(O->d, false) == 0);
@@ -2058,7 +2056,7 @@ static void lying_checks(node *O, node *P, liar *l)
     }
     CHECK(dht_publish(O->d, r20, 20) == 20 && atomic_load(&l->proves) == proves + 2 + (20 + DHT_PROVE_MAX - 1) / DHT_PROVE_MAX);
 
-    /* a publish while a republish waits for a slow custodian: it does not wait for the republish (before, it waited for all of it) */
+    /* a publish while a republish waits for a slow custodian: it does not wait for the republish */
     record *bulk = malloc(600 * sizeof *bulk), one;
     for (int i = 0; bulk && i < 600; i++) {
         char label[32];
@@ -2084,7 +2082,7 @@ static void lying_checks(node *O, node *P, liar *l)
     CHECK(pub_end - t0 < 2500 && rj.end > pub_end);
 
     /* a PROVE of two records answered with nine pairs of the first: O takes eight, as many as a custodian keeps owners of one x, and
-     * posts its proof to the mailboxes of their owners, P among them (before, the bound was for the two records together: nine) */
+     * posts its proof to the mailboxes of their owners, P among them (the bound is of each record: one for the two together would take all nine) */
     record two[2];
     mbox_pair nine[STORE_X_OWNERS + 1];
     for (int i = 0; i < 2; i++) {
@@ -2188,7 +2186,7 @@ static bool victim(node *V, const char *name, int slow_ms)
     dht_config cfg = node_cfg(V, DHT_ANY_PORT);
     cfg.allow_private = false;
     V->d = dht_create(&cfg, err, sizeof err);
-    CHECK(V->d && dht_start(V->d) >= 0);
+    CHECK(V->d && dht_start(V->d, err, sizeof err) >= 0);
     return V->d != NULL;
 }
 
@@ -2218,8 +2216,8 @@ static bool alert_from(const char *src, const net_cfg *cli, const node *V, const
 
 /* Alerts of a point that a node does not hold, in a record with its name, under 64 identities that prove it (who holds a point signs
  * for any name), from one address block: they hold ALERT_JOBS_BLOCK (8) places of the queue of jobs, also when tried again, so a real
- * alert from another block is checked after a few of them (150 ms each here). Before, the 64 alerts that one address sends at once
- * were all queued before the real one: 10 s, and a flood that goes on kept it waiting. */
+ * alert from another block is checked after a few of them (150 ms each here), not after the 64 that one address sends at once (10 s;
+ * for ever while a flood goes on). */
 static void test_alert_blocks(void)
 {
     static node V;
@@ -2259,7 +2257,7 @@ static void test_alert_blocks(void)
 
 /* A real alert whose job waits behind slow ones (8 alerts from one block, 0.4 s each) while 1152 alerts of 18 other blocks fill the
  * table of alerts (1024), all of them of a point V does not hold, proved under other names: its job in the queue keeps it there, and
- * it is checked when its turn comes. Before, the flood pushed it out first, its job found nothing, and V never got the alert. */
+ * it is checked when its turn comes: pushed out by the flood, its job would find nothing, and V would never get the alert. */
 static void test_alert_queue(void)
 {
     static node V;
@@ -2324,8 +2322,8 @@ static bool store_to(const net_cfg *cli, const node *V, const record *r, int n, 
 /* The owners of a custodian. A store has room for one owner in 256 records, keeps an owner for ever, and an identity costs little: so an
  * owner it takes costs its address block 256 of its record tokens (100 000 at once, 50 a second). A record whose owner it does not take
  * costs one, as any record: a refused one, and every record of a new home at a full store, which still tells their coincidences and
- * answers their PROVE. Before, each of them cost 256: a block's second STORE of 255 refused records ended in FULL, a new home got 390
- * coincidences of a full custodian at once and then one in five seconds, and its PROVE after them was refused. */
+ * answers their PROVE. At 256 each, a block's second STORE of 255 refused records would end in FULL, and a new home would get 390
+ * coincidences of a full custodian at once and then one in five seconds, with its PROVE after them refused. */
 static void test_owner_cost(void)
 {
     enum { HELD = 10 };
@@ -2375,9 +2373,9 @@ static void test_owner_cost(void)
 }
 
 /* An alert of a home's own custody waits for the other owner's proof, which does not come within its life (alert_s: a day on a real
- * network, a second here): it is forgotten, and the other owner's ALERT that comes after it is a new alert, checked and done. Before,
- * the alert that waited in vain was refused as for a wrong proof, and nothing of that pair counted any more: the other owner's proof,
- * its mailboxes, the custodians at the next republish. */
+ * network, a second here): it is forgotten, and the other owner's ALERT that comes after it is a new alert, checked and done. Were
+ * the alert that waited in vain refused as for a wrong proof, nothing of that pair would count any more: the other owner's proof, its
+ * mailboxes, the custodians at the next republish. */
 static void test_alert_expiry(void)
 {
     static node V;
@@ -2409,8 +2407,8 @@ static void test_alert_expiry(void)
 /* A home that does not listen gets the other owner's proof from its mailbox, and its own proof reaches nobody at first: its one mailbox
  * node, the liar, leaves the first ALERT unanswered. The home sends it again until a node takes it, and only then is the alert done.
  * Done, it still posts its proof for the rest of the alert's life (4 s here, a day on a real network), for a mailbox that lost it, and
- * then no more; the daemon is told once. Before, the alert was done after the one post that nobody took, and a done alert never sent
- * its proof again: the other owner, if it does not listen either, never heard of the pair. */
+ * then no more; the daemon is told once. An alert that was done after the one post that nobody took would never send its proof
+ * again: the other owner, if it does not listen either, would never hear of the pair. */
 static void test_post_again(void)
 {
     static node V;
