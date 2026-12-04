@@ -81,6 +81,67 @@ static const char *const OLD_CONF =
     "address=1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH\nhash160=751e76e8199196d454941c45d1b3a323f1433bd6\npubkey=\nmode=linear\n"
     "seed=0000000000000000000000000000000000000000000000000000000000000001\nchunk_bits=20\ndp_bits=0\nbsgs_entries=0\npart=\n";
 
+/* The check line of campaign.conf (1.24.0) and what cfg_load checks of the fields: a bit that changes in the file, here one that keeps
+ * encrypt_pubkey a point of the curve (the key would be encrypted to a key nobody holds), is refused; a file of an earlier version, without
+ * the line, is read as before. d: a campaign with the public key of an encryption (has_encrypt set or not). */
+static void test_conf_check(const campaign_cfg *enc)
+{
+    char p[800], err[300];
+    campaign_cfg dd = *enc;
+    dd.has_encrypt = true;
+    const campaign_cfg *d = &dd;
+    snprintf(p, sizeof p, "%s/check.conf", g_dir);
+    CHECK(cfg_save(d, p) == 0);
+    char *good = read_text("check.conf");
+    CHECK(good && strstr(good, "\ncheck=") && good[strlen(good) - 1] == '\n');
+    campaign_cfg e;
+    CHECK(cfg_load(&e, p, err, sizeof err) == 0);
+    char *ep = good ? strstr(good, "encrypt_pubkey=") : NULL;
+    int flips = 0;
+    for (int bit = 0; ep && bit < 8 * 64; bit++) {                            /* each bit of the 66 hex digits, where the result is still hex */
+        char *t = strdup(good);
+        char *c = t + (ep - good) + 15 + bit / 8;
+        *c ^= (char)(1 << (bit % 8));
+        if (!strchr("0123456789abcdef", *c) || *c == 0) { free(t); continue; }
+        write_text("check.conf", t);
+        u8 k33[33];
+        pz_ge q;
+        char hx[67];
+        memcpy(hx, ep + 15, 66);
+        hx[66] = 0;
+        hx[bit / 8] = *c;
+        const bool on_curve = pz_hex_decode(hx, k33, 33) == 33 && pz_ge_from_pubkey(&q, k33, 33);
+        CHECK(cfg_load(&e, p, err, sizeof err) != 0 && (!on_curve || strstr(err, "does not match its check line")));
+        flips += on_curve;
+        free(t);
+    }
+    CHECK(flips > 0);
+    /* the fields against one another */
+    static const struct { const char *from, *to, *msg; } bad[] = {
+        {"name=t\n", "name=../t\n", "invalid name"},
+        {"address=1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", "address=1cMh228HTCiwS8ZsaakH8A8wze1JR5ZsP", "the address and the hash160"},
+        {"range_start=80000\n", "range_start=100000\n", "invalid range"},
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        char text[1200];
+        const char *at = strstr(OLD_CONF, bad[i].from);
+        CHECK(at != NULL);
+        if (!at) continue;
+        snprintf(text, sizeof text, "%.*s%s%s", (int)(at - OLD_CONF), OLD_CONF, bad[i].to, at + strlen(bad[i].from));
+        write_text("check.conf", text);
+        CHECK(cfg_load(&e, p, err, sizeof err) != 0 && strstr(err, bad[i].msg));
+    }
+    /* encrypt_pubkey added to a file with the line: one line, over the new text */
+    campaign_cfg f = *d;
+    f.has_encrypt = false;
+    CHECK(cfg_save(&f, p) == 0);
+    CHECK(cfg_add_encrypt_pubkey(d, p) == 0 && cfg_load(&e, p, err, sizeof err) == 0 && e.has_encrypt);
+    char *t = read_text("check.conf");
+    CHECK(t && strstr(t, "\ncheck=") && strstr(strstr(t, "\ncheck=") + 1, "\ncheck=") == NULL && strstr(t, "encrypt_pubkey=") < strstr(t, "\ncheck="));
+    free(t);
+    free(good);
+}
+
 static void test_conf(void)
 {
     char p[800], err[300];
@@ -130,6 +191,7 @@ static void test_conf(void)
     t = read_text("empty.conf");
     CHECK(t && !strncmp(t, "x\nencrypt_pubkey=", 16));
     free(t);
+    test_conf_check(&d);
 }
 
 /* standard input from a file */

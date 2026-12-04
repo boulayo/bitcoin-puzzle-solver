@@ -80,6 +80,7 @@ static void fuzz_cfg(const char *dir)
     c.range_end = pz_u256_pow2(66);
     pz_u256_sub(&c.range_end, &c.range_end, &(pz_u256){{1, 0, 0, 0}});
     snprintf(c.address, sizeof c.address, "13zb1hQbWVsc2S7ZTZnP2G4undNNpdh5so");
+    CHECK(pz_address_to_hash160(c.address, c.target_h160));             /* the fields agree, as cfg_load checks */
     c.has_pubkey = false;
     c.chunk_bits = 30;
     c.bsgs_t = 1000;
@@ -227,7 +228,8 @@ static void make_campaign(const char *dir, const char *name, char *d, size_t dn)
     snprintf(c.name, sizeof c.name, "%s", name);
     c.range_start = pz_u256_from_u64(1);
     c.range_end = pz_u256_from_u64(100);
-    snprintf(c.address, sizeof c.address, "x");
+    snprintf(c.address, sizeof c.address, "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH");
+    CHECK(pz_address_to_hash160(c.address, c.target_h160));
     c.chunk_bits = 4;
     CHECK(cfg_save(&c, p) == 0);
 }

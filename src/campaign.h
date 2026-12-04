@@ -100,14 +100,19 @@ void seed_to_id(const u8 seed[32], char id[17]);   /* short fingerprint */
  * shares overlap and leave gaps. */
 void cfg_split_id(const campaign_cfg *c, char id[9]);
 
+/* Writes campaign.conf, ended by a check line (1.24.0) that cfg_load verifies. 0 on success. */
 int cfg_save(const campaign_cfg *c, const char *path);
-/* Refuses (with the message in err) a format it does not know, a requires=X.Y.Z line above this version, and invalid values. */
+/* A name that a campaign can have (-c, and the name= of campaign.conf): letters, digits, '-', '_' and '.', at most 80 characters, no '.' at its
+ * start or its end, not a device name of Windows; a folder of that name can be made and copied on every system. */
+bool cfg_valid_name(const char *n);
+/* Refuses (with the message in err) a format it does not know, a requires=X.Y.Z line above this version, invalid values, fields that do not
+ * agree (address, hash160 and pubkey; the range) and a text that does not match its check line. */
 int cfg_load(campaign_cfg *c, const char *path, char *err, size_t errlen);
 /* Compares two versions "X.Y.Z" part by part as numbers (10.0.0 is above 9.0.0; a suffix such as -dev is ignored): negative, 0 or
  * positive as a is below, equal to or above b; a text without three numbers counts as 0.0.0. */
 int cfg_version_cmp(const char *a, const char *b);
 /* Adds the line encrypt_pubkey=HEX to the campaign.conf at path, which has none (a campaign resumed with --encrypt-pubkey that was started without), keeping
- * every other line as it is. 0 on success. */
+ * every other line as it is, and a check line over the whole (the one it had goes). 0 on success. */
 int cfg_add_encrypt_pubkey(const campaign_cfg *c, const char *path);
 
 /* Puzzle n covers keys [2^(n-1), 2^n - 1]. */

@@ -185,6 +185,10 @@ two different routers, and a payout on the main chain, did not:
   would take, readable by them, and the seed into files that everyone could read. Every file of a campaign is now made by the program
   (a temporary file is never one that was there, and its name cannot be guessed) for its user alone (0600), no file of another user
   is written, and the unfinished last line of `near.txt` is cut without following a link.
+- `campaign.conf` had no check of its own. A bit changed by the disk in `encrypt_pubkey` that left a point of the curve made the
+  campaign encrypt the key it found to a key that nobody holds, and delete its state and its seed; a range or a `hash160` changed
+  that way searched something else than what the reports showed. The file ends with a check line, and its fields are checked against
+  one another (address, `hash160`, public key, range, name); a file of an earlier version, without the line, is read as before.
 - A key that could not be saved (`FOUND.txt` not written, or the key not encrypted) was reported as found: `report.txt`,
   `status.json`, `list` and `info` said `FOUND`, and a checkpoint taken at that moment could record its block as scanned, so
   that the next start skipped the key. They say `STOPPED`, and no state has that block as scanned. The kangaroo finds such a

@@ -160,7 +160,8 @@ depend on the target, so it serves any public key in a range of the same size. W
 ```
 campaigns/NAME/
   campaign.conf   what defines the campaign and never changes: range, target, mode, seed, block size, baby steps,
-                  the public key the found key is encrypted to
+                  the public key the found key is encrypted to; its last line is a check: a file changed by hand or
+                  damaged is refused
   lock            the lock that keeps two processes off the same campaign
   state.dat       linear, BSGS: what was searched so far, with a checksum (state.dat.bak: the one before)
   dp.bin          kangaroo: the distinguished points found so far

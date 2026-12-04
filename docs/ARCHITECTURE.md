@@ -108,6 +108,11 @@ kang_insert_dps (under the table mutex): inserts or compares with the existing e
 * `campaign.conf`: text `key=value` (`format=1`, `created_with`, range, target, `mode`, `seed`, `chunk_bits`, `dp_bits`, `bsgs_entries`, `part`, and `encrypt_pubkey` when the campaign encrypts the key it finds: the line is written only then); `format` changes only with incompatible changes. A key that is not read is
   ignored, so a file with a new line is read by an older version (which then ignores the line: see ALGORITHMS.md 12.5), and a file without it by a newer one; `encrypt_pubkey` that is present and not a point stops the campaign from opening.
   `requires=X.Y.Z` is the oldest version that may resume the campaign, written when it has a line that older versions must not ignore (`PZ_REQUIRES_STEP` and `PZ_REQUIRES_NET` in `campaign.h`: a step, a shared walk): `cfg_load` compares it with the program's version part by part as numbers and refuses the campaign, naming both versions, when the program is older; versions up to 1.21.1 do not know the line and ignore it. Encryption writes none: every version that reads the line knows `encrypt_pubkey`.
+  `check=` (1.24.0) ends the file: 16 hex digits of the SHA-256 of the text before it. `cfg_load` refuses a text that does not match it (a
+  bit of `encrypt_pubkey` changed by the disk can leave a point of the curve, to which the key would be encrypted), and fields that do not
+  agree: the address and `hash160`, `pubkey` and `hash160`, a range that is not below n or ends before it starts, a `name` that `-c` would
+  refuse. A file without the line (1.23.4 and earlier) is read as before; lines after it, which an earlier version may have added, are not
+  covered. Older versions ignore the line.
 * `state.dat`: text; header `PZSCHED 1`, `cbits`, `seed_id` (the seed id of the campaign: a state of another seed is refused; files written
   before it was recorded have no such line and are accepted), `v_limit`, `keys_done`, `ndone` (the number of intervals), lines `iv start end` (hex), final line
   `crc=` (first 8 bytes of the SHA-256 of the content). Atomic write (a temporary file of its own next to it → fsync → rename); the previous file, if valid,

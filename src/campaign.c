@@ -289,6 +289,55 @@ bool part_split(const u64 *speed, unsigned n, unsigned total, unsigned *counts)
 
 /* ---- campaign.conf ---- */
 
+/* A device name of Windows, with or without an extension ("con", "NUL.txt", "com1", "lpt9"): no file or folder can have it there. */
+static bool windows_device_name(const char *n)
+{
+    static const char *const dev[] = {"con", "prn", "aux", "nul"};
+    char head[8];
+    size_t l = strcspn(n, ".");
+    if (l == 0 || l >= sizeof head) return false;
+    for (size_t i = 0; i < l; i++) head[i] = (char)((n[i] >= 'A' && n[i] <= 'Z') ? n[i] + 32 : n[i]);
+    head[l] = 0;
+    for (size_t i = 0; i < sizeof dev / sizeof *dev; i++)
+        if (!strcmp(head, dev[i])) return true;
+    return l == 4 && (!strncmp(head, "com", 3) || !strncmp(head, "lpt", 3)) && head[3] >= '0' && head[3] <= '9';
+}
+
+bool cfg_valid_name(const char *n)
+{
+    size_t l = strlen(n);
+    if (l == 0 || l > 80 || n[0] == '.' || n[l - 1] == '.' || windows_device_name(n)) return false;
+    for (size_t i = 0; i < l; i++) {
+        char c = n[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.')) return false;
+    }
+    return true;
+}
+
+/* The check line of campaign.conf: 16 hex digits of the SHA-256 of the text before it. */
+static void conf_check(const char *text, size_t len, char out[17])
+{
+    u8 h[32];
+    pz_sha256((const u8 *)text, len, h);
+    pz_hex_encode(h, 8, out);
+}
+
+/* The start of the check line of text, NULL when it has none (a file of 1.23.4 or earlier). */
+static const char *conf_check_line(const char *text)
+{
+    const char *v = pz_kv_find(text, "check", '=', 0);
+    return v ? v - 6 : NULL;
+}
+
+/* text (len bytes, in a buffer of cap) with its check line at the end; the new length, or -1 when it does not fit. */
+static int conf_seal(char *text, size_t len, size_t cap)
+{
+    char ck[17];
+    conf_check(text, len, ck);
+    const int n = snprintf(text + len, cap - len, "check=%s\n", ck);
+    return n < 0 || (size_t)n >= cap - len ? -1 : (int)len + n;
+}
+
 int cfg_save(const campaign_cfg *c, const char *path)
 {
     char buf[4096], start_hex[80], end_hex[80], hash160_hex[130], seed_hex[65], pubkey_hex[80], encrypt_pubkey_hex[67] = "";
@@ -338,6 +387,7 @@ int cfg_save(const campaign_cfg *c, const char *path)
         c->address, hash160_hex, pubkey_hex, mode_name(c->mode), seed_hex, c->chunk_bits, c->dp_bits, (unsigned long long)c->bsgs_t, c->part,
         c->has_encrypt ? "encrypt_pubkey=" : "", encrypt_pubkey_hex, c->has_encrypt ? "\n" : "", net_lines, step_lines, herd,
         req ? "requires=" : "", req ? req : "", req ? "\n" : "");
+    if (n < 0 || (size_t)n >= sizeof buf || (n = conf_seal(buf, (size_t)n, sizeof buf)) < 0) { errno = ENOSPC; return -1; }
     return pz_write_file_atomic(path, buf, (size_t)n, 0600);   /* the seed: like every file of a campaign, for this user alone */
 }
 
@@ -347,10 +397,16 @@ int cfg_add_encrypt_pubkey(const campaign_cfg *c, const char *path)
     if (!text) return -1;
     char hx[67];
     pz_hex_encode(c->encrypt_pubkey33, 33, hx);
-    const size_t l = strlen(text), cap = l + 100;
+    const char *ck = conf_check_line(text);                  /* the line goes before the check, which is made again over all */
+    if (ck) {
+        const char *end = strchr(ck, '\n');
+        memmove((char *)ck, end ? end + 1 : ck + strlen(ck), strlen(end ? end + 1 : ck + strlen(ck)) + 1);
+    }
+    const size_t l = strlen(text), cap = l + 140;
     char *out = pz_xmalloc(cap);
-    const int n = snprintf(out, cap, "%s%sencrypt_pubkey=%s\n", text, l && text[l - 1] != '\n' ? "\n" : "", hx);
-    const int rc = pz_write_file_atomic(path, out, (size_t)n, 0600);
+    int n = snprintf(out, cap, "%s%sencrypt_pubkey=%s\n", text, l && text[l - 1] != '\n' ? "\n" : "", hx);
+    if (n > 0) n = conf_seal(out, (size_t)n, cap);         /* a file of an earlier version gets its check line too */
+    const int rc = n < 0 ? -1 : pz_write_file_atomic(path, out, (size_t)n, 0600);
     free(out);
     free(text);
     return rc;
@@ -454,6 +510,23 @@ int cfg_load(campaign_cfg *c, const char *path, char *err, size_t errlen)
     if (cfg_val(text, "test_herd", v, sizeof v) && v[0]) {                           /* a test campaign of one herd (PZ_TEST_HERD) */
         if (strcmp(v, "tame") && strcmp(v, "wild")) BAD("invalid test_herd '%.20s' in %s", v, path);
         c->test_herd = v[0];
+    }
+    /* what the fields say of one another: a file changed by hand or by the disk would search another target, or another range, than the one
+     * it shows; the name goes into commands that are printed to be run, and to the program of --on-found */
+    u8 h[20];
+    if (!cfg_valid_name(c->name)) BAD("invalid name in %s", path);
+    if (!pz_address_to_hash160(c->address, h) || memcmp(h, c->target_h160, 20) != 0) BAD("the address and the hash160 of %s do not match", path);
+    if (c->has_pubkey && (pz_hash160(c->pubkey33, 33, h), memcmp(h, c->target_h160, 20) != 0)) BAD("the pubkey and the hash160 of %s do not match", path);
+    if (pz_u256_cmp(&c->range_start, &c->range_end) > 0 || pz_u256_cmp(&c->range_end, &pz_secp256k1_n) >= 0) BAD("invalid range in %s", path);
+    /* the check line (1.24.0): any change to the text above it, such as a bit of encrypt_pubkey, which would encrypt the key to a key nobody
+     * holds; lines after it were added by an earlier version (cfg_add_encrypt_pubkey, which wrote none) */
+    const char *ck = conf_check_line(text);
+    if (ck) {
+        char want[17];
+        conf_check(text, (size_t)(ck - text), want);
+        if (strncmp(ck + 6, want, 16) != 0 || (ck[22] != '\n' && ck[22] != 0))
+            BAD("%s is damaged: it does not match its check line (a change by hand, or by the disk); the campaign is not started, and a copy of "
+                "the folder made before the damage resumes it", path);
     }
 #undef GET
 #undef BAD
