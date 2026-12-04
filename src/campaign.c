@@ -338,7 +338,7 @@ int cfg_save(const campaign_cfg *c, const char *path)
         c->address, hash160_hex, pubkey_hex, mode_name(c->mode), seed_hex, c->chunk_bits, c->dp_bits, (unsigned long long)c->bsgs_t, c->part,
         c->has_encrypt ? "encrypt_pubkey=" : "", encrypt_pubkey_hex, c->has_encrypt ? "\n" : "", net_lines, step_lines, herd,
         req ? "requires=" : "", req ? req : "", req ? "\n" : "");
-    return pz_write_file_atomic(path, buf, (size_t)n, 0644);
+    return pz_write_file_atomic(path, buf, (size_t)n, 0600);   /* the seed: like every file of a campaign, for this user alone */
 }
 
 int cfg_add_encrypt_pubkey(const campaign_cfg *c, const char *path)
@@ -350,7 +350,7 @@ int cfg_add_encrypt_pubkey(const campaign_cfg *c, const char *path)
     const size_t l = strlen(text), cap = l + 100;
     char *out = pz_xmalloc(cap);
     const int n = snprintf(out, cap, "%s%sencrypt_pubkey=%s\n", text, l && text[l - 1] != '\n' ? "\n" : "", hx);
-    const int rc = pz_write_file_atomic(path, out, (size_t)n, 0644);
+    const int rc = pz_write_file_atomic(path, out, (size_t)n, 0600);
     free(out);
     free(text);
     return rc;

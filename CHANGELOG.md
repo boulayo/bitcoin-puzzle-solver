@@ -177,6 +177,14 @@ two different routers, and a payout on the main chain, did not:
   search and, at its end, said that the whole range of puzzle N was searched without the key. Such a command now makes its own
   campaign, `pN-xxxxxxxx`, as section 5 of `USAGE.md` says; `-p N` alone refuses a campaign of another target or of part of the range
   (one named with `-c`, or a `pN` made by an earlier version) and says how to resume it.
+- An encrypting campaign deletes every file of its folder but `FOUND.txt` and `campaign.conf` when it finds the key, and a new campaign
+  was made in any folder that existed: `-d ~ -c Documents` closed the folder of documents to other users at the start and emptied it
+  at the find. A new campaign is made only in a new folder, an empty one, or one that holds only files of a campaign.
+- A user who could rename what the base folder of the campaigns holds (`-d` on a folder that others can write) could swap a campaign
+  folder, once checked, for one of theirs, where `FOUND.txt` went through a temporary file they had made in advance under the name it
+  would take, readable by them, and the seed into files that everyone could read. Every file of a campaign is now made by the program
+  (a temporary file is never one that was there, and its name cannot be guessed) for its user alone (0600), no file of another user
+  is written, and the unfinished last line of `near.txt` is cut without following a link.
 - A key that could not be saved (`FOUND.txt` not written, or the key not encrypted) was reported as found: `report.txt`,
   `status.json`, `list` and `info` said `FOUND`, and a checkpoint taken at that moment could record its block as scanned, so
   that the next start skipped the key. They say `STOPPED`, and no state has that block as scanned. The kangaroo finds such a

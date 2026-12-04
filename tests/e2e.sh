@@ -539,6 +539,19 @@ OUT=$($BIN hunt -c pnsub -p 20 -d "$DIR/pn" --ui log -q --no-gpu 2>&1); RC=$?
 $BIN hunt -c pnsub -d "$DIR/pn" --ui log -q --no-gpu >/dev/null 2>&1; RC=$?
 [ $RC -eq 1 ] && ok "-c NAME alone resumes it (completed: exit status 1)" || bad "-c NAME alone on part of the range: rc=$RC"
 
+echo "== a new campaign only in a folder of its own, and its files for its user alone"
+rm -rf "$DIR/own"; mkdir -p "$DIR/own/Documents" "$DIR/own/empty"; echo thesis > "$DIR/own/Documents/thesis.txt"
+OUT=$($BIN hunt -p 20 -c Documents -d "$DIR/own" --ui log -q --no-gpu 2>&1); RC=$?
+[ $RC -eq 2 ] && echo "$OUT" | oneline | grep -q "holds files that are not those of a campaign, and no campaign.conf" && [ -f "$DIR/own/Documents/thesis.txt" ] && [ ! -e "$DIR/own/Documents/campaign.conf" ] \
+  && ok "a folder that holds other files: refused and left as it was" || bad "a new campaign in a folder of other files: rc=$RC $OUT"
+$BIN hunt -p 20 -c empty -d "$DIR/own" --ui log -q --no-gpu >/dev/null 2>&1 && [ -f "$DIR/own/empty/FOUND.txt" ] && ok "an empty folder that exists: the campaign is made in it" \
+  || bad "a new campaign in an existing empty folder"
+mkdir -p "$DIR/own/kept"; touch "$DIR/own/kept/dp.bin.tmp" "$DIR/own/kept/herd.bin"
+$BIN hunt -p 20 -c kept -d "$DIR/own" --ui log -q --no-gpu >/dev/null 2>&1 && [ -f "$DIR/own/kept/FOUND.txt" ] \
+  && ok "a folder of campaign files without campaign.conf: the campaign is made in it" || bad "a new campaign in a folder of campaign files"
+OPEN=$(python3 -c "import os,sys; d=sys.argv[1]; print(' '.join(f for f in sorted(os.listdir(d)) if os.stat(os.path.join(d,f)).st_mode & 0o077))" "$DIR/own/empty")
+[ -z "$OPEN" ] && ok "every file of the campaign is for its user alone (0600)" || bad "files of the campaign that others can read: $OPEN"
+
 echo "== resume: options that conflict with the existing campaign"
 rm -rf "$DIR/rc"
 run_until 'running "$DIR/rc/p71"' $BIN hunt -p 71 -d "$DIR/rc" --ui log -q --no-gpu >/dev/null 2>&1
@@ -707,8 +720,12 @@ rm -rf "$DIR/nfe"; mkdir -p "$DIR/nfe/FOUND.txt"
 OUT=$($BIN hunt -p 20 -a "$(field 0x9a3b1 addr)" -c nfe -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" 2>&1); RC=$?
 echo "$OUT" | grep -q "^PZENC1:" && echo "$OUT" | grep -q "NOT SAVED: .*FOUND.txt could not be written" && ! echo "$OUT" | grep -q "saved in" \
   && ok "encrypted key, FOUND.txt not written: the box carries the encrypted line and says so" || bad "encrypted key, FOUND.txt not written: rc=$RC $(echo "$OUT" | grep -E 'saved|SAVED|PZENC1' | cut -c1-80 | tr '\n' ' ')"
-# what cannot be deleted at the find is said (here a folder of the user's that is not empty); the rest is deleted anyway
-K=$(rndkey 20 91); rm -rf "$DIR/encd"; mkdir -p "$DIR/encd/mine"; touch "$DIR/encd/mine/x"
+# what cannot be deleted at the find is said (here a folder of the user's that is not empty, put in the campaign folder after its creation:
+# a new campaign is not made in a folder that holds files); the rest is deleted anyway
+K=$(rndkey 20 91); rm -rf "$DIR/encd"
+$BIN hunt -p 20 -a "$(field $K addr)" -c encd -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" --stop-with-input </dev/null >/dev/null 2>&1
+[ -f "$DIR/encd/campaign.conf" ] && [ ! -e "$DIR/encd/FOUND.txt" ] || bad "encd: the campaign was not made, or found its key before the stop"
+mkdir -p "$DIR/encd/mine"; touch "$DIR/encd/mine/x"
 OUT=$($BIN hunt -p 20 -a "$(field $K addr)" -c encd -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" 2>&1); RC=$?
 [ $RC -eq 0 ] && echo "$OUT" | grep -q "cannot delete .*/encd/mine: .* (delete it: it may lead to the key)" && [ "$(ls -A "$DIR/encd" | tr '\n' ' ')" = "FOUND.txt campaign.conf mine " ] \
   && ok "encrypted find: what cannot be deleted is named in an error, the other files are gone" || bad "encrypted find with a folder inside: rc=$RC, left $(ls -A "$DIR/encd" | tr '\n' ' '): $(echo "$OUT" | grep -i delete)"

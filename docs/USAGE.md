@@ -177,7 +177,9 @@ campaigns/NAME/
                   and campaign.conf without its seed (section 11.5)
 ```
 
-The folder belongs to its user alone (mode 0700; on Windows an access list of the user and the system).
+The folder belongs to its user alone (mode 0700; on Windows an access list of the user and the system), and so do its files (0600).
+A new campaign is made in a new folder, an empty one or one of the files above without `campaign.conf`: a folder that holds other
+files is refused, since the folder becomes private and an encrypting campaign deletes every other file of it when it finds the key.
 
 * **Stopping**: Ctrl-C, `kill` or closing the terminal (SIGHUP; ignored under `nohup`). The state is saved, and a kangaroo saves
   its walkers (the log says `stopping: saving the state and the walkers`; reading back the walkers of a GPU can take seconds). A
@@ -757,8 +759,10 @@ again; its reports and `list` say `STOPPED`, not `FOUND`.
 
 The folder of every campaign is its owner's alone (mode 0700; on Windows an access list of the user and the system only, which
 takes nothing from the folder above, so the folder must be on a disk that has access lists, NTFS), so that other users of the
-machine read none of this while the search runs, and the files of a campaign are never opened through a link (a folder copied from
-elsewhere could hold one that points at another file of the user).
+machine read none of this while the search runs, and the files of a campaign are never written through a link (a folder copied from
+elsewhere could hold one that points at another file of the user) nor into a file of another user: each one is made by the program,
+for its user alone (0600), so that even a campaign folder swapped for another one, by a user who can rename what the folder above
+holds, gets nothing they can read.
 
 **Not protected**:
 

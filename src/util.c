@@ -578,8 +578,17 @@ int pz_write_file_atomic_ex(const char *path, const void *data, size_t len, int 
      * moment, such as the caches shared by every pzsolve of the user, must not share it. */
     static _Atomic unsigned seq;
     char temp_path[1100];
-    snprintf(temp_path, sizeof temp_path, "%s.%d.%u.tmp", path, pz_getpid(), atomic_fetch_add(&seq, 1));
-    int fd = pz_open_trunc(temp_path, mode);        /* FOUND.txt holds the private key: 0600 */
+    /* a file made by this call: one already there under the name, which another user could have put in a folder of theirs with the mode
+     * of their choice, is never written (FOUND.txt holds the private key: 0600); and a name nobody can guess, so that nobody can take
+     * every name in advance either */
+    int fd = -1;
+    for (int attempt = 0; fd < 0 && attempt < 100; attempt++) {
+        u32 tag = 0;
+        if (!pz_os_random(&tag, sizeof tag)) tag = (u32)(pz_mono() * 1e9);
+        snprintf(temp_path, sizeof temp_path, "%s.%d.%u.%08x.tmp", path, pz_getpid(), atomic_fetch_add(&seq, 1), tag);
+        fd = pz_open_new(temp_path, mode);
+        if (fd < 0 && errno != EEXIST) return -1;
+    }
     if (fd < 0) return -1;
     const u8 *p = data;
     size_t left = len;

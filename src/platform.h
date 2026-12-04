@@ -30,6 +30,7 @@ int pz_pthread_create(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(voi
 int pz_open_read(const char *path);
 int pz_open_rw(const char *path, bool create);
 int pz_open_trunc(const char *path, int mode);            /* write only, created (with `mode` & ~umask; ignored on Windows) or truncated */
+int pz_open_new(const char *path, int mode);              /* write only, created by this call (EEXIST when the name is taken), as above */
 FILE *pz_fopen_private(const char *path, bool append);   /* to write, appended to or emptied; for this user alone (0600, also when it was
                                                             * there already; on Windows the folder decides who can read) */
 bool pz_dir_private(const char *path);                      /* path is this user's own directory, now closed to everyone else: 0700, or on
@@ -41,7 +42,7 @@ i64 pz_pwrite(int fd, const void *buf, size_t n, u64 off);
 i64 pz_fd_size(int fd);                                    /* -1 on error */
 int pz_fd_sync(int fd);
 int pz_fd_truncate(int fd, u64 size);
-int pz_truncate_path(const char *path, u64 size);          /* truncate(), with a 64-bit length on every system */
+int pz_truncate_path(const char *path, u64 size);          /* truncate(), with a 64-bit length on every system, never through a link */
 void pz_fd_drop_cache(int fd, u64 off, u64 len);           /* hint: these bytes will not be read again */
 /* Replaces `to` with `from` atomically (POSIX rename semantics, also when `to` exists or is briefly held open by a
  * reader on Windows). 0 on success. */

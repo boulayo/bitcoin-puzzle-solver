@@ -164,7 +164,7 @@ int run_session_save(run_ctx *r, double elapsed_total, u64 units_total)
     char b[256];
     int n = snprintf(b, sizeof b, "elapsed=%.1f\nunits=%llu\nsessions=%d\nupdated=%.0f\n", elapsed_total,
                      (unsigned long long)units_total, r->sessions, pz_now());
-    return pz_write_file_atomic(r->path_session, b, (size_t)n, 0644);
+    return pz_write_file_atomic(r->path_session, b, (size_t)n, 0600);
 }
 
 sched_t *run_load_sched(run_ctx *r, const campaign_cfg *scfg, bool *resumed)
@@ -520,7 +520,7 @@ void run_write_report_files(run_ctx *r, const progress_info *pi, bool final)
         n += snprintf(buf + n, bcap - (size_t)n, "  %-10s %12s %s/s\n", r->ws[i].name, rs, pi->unit);
     }
     if (!strcmp(state, "FOUND")) n += snprintf(buf + n, bcap - (size_t)n, "\nKEY FOUND: see %s\n", r->path_found);
-    pz_write_file_atomic_ex(r->path_report, buf, (size_t)n, 0644, false);   /* derived from the state, rewritten every minute: no fsync */
+    pz_write_file_atomic_ex(r->path_report, buf, (size_t)n, 0600, false);   /* derived from the state, rewritten every minute: no fsync */
     free(buf);
 
     /* status.json (machine readable; used by the 'list' command) */
@@ -548,7 +548,7 @@ void run_write_report_files(run_ctx *r, const progress_info *pi, bool final)
                       r->ws[i].name, r->ws[i].kind, isfinite(wr) && wr >= 0 && wr < 1e18 ? wr : 0.0, (unsigned long long)atomic_load(&r->ws[i].units));
     }
     m += snprintf(j + m, jcap - (size_t)m, "\n  ]\n}\n");
-    pz_write_file_atomic_ex(r->path_status, j, (size_t)m, 0644, false);
+    pz_write_file_atomic_ex(r->path_status, j, (size_t)m, 0600, false);
     free(j);
 }
 

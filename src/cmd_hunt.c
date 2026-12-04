@@ -718,6 +718,30 @@ void campaign_private(const char *dir)
     if (!pz_dir_private(dir)) pz_die("%s must be a folder that belongs to you and can be closed to other users: the campaign is not opened", dir);
 }
 
+/* Whether a folder without campaign.conf holds a file that no campaign writes (docs/USAGE.md 5: those names, their backups and temporary
+ * files, as dp.bin.tmp). A new campaign is made only in a folder of its own: the folder becomes private, and an encrypting campaign deletes
+ * every other file of it at its find (forget_search), so that "-d ~ -c Documents" would have emptied the folder of documents. The files of
+ * a campaign whose campaign.conf is gone stay usable (a dp.bin is checked against the new campaign when it is read). */
+static bool folder_holds_other_files(const char *dir)
+{
+    static const char *const own[] = {"campaign.conf", "lock", "state.dat", "dp.bin", "herd.bin", "session.txt", "report.txt", "status.json",
+                                      "log.txt", "near.txt", "reserve.bin", "FOUND.txt"};
+    DIR *d = opendir(dir);
+    if (!d) return false;                                 /* no folder yet (or one that cannot be read, which its creation reports) */
+    bool other = false;
+    for (struct dirent *e; !other && (e = readdir(d));) {
+        const char *n = e->d_name;
+        bool mine = !strcmp(n, ".") || !strcmp(n, "..");
+        for (size_t i = 0; !mine && i < sizeof own / sizeof *own; i++) {
+            const size_t l = strlen(own[i]);
+            mine = !strncmp(n, own[i], l) && (n[l] == 0 || n[l] == '.');
+        }
+        other = !mine;
+    }
+    closedir(d);
+    return other;
+}
+
 /* The campaign of the command: opened when it exists, otherwise created (its folder and campaign.conf, under its lock), with the options
  * checked against it either way. Returns whether it existed; *locked tells whether its lock is already taken. */
 static bool open_or_create_campaign(opts_t *o, run_ctx *r, bool *locked)
@@ -730,6 +754,9 @@ static bool open_or_create_campaign(opts_t *o, run_ctx *r, bool *locked)
     bool resuming = file_exists(conf);
     *locked = false;
     if (!resuming) {
+        if (folder_holds_other_files(cdir))
+            pz_die("the folder %s holds files that are not those of a campaign, and no campaign.conf: a new campaign is made only in a folder of "
+                   "its own (another name with -c, or another folder with -d)", cdir);
         build_new_cfg(o, &r->cfg);
         shared_bind(o, &r->cfg, true);
         check_options_for_campaign(o, &r->cfg, r, true);
@@ -877,9 +904,10 @@ static int remove_others(const char *dir, bool say)
 /* An encrypting campaign that found its key keeps FOUND.txt and its configuration without the seed, and nothing else. Its state, its
  * points, its reports and its log say where the search stood, and with the seed, which orders the blocks, that is where the key is:
  * whoever read the folder afterwards found the key again in a moment. The seed goes from memory and from campaign.conf; then every
- * other file of the folder goes, whatever it is, so that no name can be missing from a list. The caller has closed the files of the
- * search (Windows deletes no file that is open); the log and the lock are closed here. Another copy of the seed (an earlier copy of
- * the folder, the other computers of a --part split, a shell history) still has it (docs/USAGE.md 11.5). */
+ * other file of the folder goes, whatever it is, so that no name can be missing from a list (the folder is the campaign's own: a new
+ * campaign is not made in a folder that holds other files). The caller has closed the files of the search (Windows deletes no file that
+ * is open); the log and the lock are closed here. Another copy of the seed (an earlier copy of the folder, the other computers of a --part
+ * split, a shell history) still has it (docs/USAGE.md 11.5). */
 void forget_search(run_ctx *r)
 {
     char conf[700];

@@ -455,7 +455,7 @@ int sched_write(const char *snap, size_t len, const char *path)
     char bak[1100];
     snprintf(bak, sizeof bak, "%s.bak", path);
     if (state_file_valid(path)) pz_rename_replace(path, bak);
-    return pz_write_file_atomic(path, snap, len, 0644);
+    return pz_write_file_atomic(path, snap, len, 0600);    /* with the seed, where the key is not */
 }
 
 void sched_saved(sched_t *s)

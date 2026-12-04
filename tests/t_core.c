@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <dirent.h>
+#include <errno.h>
 #include <unistd.h>
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -348,6 +349,41 @@ static void t_truncate_path(void)
     pz_remove_tree(dir);
 }
 
+/* The writes of a campaign folder: never through a link, never into a file that another user owns (a folder swapped for one of theirs),
+ * the temporary file of an atomic write made by the write itself, and the files of a campaign for this user alone. */
+static void t_private_writes(void)
+{
+#ifndef _WIN32
+    char dir[600], path[700], link[700];
+    if (!pz_make_temp_dir(dir, sizeof dir, "pzpriv")) { CHECK(0); return; }
+    snprintf(path, sizeof path, "%s/a.txt", dir);
+    snprintf(link, sizeof link, "%s/link.txt", dir);
+    CHECK(pz_write_file_atomic(path, "0123456789", 10, 0600) == 0);
+    struct stat st;
+    CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600);
+    CHECK(pz_open_new(path, 0600) < 0 && errno == EEXIST);            /* a name that is taken is not opened */
+    CHECK(symlink(path, link) == 0);
+    CHECK(pz_truncate_path(link, 3) != 0);                              /* not through a link */
+    CHECK(stat(path, &st) == 0 && st.st_size == 10);
+    CHECK(pz_open_rw(link, false) < 0 && pz_fopen_private(link, true) == NULL);
+    int n = 0;                                                          /* no temporary file left behind */
+    DIR *d = opendir(dir);
+    for (struct dirent *e; d && (e = readdir(d));) n += e->d_name[0] != '.';
+    if (d) closedir(d);
+    CHECK(n == 2);
+    if (geteuid() == 0) {                                               /* a file of another user: only root can make one here */
+        snprintf(path, sizeof path, "%s/theirs.txt", dir);
+        int fd = pz_open_rw(path, true);
+        CHECK(fd >= 0 && fchown(fd, 65534, 65534) == 0);
+        if (fd >= 0) close(fd);
+        errno = 0;
+        CHECK(pz_open_rw(path, false) < 0 && errno == EACCES);
+        CHECK(pz_fopen_private(path, true) == NULL && pz_truncate_path(path, 0) != 0);
+    }
+    pz_remove_tree(dir);
+#endif
+}
+
 int main(void)
 {
     pz_env_init();
@@ -382,6 +418,7 @@ int main(void)
     t_parse_fmt();
     t_file_count();
     t_truncate_path();
+    t_private_writes();
 #ifndef _WIN32
     t_die_log();
 #endif

@@ -53,13 +53,25 @@ int pz_pthread_create(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(voi
 /* ---- files ---- */
 
 int pz_open_read(const char *path) { return open(path, O_RDONLY | O_CLOEXEC); }
+/* A file that another user owns is not written: in a folder that this user cannot be sure to hold alone (a base folder that someone else
+ * can write, where the campaign folder could be swapped for one of theirs after it was checked) it would be theirs to read. */
+static int own_fd(int fd)
+{
+    struct stat st;
+    if (fd < 0) return fd;
+    if (fstat(fd, &st) == 0 && st.st_uid == geteuid()) return fd;
+    close(fd);
+    errno = EACCES;
+    return -1;
+}
 /* The files a campaign writes are opened by name in its folder, and never through a link: a folder copied from elsewhere could hold one
  * that points at a file of this user, which the lock would empty and a log would grow. */
-int pz_open_rw(const char *path, bool create) { return open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW | (create ? O_CREAT : 0), 0644); }
-int pz_open_trunc(const char *path, int mode) { return open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, (mode_t)mode); }
+int pz_open_rw(const char *path, bool create) { return own_fd(open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW | (create ? O_CREAT : 0), 0600)); }
+int pz_open_trunc(const char *path, int mode) { return own_fd(open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, (mode_t)mode)); }
+int pz_open_new(const char *path, int mode) { return open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, (mode_t)mode); }
 FILE *pz_fopen_private(const char *path, bool append)
 {
-    const int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW | (append ? O_APPEND : O_TRUNC), 0600);
+    const int fd = own_fd(open(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW | (append ? O_APPEND : O_TRUNC), 0600));
     struct stat st;
     if (fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 077)) (void)fchmod(fd, 0600);   /* made by an older version */
     FILE *f = fd < 0 ? NULL : fdopen(fd, append ? "ab" : "wb");
@@ -103,7 +115,15 @@ int pz_fd_sync(int fd)
 }
 
 int pz_fd_truncate(int fd, u64 size) { return ftruncate(fd, (off_t)size); }
-int pz_truncate_path(const char *path, u64 size) { return truncate(path, (off_t)size); }
+int pz_truncate_path(const char *path, u64 size)   /* never through a link, as the other writes of a campaign (truncate() follows one) */
+{
+    const int fd = pz_open_rw(path, false);
+    if (fd < 0) return -1;
+    const int rc = ftruncate(fd, (off_t)size), e = errno;
+    close(fd);
+    errno = e;
+    return rc;
+}
 
 void pz_fd_drop_cache(int fd, u64 off, u64 len)
 {
