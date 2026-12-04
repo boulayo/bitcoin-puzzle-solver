@@ -148,6 +148,27 @@ change of that code, and the rest ran only against stand-ins made for the tests.
     although `state.dat` is not finished (the range was scanned: no key is missed);
   - GPU: the walkers a device took from `herd.bin` are not put back when its first state write fails, and restarts beyond the 16 384
     of the list of a launch are not counted (those walkers ask again after `cap` steps).
+- **Small gaps in what the options and the files say** (a second review of December 2026; none searches another range or target
+  without saying so):
+  - an empty value counts as an option not given: `-r ""` searches the whole puzzle, `--step ""` every key, `--part ""` the whole
+    range, `-s ""` and `--seed-file ""` draw a seed, and `--encrypt-pubkey ""` writes the key in the clear (a script that passes a
+    variable that is not set);
+  - the name of a campaign derived from `-a` or `-k` takes the text as given: `-k` with `0x` or in capitals, an uncompressed key or
+    a bech32 address in capitals make another campaign, with another seed, rather than resume (nothing is missed);
+  - a campaign made with `-a` is refused when it is resumed with the `-k` of the same key ("the given public key does not match");
+  - `--node` without `-s` is accepted, and each computer then has its own jump table (`merge` refuses their files);
+  - `--table` is ignored without a word when `-m auto` chooses the kangaroo, and the size of an existing table wins over
+    `--baby-steps`;
+  - a campaign folder is checked when it is opened and its files are then opened by name: another user who can rename what the base
+    folder holds can swap it for one of theirs, where the program writes files that only this user can read (1.24.0), so they get
+    nothing but can delete them. A descriptor of the folder and `openat` would close it;
+  - the files read back (`FOUND.txt` shown by `hunt`, the read-back of `dp.bin`) are opened with `fopen`, which follows a link and is
+    not closed on `exec`: a link in a folder copied from elsewhere is read, and a descriptor open at that moment reaches the program
+    of `--on-found`;
+  - the password key of `--encrypt-password` uses a fixed scrypt salt, and every `PZENC1` line carries the 4-byte key id: one
+    dictionary of passwords, computed once, serves against every user's line;
+  - `PZ_TEST_SEAL_LOG2N` (a test variable) works in release builds too: set on a rented machine, `--encrypt-password` makes a public
+    key that `decrypt-key` at home refuses as a wrong password (a warning says so).
 - **The files an encrypting campaign deletes are not overwritten** ([USAGE.md](USAGE.md), section 11.5): a disk may keep them.
 - **Only addresses of a compressed public key** are searched (P2PKH and P2WPKH).
 - **The shares of a `--part` split are fixed**: a fast computer does not take over from a slow one. The shared linear search
