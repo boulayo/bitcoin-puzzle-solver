@@ -189,6 +189,9 @@ two different routers, and a payout on the main chain, did not:
   campaign encrypt the key it found to a key that nobody holds, and delete its state and its seed; a range or a `hash160` changed
   that way searched something else than what the reports showed. The file ends with a check line, and its fields are checked against
   one another (address, `hash160`, public key, range, name); a file of an earlier version, without the line, is read as before.
+- `report.txt` of an encrypting campaign, and with it `pzsolve info` on the screen, showed the seed, which with the progress says where
+  the key is: section 11.5 of `USAGE.md` counts the screen and its scrollback among what keeps nothing of it after the find. The
+  report no longer shows it (it is in `campaign.conf` until the find).
 - A key that could not be saved (`FOUND.txt` not written, or the key not encrypted) was reported as found: `report.txt`,
   `status.json`, `list` and `info` said `FOUND`, and a checkpoint taken at that moment could record its block as scanned, so
   that the next start skipped the key. They say `STOPPED`, and no state has that block as scanned. The kangaroo finds such a

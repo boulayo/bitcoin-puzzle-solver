@@ -725,6 +725,9 @@ echo "$OUT" | grep -q "^PZENC1:" && echo "$OUT" | grep -q "NOT SAVED: .*FOUND.tx
 K=$(rndkey 20 91); rm -rf "$DIR/encd"
 $BIN hunt -p 20 -a "$(field $K addr)" -c encd -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" --stop-with-input </dev/null >/dev/null 2>&1
 [ -f "$DIR/encd/campaign.conf" ] && [ ! -e "$DIR/encd/FOUND.txt" ] || bad "encd: the campaign was not made, or found its key before the stop"
+CSEED=$(awk -F= '$1=="seed"{print $2}' "$DIR/encd/campaign.conf")
+[ -n "$CSEED" ] && [ -f "$DIR/encd/report.txt" ] && ! grep -q "$CSEED" "$DIR/encd/report.txt" && ! $BIN info -c encd -d "$DIR" | grep -q "$CSEED" \
+  && ok "an encrypting campaign: its seed is not in report.txt, nor on the screen of info" || bad "the seed of an encrypting campaign in its report"
 mkdir -p "$DIR/encd/mine"; touch "$DIR/encd/mine/x"
 OUT=$($BIN hunt -p 20 -a "$(field $K addr)" -c encd -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" 2>&1); RC=$?
 [ $RC -eq 0 ] && echo "$OUT" | grep -q "cannot delete .*/encd/mine: .* (delete it: it may lead to the key)" && [ "$(ls -A "$DIR/encd" | tr '\n' ' ')" = "FOUND.txt campaign.conf mine " ] \

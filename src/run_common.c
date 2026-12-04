@@ -287,9 +287,12 @@ void run_claim_hit(void *user, const pz_u256 *index)
 }
 
 /* The seed as the reports show it: a shared walk's is its start key, which stays in memory (docs/NETWORK.md 6). */
+/* The seed as report.txt shows it, and with it `info` on the screen: not that of an encrypting campaign, whose screen and scrollback must not
+ * say where the key is once it is found (docs/USAGE.md 11.5); it is in campaign.conf until the find. */
 static void seed_text(const campaign_cfg *c, char out[65])
 {
     if (c->net) snprintf(out, 65, "(start key: not written)");
+    else if (c->has_encrypt) snprintf(out, 65, "(encrypting campaign: in campaign.conf only)");
     else pz_hex_encode(c->seed, 32, out);
 }
 
