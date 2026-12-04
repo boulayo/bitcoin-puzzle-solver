@@ -4,14 +4,12 @@
 #include "gpu_tune_priv.h"
 #include "platform.h"
 #include "envopts.h"
-#include <math.h>
 
 /* ---------------- self-test of the choice of a variant ---------------- */
 
 /* gpu_tune_pick with invented rates: when the default stays, when another wins, what is saved and what is logged. No device is needed. */
 static struct {
     double rate[3]; int measured; bool check_ok; const double (*seq)[3]; int nth[3];
-    double len_rate[4]; uint32_t len_size[4]; int len_calls;      /* the rates at the four lengths of a launch and the controller's sizes for them */
     int stop_after;                                               /* the measurement that stops the campaign of the session (0: none), as a Ctrl-C would */
 } g_fake;
 static const int FAKE_V[3] = {128, 256, 512};
@@ -25,22 +23,6 @@ static double fake_measure(gpu_session *s, int v)
     return 0;
 }
 static bool fake_check(gpu_session *s) { (void)s; return g_fake.check_ok; }
-/* tune_at_length with invented rates: a length whose size is that of the length before is not tried (-1), as the real one does */
-static double fake_at_length(gpu_session *s, double target, double *got, uint32_t *size)
-{
-    static const double try_s[] = GPU_LAUNCH_TRY;
-    (void)s;
-    g_fake.len_calls++;
-    for (int i = 0; i < 4; i++) {
-        if (fabs(try_s[i] - target) > 1e-9) continue;
-        if (g_fake.len_rate[i] <= 0) return 0;
-        if (g_fake.len_size[i] == *size) return -1;
-        *size = g_fake.len_size[i];
-        *got = target;
-        return g_fake.len_rate[i];
-    }
-    return 0;
-}
 
 typedef struct { char line[12][240]; int n; } fake_log;
 static void fake_sink(void *ctx, pz_loglevel lvl, const char *msg)
@@ -63,7 +45,7 @@ static gpu_session *fake_session(const char *name)
 static tune_ops fake_ops(void)
 {
     tune_ops op = {.kang = false, .nv = 3, .def = 256, .measure = fake_measure, .set = gpu_tune_linear_set_variant, .check = fake_check, .code = gpu_tune_linear_code,
-                   .name = gpu_variant_name, .code_text = gpu_variant_code, .size_unit = "groups", .cached_fmt = "GPU[%d]: cached %s", .intro_fmt = "GPU[%d]: tuning %d variants", .head = "table", .unit = "u/s", .entry = "window ",
+                   .name = gpu_variant_name, .code_text = gpu_variant_code, .cached_fmt = "GPU[%d]: cached %s", .intro_fmt = "GPU[%d]: tuning %d variants", .head = "table", .unit = "u/s", .entry = "window ",
                    .bad_check_fmt = "GPU[%d]: variant %s failed"};
     memcpy(op.vs, FAKE_V, sizeof FAKE_V);
     return op;
@@ -294,7 +276,8 @@ static int tune_check_variant_names(void)
     return fails;
 }
 
-/* reading the saved choices: the last line of the key counts, other keys and an empty value do not disturb it */
+/* reading the saved choices: the last line of the key counts; other keys, an empty value and a launch length after the variant do not
+ * disturb it */
 static int tune_check_saved_file(void)
 {
     int fails = 0;
@@ -303,69 +286,17 @@ static int tune_check_saved_file(void)
     TCHK(gpu_tune_cache_path(path, sizeof path));
     gpu_tune_key(&s->info, false, key, sizeof key);
     snprintf(text, sizeof text, "%sx=128\n%s=128\nother=64\n%s=512\n", key, key, key);
-    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, NULL) == 512);
+    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false) == 512);
     snprintf(text, sizeof text, "%s=512\n%s=\n128\n", key, key);           /* the last line has no value: the digits below it are another line */
-    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, NULL) == 0);
+    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false) == 0);
     snprintf(text, sizeof text, "%s=300\n", key);                            /* a window this device does not offer */
-    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, NULL) == 0);
+    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false) == 0);
     snprintf(text, sizeof text, "%s=256", key);                               /* no newline at the end */
-    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, NULL) == 256);
-    /* the length of a launch after the variant; a line without it, or with one out of range, means 0.35 s */
-    double ls = 0;
-    snprintf(text, sizeof text, "%s=512 0.70\n", key);
-    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, &ls) == 512 && fabs(ls - 0.7) < 1e-9);
-    snprintf(text, sizeof text, "%s=512\n", key);
-    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, &ls) == 512 && fabs(ls - GPU_LAUNCH_S) < 1e-9);
-    snprintf(text, sizeof text, "%s=512 7\n%s=512 0.0\n", key, key);
-    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false, &ls) == 512 && fabs(ls - GPU_LAUNCH_S) < 1e-9);
-    TCHK(gpu_tune_value("", &ls) == 0 && gpu_tune_value("\n512 0.7", &ls) == 0 && fabs(ls - GPU_LAUNCH_S) < 1e-9);
+    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false) == 256);
+    snprintf(text, sizeof text, "%s=512 0.70\n", key);                       /* as the lines of 1.20.0 to 1.23.4 have it */
+    TCHK(pz_write_file_atomic(path, text, strlen(text), 0644) == 0 && gpu_tune_cache_get(&s->info, false) == 512);
+    TCHK(gpu_tune_value("") == 0 && gpu_tune_value("\n512 0.7") == 0);
     free(s);
-    return fails;
-}
-
-/* the length of a launch: the shortest within 1% of the best; a length the device cannot reach (the same size) is not tried; saved
- * with the variant and read back by the next device of the model */
-static int tune_check_launch_length(void)
-{
-    int fails = 0;
-    static const struct { double rate[4]; uint32_t size[4]; double picked; int calls; } lc[] = {
-        {{95e6, 100e6, 100.5e6, 101e6}, {1, 2, 4, 8}, 0.35, 4},            /* 0.35 s is within 1% of the best 1.4 s */
-        {{97e6, 99e6, 101e6, 101e6}, {1, 2, 4, 8}, 0.7, 4},                /* 0.7 s: the first within 1% */
-        {{100e6, 100e6, 100e6, 100e6}, {1, 1, 1, 1}, 0.15, 4},             /* a launch of one group lasts longer than every target: only the first is measured */
-        {{0, 0, 0, 0}, {1, 2, 4, 8}, GPU_LAUNCH_S, 4},                     /* nothing could be measured: the default */
-        {{90e6, 100e6, 100e6, 110e6}, {1, 2, 2, 8}, 1.4, 4},               /* 0.7 s gets the size of 0.35 s and is not tried; 1.4 s is 10% better */
-    };
-    for (size_t c = 0; c < sizeof lc / sizeof *lc; c++) {
-        gpu_session *s = fake_session("Test GPU length");
-        snprintf(s->info.name, sizeof s->info.name, "Test GPU length %zu", c);
-        g_fake.rate[0] = 100e6; g_fake.rate[1] = 100e6; g_fake.rate[2] = 120e6;
-        g_fake.check_ok = true;
-        g_fake.len_calls = 0;
-        for (int i = 0; i < 4; i++) { g_fake.len_rate[i] = lc[c].rate[i]; g_fake.len_size[i] = lc[c].size[i]; }
-        tune_ops op = fake_ops();
-        op.at_length = fake_at_length;
-        fake_log lg;
-        memset(&lg, 0, sizeof lg);
-        rt_logseq *q = rt_logseq_new(1, fake_sink, &lg);
-        rt_logseq_enter(q, 0);
-        gpu_tune_pick(s, 4, &op);
-        TCHK(s->variant == 512 && fabs(s->launch_s - lc[c].picked) < 1e-9 && g_fake.len_calls == lc[c].calls);
-        if (fabs(s->launch_s - lc[c].picked) >= 1e-9) printf("  GPU tuning: length case %zu picked %.2f s\n", c, s->launch_s);
-        char want[80];
-        snprintf(want, sizeof want, "GPU[4]: launches of %.2f s (", lc[c].picked);
-        TCHK(lc[c].rate[0] <= 0 || (lg.n == 5 && !strncmp(lg.line[4], want, strlen(want))));
-        if (lc[c].rate[0] <= 0) TCHK(lg.n == 4 && !strncmp(lg.line[3], "WARN GPU[4]: launch length (u/s; the size in groups): 0.15 s cannot run;", 72));
-        s->launch_s = 0;
-        s->variant = 0;
-        g_fake.measured = 0;
-        gpu_tune_pick(s, 4, &op);                                     /* the next device of the model: the saved variant and length */
-        TCHK(g_fake.measured == 0 && s->variant == 512 && fabs(s->launch_s - lc[c].picked) < 1e-9);
-        rt_logseq_done(q, 0);
-        rt_logseq_free(q);
-        free(s);
-    }
-    const double a[4] = {100, 100.5, 101, 101.5}, b[4] = {-1, 0, 100, 99.5}, z[4] = {0, 0, -1, 0};
-    TCHK(gpu_tune_launch_choose(a, 4) == 1 && gpu_tune_launch_choose(b, 4) == 2 && gpu_tune_launch_choose(z, 4) == -1);   /* 100.5 is within 1% of 101.5, 100 is not */
     return fails;
 }
 
@@ -418,7 +349,6 @@ int gpu_tune_selftest(void)
     fails += tune_check_variant_names();
     fails += tune_check_variant_encoding();
     fails += tune_check_saved_file();
-    fails += tune_check_launch_length();
     pz_strlcpy(g_env.xdg_cache_home, old, sizeof g_env.xdg_cache_home);
     pz_remove_tree(tmp);
     return fails;

@@ -241,6 +241,16 @@ static void dp_record(const record_net *net, unsigned kind, int sign, const uint
         for (int b = 0; b < 8; b++) rec[8 + 8 * i + b] = (uint8_t)(w[i] >> (8 * b));
 }
 
+/* the points a home published before, for dpfeed (known): those of the records of the test file, the third replaced by the first */
+static bool known_points(void *user, uint64_t i, record *r)
+{
+    const own_point *q = user;
+    if (i > 2) return false;
+    memset(r, 0, sizeof *r);
+    memcpy(r->x, q[i].x, 32), r->t = q[i].t;
+    return true;
+}
+
 static void test_dpfeed(void)
 {
     record_net net;
@@ -288,6 +298,29 @@ static void test_dpfeed(void)
     fwrite(rec[2] + 10, 1, DPBIN_REC - 10, f);
     fclose(f);
     CHECK(dpfeed_read(ctx, &net, &df, p, 8) == 1 && p[0].index == 2 && df.bad == 0);
+    dpfeed_close(&df);
+    /* the tag: x and the kind of the record (tame: t 0; wild: t 1 or -1, as y is even or odd) */
+    own_point q[3];
+    for (int i = 0; i < 3; i++) CHECK(dpfeed_point(ctx, &net, rec[i], &q[i]));
+    CHECK(dpfeed_tag(rec[0], q[0].x, 0) && !dpfeed_tag(rec[0], q[0].x, 1) && !dpfeed_tag(rec[0], q[1].x, 0));
+    CHECK(dpfeed_tag(rec[1], q[1].x, 1) && dpfeed_tag(rec[1], q[1].x, -1) && !dpfeed_tag(rec[1], q[1].x, 0));
+    /* the points a home published (known), past a damaged record: the order of a point counts the points alone. They come without
+     * their distance; the third, whose x is not that of its record, is recomputed */
+    uint8_t bad[DPBIN_REC];
+    memcpy(bad, rec[1], DPBIN_REC), bad[0] |= 7;
+    CHECK((f = fopen(path, "wb")) != NULL);
+    if (!f) return;
+    fwrite(hdr, 1, sizeof hdr, f), fwrite(rec[0], 1, DPBIN_REC, f), fwrite(bad, 1, DPBIN_REC, f);
+    fwrite(rec[1], 1, DPBIN_REC, f), fwrite(rec[2], 1, DPBIN_REC, f);
+    fclose(f);
+    const own_point x2 = q[2];
+    q[2] = q[0];
+    static const uint8_t zero[32];
+    CHECK(dpfeed_open(&df, path));
+    df.known = known_points, df.user = q;
+    CHECK(dpfeed_read(ctx, &net, &df, p, 8) == 3 && df.bad == 1 && p[1].index == 2 && p[2].index == 3);
+    CHECK(!memcmp(p[0].x, q[0].x, 32) && !memcmp(p[0].d, zero, 32) && !memcmp(p[1].x, q[1].x, 32) && !memcmp(p[1].d, zero, 32));
+    CHECK(!memcmp(p[2].x, x2.x, 32) && !memcmp(p[2].d, x2.d, 32) && p[2].t == x2.t);
     dpfeed_close(&df);
     remove(path);
 }

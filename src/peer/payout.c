@@ -5,8 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define REPLACEABLE 0xfffffffdu    /* the sequence of an input whose transaction may be replaced (BIP 125) */
-
 /* the terms by version (payout.h, docs/NETWORK.md 7.5) */
 static const struct {
     unsigned pct;
@@ -89,34 +87,15 @@ bool payout_first(const payout_terms *t, const payout_coin *coins, size_t n, btc
            btc_tx_add_out(tx, tiny, t->coin_spk[t->f], BTC_P2PKH_LEN);
 }
 
-/* the second transaction: outputs 0 and 1 of the first (txid), worth all, to the payout addresses and the author of t. Its inputs signal
- * replacement: nodes without full replace-by-fee relay a bump of it too (payout_bump) */
-static bool second_tx(const payout_terms *t, const uint8_t txid[32], uint64_t all, btc_tx *tx)
-{
-    uint64_t v[3];
-    btc_tx_init(tx);
-    return second_values(t, all, v) && btc_tx_add_in(tx, txid, 0, REPLACEABLE) && btc_tx_add_in(tx, txid, 1, REPLACEABLE) &&
-           btc_tx_add_out(tx, v[0], t->pay_spk[0], t->pay_len[0]) && btc_tx_add_out(tx, v[1], t->pay_spk[1], t->pay_len[1]) &&
-           btc_tx_add_out(tx, v[2], t->author_spk, t->author_len);
-}
-
 bool payout_second(const payout_terms *t, const btc_tx *first, btc_tx *tx)
 {
     uint8_t txid[32];                                           /* the prize and F's tiny coin, which came from the prize too */
-    return btc_tx_txid(first, txid) && second_tx(t, txid, first->out[0].value + first->out[1].value, tx);
-}
-
-bool payout_bump(const payout_terms *t, const btc_tx *second, uint64_t all, btc_tx *tx)
-{
-    payout_terms o = *t;                                        /* the outputs of the second, not today's addresses: the same split */
-    uint64_t was = 0, now = 0;
-    if (second->n_in != 2 || second->n_out != 3) return false;
-    for (int k = 0; k < 2; k++) o.pay_len[k] = second->out[k].script_len, memcpy(o.pay_spk[k], second->out[k].script, o.pay_len[k]);
-    o.author_len = second->out[2].script_len, memcpy(o.author_spk, second->out[2].script, o.author_len);
-    for (int k = 0; k < 3; k++) was += second->out[k].value;
-    if (was >= all || !second_tx(&o, second->in[0].prev_txid, all, tx)) return false;
-    for (int k = 0; k < 3; k++) now += tx->out[k].value;
-    return all - now > 2 * (all - was);
+    uint64_t v[3];
+    btc_tx_init(tx);
+    return btc_tx_txid(first, txid) && second_values(t, first->out[0].value + first->out[1].value, v) &&
+           btc_tx_add_in(tx, txid, 0, BTC_SEQUENCE_FINAL) && btc_tx_add_in(tx, txid, 1, BTC_SEQUENCE_FINAL) &&
+           btc_tx_add_out(tx, v[0], t->pay_spk[0], t->pay_len[0]) && btc_tx_add_out(tx, v[1], t->pay_spk[1], t->pay_len[1]) &&
+           btc_tx_add_out(tx, v[2], t->author_spk, t->author_len);
 }
 
 bool payout_cancel(const payout_terms *t, const btc_tx *first, btc_tx *tx)

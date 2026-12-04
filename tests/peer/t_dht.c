@@ -646,6 +646,8 @@ static void test_republish(void)
     o->d = NULL;
     CHECK(start_node(o, port, -1));
     if (!o->d) return;
+    record r1;                                                  /* what the feed of a home takes instead of recomputing it */
+    CHECK(dht_own_record(o->d, n - 1, &r1) && !memcmp(r1.x, mine[n - 1].x, 32) && !dht_own_record(o->d, n, &r1));
     memcpy(again, mine, sizeof again);
     CHECK(dht_publish(o->d, again, 100) == 0 && file_size(o->dir, "own.bin") == size);   /* sent before the restart */
     uint8_t dk[32];
@@ -653,6 +655,7 @@ static void test_republish(void)
     hashed("a point after the restart", dk);
     even_point(dk, fresh.x);
     CHECK(dht_publish(o->d, &fresh, 1) == 1 && file_size(o->dir, "own.bin") == STORE_HDR + 101 * RECORD_SHORT);
+    CHECK(dht_own_record(o->d, 99, &r1) && !dht_own_record(o->d, 100, &r1));   /* cut there: not a record of before the start */
     memcpy(again, mine + 100, sizeof again);
     CHECK(dht_publish(o->d, again, 1) == 1 && file_size(o->dir, "own.bin") == STORE_HDR + 102 * RECORD_SHORT);   /* the replay is over */
     const uint64_t first = dht_republish(o->d, false), next = dht_republish(o->d, false);

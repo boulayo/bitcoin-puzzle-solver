@@ -237,6 +237,14 @@ static bool own_read(dht *d, uint64_t i, record *r)
     return sys_pread(d->ownfd, e, RECORD_SHORT, STORE_HDR + i * RECORD_SHORT) == RECORD_SHORT && record_short_decode(e, d->me.xonly, r);
 }
 
+bool dht_own_record(dht *d, uint64_t i, record *r)
+{
+    pthread_mutex_lock(&d->p_mu);
+    const bool ok = i < d->replay_end && own_read(d, i, r);
+    pthread_mutex_unlock(&d->p_mu);
+    return ok;
+}
+
 static void own_append(dht *d, const record *recs, int n)  /* p_mu held */
 {
     uint8_t b[DHT_STORE_MAX * RECORD_SHORT];

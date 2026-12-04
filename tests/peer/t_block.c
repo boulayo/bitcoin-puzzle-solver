@@ -17,20 +17,20 @@ static void key_of(uint64_t k, uint8_t out[32])
     for (int i = 0; i < 8; i++) out[31 - i] = (uint8_t)(k >> (8 * i));
 }
 
-/* the blocks of 2^44 keys of a range of 2^70 keys, as puzzle 71's, and of a range whose last block is short */
+/* the blocks of 2^45 keys of a range of 2^70 keys, as puzzle 71's, and of a range whose last block is short */
 static void test_blocks(void)
 {
-    block_net big = {.bits = 44};
+    block_net big = {.bits = 45};
     pz_u256 first, last, want;
     big.start[23] = 0x40;                                      /* 2^70 */
     memset(big.end + 23, 0xff, 9), big.end[23] = 0x7f;         /* 2^71 - 1 */
-    CHECK(block_count(&big) == 1ull << 26);
-    CHECK(block_range(&big, (1ull << 26) - 1, &first, &last) && !block_range(&big, 1ull << 26, &first, &last));
+    CHECK(block_count(&big) == 1ull << 25);
+    CHECK(block_range(&big, (1ull << 25) - 1, &first, &last) && !block_range(&big, 1ull << 25, &first, &last));
     pz_u256_from_be(&want, big.end);
     CHECK(!pz_u256_cmp(&last, &want));                         /* the last key of the last block is the end of the range */
-    CHECK(block_range(&big, (1ull << 20) + 1, &first, &last)); /* the blocks past 2^20 (63 of 64 of puzzle 71) */
-    pz_u256 off = pz_u256_from_u64((1ull << 20) + 1);
-    off = pz_u256_shl(&off, 44);
+    CHECK(block_range(&big, (1ull << 19) + 1, &first, &last)); /* past 2^19 (31 of 32 of puzzle 71): over 2^64 keys in */
+    pz_u256 off = pz_u256_from_u64((1ull << 19) + 1);
+    off = pz_u256_shl(&off, 45);
     pz_u256_from_be(&want, big.start), pz_u256_add(&want, &want, &off);
     CHECK(!pz_u256_cmp(&first, &want));
     block_net s = {.bits = 34};

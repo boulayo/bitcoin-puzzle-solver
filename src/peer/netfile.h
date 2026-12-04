@@ -46,7 +46,7 @@ bool netfile_parse(const char *text, netfile *nf, char *err, size_t errlen);
 /* The network of puzzle n, written in the program (docs/NETWORK.md 5): the public key and the range from the puzzle database,
  * the jump seed SHA256("pznet1/jumps" || public key), the schema net-06, at least max(8, (n - 1) / 2 - 44) zero bits (- 22 for a
  * solved puzzle), the main chain.
- * A puzzle without a known public key has a linear network: its address, blocks of 2^44 keys, the main chain. Either has the coins the
+ * A puzzle without a known public key has a linear network: its address, blocks of 2^45 keys, the main chain. Either has the coins the
  * creator put at the address of the puzzle as prize= lines (data/prizes.csv). n = 0: the first puzzle whose public key is known and
  * whose key is not. False, with the reason, for a puzzle that is not in the database. */
 bool netfile_puzzle(int n, netfile *nf, char *err, size_t errlen);

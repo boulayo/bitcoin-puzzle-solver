@@ -45,7 +45,7 @@ static bool part_blocks(const campaign_cfg *cfg, part_spec *ps, pz_u256 *m_all, 
     pz_u256_sub(&mm1, &m, &one);
     if (pz_u256_bits(&mm1) > 192) {                  /* the permutation of the visiting order works on at most 192 bits */
         snprintf(err, errn, "the range is too large for the visiting order: with blocks of 2^%u keys you need %u position bits, the maximum is 192%s",
-                 cfg->chunk_bits, pz_u256_bits(&mm1), cfg->chunk_bits < 40 ? " (--chunk-bits 40 helps up to puzzle 232; beyond that use -r with a sub-range)" : " (use -r with a sub-range)");
+                 cfg->chunk_bits, pz_u256_bits(&mm1), cfg->chunk_bits < 40 ? " (--block-bits 40 helps up to puzzle 232; beyond that use -r with a sub-range)" : " (use -r with a sub-range)");
         return false;
     }
     *m_all = m;
@@ -58,7 +58,7 @@ static bool part_blocks(const campaign_cfg *cfg, part_spec *ps, pz_u256 *m_all, 
         if (ps->res[i] < rem) pz_u256_add_u64(&o, &o, 1);
     if (pz_u256_is_zero(&o)) {
         char ms[80];
-        snprintf(err, errn, "with blocks of 2^%u keys the range has only %s blocks: too few for %u shares (use a smaller --chunk-bits or fewer shares)",
+        snprintf(err, errn, "with blocks of 2^%u keys the range has only %s blocks: too few for %u shares (use a smaller --block-bits or fewer shares)",
                  cfg->chunk_bits, pz_u256_to_dec(&m, ms), ps->total);
         return false;
     }

@@ -433,13 +433,12 @@ static bool gpu_recover(gpu_session *s, bool kangaroo)
 {
     run_ctx *r = s->r;
     const rt_dev info = s->info;
-    const struct { int T, NK, kvar, variant, wide; bool l2fit; double launch_s; } keep = {s->T, s->NK, s->kvar, s->variant, s->wide, s->l2fit, s->launch_s};
+    const struct { int T, NK, kvar, variant, wide; bool l2fit; } keep = {s->T, s->NK, s->kvar, s->variant, s->wide, s->l2fit};
     const int paused = atomic_load(&s->paused);
     double wait = 1.0;
     for (int attempt = 0; attempt < 9 && !atomic_load(&r->stop); attempt++) {
         gpu_session_release(s);                           /* frees the programs and buffers, clears everything after the context */
         s->T = keep.T; s->NK = keep.NK; s->kvar = keep.kvar; s->variant = keep.variant; s->wide = keep.wide; s->l2fit = keep.l2fit;
-        s->launch_s = keep.launch_s;
         atomic_store(&s->paused, paused);
         gpu_sleep_unless_stopped(r, wait);                /* Ctrl-C must not wait for up to 30 s */
         wait = wait < 30 ? wait * 2 : 30;
@@ -470,10 +469,10 @@ static bool gpu_device_error(gpu_session *s, gpu_health *health, bool kangaroo, 
     return true;
 }
 
-uint32_t gpu_launch_resize(uint32_t n, double dt, double target, double min_dt, uint32_t max)
+uint32_t gpu_launch_resize(uint32_t n, double dt, double min_dt, uint32_t max)
 {
     if (dt <= min_dt) return n;
-    const double f = (target > 0 ? target : GPU_LAUNCH_S) / dt;
+    const double f = GPU_LAUNCH_S / dt;
     const double v = (double)n * (f < 0.5 ? 0.5 : (f > 2 ? 2 : f));
     return (uint32_t)(v < 1 ? 1 : (v > max ? max : v));
 }
@@ -536,7 +535,7 @@ static void *gpu_linear_thread(void *p)
         }
         if (!canary_complete(&cy, r->sched, &c, covered, hits.near)) break;     /* the device misses keys */
         GPU_UNITS_STAMP(&r->ws[s->widx], covered);
-        if (c.nkeys == (want & ~(u64)1023)) ngroups = gpu_launch_resize(ngroups, dt, s->launch_s, 0.005, 4096);
+        if (c.nkeys == (want & ~(u64)1023)) ngroups = gpu_launch_resize(ngroups, dt, 0.005, 4096);
     }
     canary_free(&cy);
     if (atomic_fetch_sub(s->active, 1) == 1) atomic_store(&r->stop, 1);
@@ -710,6 +709,29 @@ static bool kang_gpu_restart(gpu_session *s, kang_state *ks, kang_worker *mirror
     return rt_write(s->c, s->b_state, (size_t)idx * KANG_STATE_WORDS * 4, st, KANG_STATE_WORDS * 4);
 }
 
+/* The walkers of the device into the herd to be saved (kang_herd_put, snap as there): their distances and signs read back into the mirror
+ * between two launches, a part at a time (8 MiB, not the whole state). False when the device fails. */
+static bool kang_gpu_herd_put(gpu_session *s, kang_state *ks, kang_worker *mirror, unsigned *snap)
+{
+    enum { CHUNK = 65536 };
+    const int K = mirror->K;
+    uint32_t *st = pz_xcalloc((size_t)CHUNK * KANG_STATE_WORDS, 4);
+    bool ok = true;
+    for (int i0 = 0; ok && i0 < K; i0 += CHUNK) {
+        const int n = K - i0 < CHUNK ? K - i0 : CHUNK;
+        ok = rt_read(s->c, s->b_state, (size_t)i0 * KANG_STATE_WORDS * 4, st, (size_t)n * KANG_STATE_WORDS * 4);
+        for (int i = 0; ok && i < n; i++) {
+            const uint32_t *o = st + (size_t)i * KANG_STATE_WORDS;
+            for (int j = 0; j < 3; j++) mirror->d[i0 + i].w[j] = (u64)o[16 + 2 * j] | (u64)o[17 + 2 * j] << 32;
+            mirror->sigma[i0 + i] = o[23] ? -1 : 1;
+        }
+    }
+    pz_secure_zero(st, (size_t)CHUNK * KANG_STATE_WORDS * 4), free(st);
+    mirror->vsync = NULL;                                  /* the mirror is the device's now */
+    if (ok) kang_herd_put(ks, mirror, snap);
+    return ok;
+}
+
 /* gpu_device_error's rebuild for the kangaroo: a fresh herd, from other starting points than every earlier one of the device */
 typedef struct { kang_state *ks; kang_worker **mirror; int recoveries; } kang_rebuild;
 static bool kang_gpu_reboot(gpu_session *s, void *ctx)
@@ -744,9 +766,11 @@ static void *gpu_kang_thread(void *p)
     uint32_t rounds = rmax < 4 ? rmax : 4;
     int boosted = 0;
     bool whole = true;                                     /* the herd on the device is the one of the mirror, with every step since */
+    unsigned snap = 0;                                     /* the last snapshot of the herd this device put its walkers into */
     while (!atomic_load(&r->stop)) {
         whole = true;
         boost_sync(&boosted);
+        if (kang_herd_due(ks, snap) && !kang_gpu_herd_put(s, ks, mirror, &snap)) goto device_error;
         if (atomic_load(&s->paused)) { pz_sleep(0.01); continue; }
         uint32_t ndp = 0, nrl = 0;
         double launch_start = pz_mono();
@@ -782,7 +806,7 @@ static void *gpu_kang_thread(void *p)
             if (!kang_gpu_restart(s, ks, mirror, rlraw[i])) goto device_error;
             atomic_fetch_add(&ks->restarts, 1);
         }
-        rounds = gpu_launch_resize(rounds, dt, s->launch_s, 0.002, rmax);
+        rounds = gpu_launch_resize(rounds, dt, 0.002, rmax);
         continue;
     device_error:
         whole = false;
@@ -791,23 +815,7 @@ static void *gpu_kang_thread(void *p)
         if (atomic_load(&r->stop) || !gpu_device_error(s, &health, true, &rounds, kang_gpu_reboot, &reb)) break;
         whole = true;                                      /* a new herd on the device, the mirror's */
     }
-    if (whole) {                                           /* for the next run (kang_herd_save): the distances and signs of the device */
-        enum { CHUNK = 65536 };                            /* read back a part at a time: 8 MiB, not the whole state */
-        uint32_t *st = pz_xcalloc((size_t)CHUNK * KANG_STATE_WORDS, 4);
-        bool ok = true;
-        for (int i0 = 0; ok && i0 < K; i0 += CHUNK) {
-            const int n = K - i0 < CHUNK ? K - i0 : CHUNK;
-            ok = rt_read(s->c, s->b_state, (size_t)i0 * KANG_STATE_WORDS * 4, st, (size_t)n * KANG_STATE_WORDS * 4);
-            for (int i = 0; ok && i < n; i++) {
-                const uint32_t *o = st + (size_t)i * KANG_STATE_WORDS;
-                for (int j = 0; j < 3; j++) mirror->d[i0 + i].w[j] = (u64)o[16 + 2 * j] | (u64)o[17 + 2 * j] << 32;
-                mirror->sigma[i0 + i] = o[23] ? -1 : 1;
-            }
-        }
-        mirror->vsync = NULL;                              /* the mirror is the device's now */
-        if (ok) kang_herd_put(ks, mirror);
-        pz_secure_zero(st, (size_t)CHUNK * KANG_STATE_WORDS * 4), free(st);
-    }
+    if (whole) kang_gpu_herd_put(s, ks, mirror, NULL);    /* for the next run (kang_herd_save) */
     free(dpraw); free(rlraw); free(recs); free(dups);
 done:
     if (mirror) kang_worker_free(mirror);

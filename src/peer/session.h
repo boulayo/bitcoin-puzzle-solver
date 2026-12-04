@@ -72,7 +72,7 @@ typedef struct {
     const char *path;                       /* lines "<hex of the network fp, or of a hash of it and a point or the home> <failures> [<since>]" */
     unsigned max, point_max, ever_max;
     unsigned pay_max, pay_ever_max;         /* payouts that did not pay (each spent a fee and a tiny coin of the prize): of one point of
-                                             * the home, and of the home on the network, in total */
+                                             * the home, and of the home on the network, in 30 days */
 } session_limit;
 
 /* The payout of a pair, kept by the caller from one session of the pair to the next. A session that sees the prize paid sets paid_at and

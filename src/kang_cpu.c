@@ -445,7 +445,9 @@ void kang_cpu_worker_main(kang_state *ks, int widx, int slot, u64 stream)
     kang_round_fn round = kang_round_for_slot(&r->sys, slot);
     int dupcap = w->dpcap;
     bool *dups = pz_xcalloc((size_t)dupcap, sizeof(bool));
+    unsigned snap = 0;                                             /* the last snapshot of the herd this worker put its walkers into */
     while (!atomic_load(&r->stop)) {
+        if (UNLIKELY(kang_herd_due(ks, snap))) kang_herd_put(ks, w, &snap);
         if (UNLIKELY(slot >= atomic_load_explicit(&r->cpu_cap, memory_order_relaxed))) { pz_sleep(0.01); continue; }
         round(w);
         for (int i = 0; i < w->nrestart; i++) {
@@ -467,6 +469,6 @@ void kang_cpu_worker_main(kang_state *ks, int widx, int slot, u64 stream)
         }
     }
     free(dups);
-    kang_herd_put(ks, w);                                          /* for the next run (kang_herd_save) */
+    kang_herd_put(ks, w, NULL);                                    /* for the next run (kang_herd_save) */
     kang_worker_free(w);
 }

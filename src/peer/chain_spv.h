@@ -42,7 +42,7 @@ typedef struct {
     char unproven[300];                       /* that coin and the server that lists it (io) */
 } chain_spv;
 
-/* The light chain of a home, of pzpeer sweep and of pzpeer netcheck --chain. On the main chain, no servers (nservers 0) are the built-in
+/* The light chain of a home, of pzpeer sweep and of pzpeer netcheck --coins. On the main chain, no servers (nservers 0) are the built-in
  * ones and no checkpoint (cp_hash NULL) is the built-in one (chain_spv_defaults); elsewhere cp_hash NULL is the genesis block (cp_height 0).
  * False for a checkpoint of the main chain that is not on a period boundary, or no server. */
 bool chain_spv_init(chain_spv *c, btc_chain chain, uint64_t cp_height, const uint8_t *cp_hash, const char *const *servers, int nservers,

@@ -4,7 +4,6 @@
 #include "gpu_tune_priv.h"
 #include "platform.h"
 #include "outfmt.h"
-#include <math.h>
 #include <stdarg.h>
 
 /* ---------------- benchmark ---------------- */
@@ -145,15 +144,15 @@ void gpu_bench(void)
         char b[32];
         el = pz_mono() - t0;
         char nb[48];
-        pz_prop_line("linear search", "%s keys/s, window %s, launches of %.2f s", pz_fmt_si((double)keys / el, b, sizeof b), gpu_variant_name(s->variant, nb, sizeof nb), s->launch_s);
+        pz_prop_line("linear search", "%s keys/s, window %s", pz_fmt_si((double)keys / el, b, sizeof b), gpu_variant_name(s->variant, nb, sizeof nb));
         fflush(stdout);
         gpu_linear_release_program(s);
         gpu_kang_autotune(s, i);
         double kr = gpu_tune_kang_measure(s);
         if (kr > 0) {
             char mu[80];
-            pz_prop_line("kangaroo", "%s steps/s, %s, launches of %.2f s; memory used %s", pz_fmt_si(kr, b, sizeof b), gpu_kvariant_name(gpu_tune_kang_code(s), nb, sizeof nb),
-                         s->launch_s, gpu_fmt_devused(&devs[i], s->mem_used, mu, sizeof mu));
+            pz_prop_line("kangaroo", "%s steps/s, %s; memory used %s", pz_fmt_si(kr, b, sizeof b), gpu_kvariant_name(gpu_tune_kang_code(s), nb, sizeof nb),
+                         gpu_fmt_devused(&devs[i], s->mem_used, mu, sizeof mu));
         }
         gpu_diag dg;
         if (gpu_diag_run(s, &dg)) {
@@ -257,50 +256,8 @@ static void bench_variants_table(const tune_ops *op, int turns, double smp[][TUN
     if (line[0]) bench_say("%s", line);
 }
 
-/* The second table: the rate of the variant that is set with launches of each of GPU_LAUNCH_TRY seconds, as the controller would size them;
- * the saved length (saved_s; negative: none) and the one the rule picks are marked. Returns the length the rule picks (GPU_LAUNCH_S when nothing could be measured). */
-static double bench_launch_table(gpu_session *s, const tune_ops *op, double saved_s)
-{
-    static const double try_s[] = GPU_LAUNCH_TRY;
-    const int n = (int)(sizeof try_s / sizeof *try_s);
-    char line[400], r[32], nb[64];
-    double rate[8] = {0}, got[8] = {0};
-    uint32_t size[8] = {0}, prev = 0;
-    bench_say("  launch length, %s%s: the rate with launches of each length, sized in %s as in a campaign; the shortest within %.0f%% of the"
-              " fastest is chosen", op->entry, op->name(op->code(s), nb, sizeof nb), op->size_unit, 100.0 * (1 - GPU_LAUNCH_NEAR));
-    for (int i = 0; i < n; i++) {
-        size[i] = prev;
-        got[i] = try_s[i];
-        rate[i] = op->at_length(s, try_s[i], &got[i], &size[i]);
-        if (rate[i] > 0) prev = size[i];
-    }
-    const int pick = gpu_tune_launch_choose(rate, n);
-    int best = pick;
-    for (int i = 0; i < n; i++) if (pick >= 0 && rate[i] > rate[best]) best = i;
-    snprintf(line, sizeof line, "  %-9s%9s%9s%11s%9s", "target", "measured", "size", op->unit, "vs best");
-    bench_row(line);
-    for (int i = 0; i < n; i++) {
-        char tg[16], ms[16], sz[16], vb[16];
-        snprintf(tg, sizeof tg, "%.2f s", try_s[i]);
-        if (rate[i] <= 0) {
-            snprintf(line, sizeof line, "  %-9s%s", tg, rate[i] < 0 ? "not tried: the same size as the length before it" : "cannot run");
-            bench_row(line);
-            continue;
-        }
-        snprintf(ms, sizeof ms, "%.2f s", got[i]);
-        snprintf(sz, sizeof sz, "%u", size[i]);
-        snprintf(vb, sizeof vb, "%+.1f%%", 100.0 * (rate[i] / rate[best] - 1));
-        const bool was_saved = fabs(try_s[i] - saved_s) < 1e-9;
-        snprintf(line, sizeof line, "  %-9s%9s%9s%11s%9s%s%s%s", tg, ms, sz, pz_fmt_cell(rate[i], r, sizeof r), vb, was_saved || i == pick ? "  " : "",
-                 was_saved ? "saved" : "", i == pick ? (was_saved ? ", chosen" : "chosen") : "");
-        bench_row(line);
-    }
-    return pick < 0 ? GPU_LAUNCH_S : try_s[pick];
-}
-
-/* Both kernels of one device: every variant in `turns` turns (the tuner's procedure without its cut after the first turn), one table each;
- * then the lengths of a launch of the variant in use (the saved one, else the default). With --retune the
- * rule of the tuner decides from the medians, checks the choice bit for bit and saves it with the length, as the first run would. */
+/* Both kernels of one device: every variant in `turns` turns (the tuner's procedure without its cut after the first turn), one table each.
+ * With --retune the rule of the tuner decides from the medians, checks the choice bit for bit and saves it, as the first run would. */
 static void bench_variants_kernel(gpu_session *s, const tune_ops *base, int turns, bool retune)
 {
     tune_ops op = *base;
@@ -311,8 +268,7 @@ static void bench_variants_kernel(gpu_session *s, const tune_ops *base, int turn
     bench_say("  %s, %s: %d variants in %d turn%s (in order, reversed, in order, ...), after a warm-up of %.0f s",
               op.kang ? "kangaroo kernel" : "linear kernel", op.unit, op.nv, turns, turns == 1 ? "" : "s", op.warm_s);
     gpu_tune_turns(s, &op, turns, false, di, smp, nsmp);
-    double saved_s = GPU_LAUNCH_S;
-    const int saved = gpu_tune_cache_get(&s->info, op.kang, &saved_s);
+    const int saved = gpu_tune_cache_get(&s->info, op.kang);
     bench_variants_table(&op, turns, smp, nsmp, saved);
     /* the rule of the tuner on these medians */
     double rate[32] = {0};
@@ -328,27 +284,21 @@ static void bench_variants_kernel(gpu_session *s, const tune_ops *base, int turn
     if (rate[di] > 0) snprintf(vs, sizeof vs, "%+.1f%% against the default", 100.0 * (rate[pick] / rate[di] - 1));
     bench_say("  -> the tuner's rule (the default unless another is >%.0f%% faster) picks %s%s, code %s: %s %s, %s", 100.0 * (TUNE_MARGIN - 1),
               op.entry, op.name(op.vs[pick], nb, sizeof nb), op.code_text(op.vs[pick], cb, sizeof cb), pz_fmt_si(rate[pick], r, sizeof r), op.unit, vs);
-    int use = saved ? saved : op.def;
-    if (retune) {
-        op.set(s, op.vs[pick]);
-        const bool ok = op.check(s);
-        if (op.finish) op.finish(s);
-        if (!ok) {
-            bench_say("  -> %s%s failed the correctness check: not saved, the default %s%s stays", op.entry, op.name(op.vs[pick], nb, sizeof nb), op.entry,
-                      op.name(op.def, db, sizeof db));
-            op.set(s, op.def);
-            return;
-        }
-        use = op.vs[pick];
+    if (!retune) {
+        bench_say("  -> nothing saved (--retune saves what the tables decide): the choice stays %s%s", op.entry, op.name(saved ? saved : op.def, nb, sizeof nb));
+        return;
     }
-    op.set(s, use);
-    const double len = bench_launch_table(s, &op, saved ? saved_s : -1);       /* nothing saved: no length is marked as saved */
-    if (retune) {
-        s->launch_s = len;
-        gpu_tune_cache_put(&s->info, op.kang, op.code(s), len);
-        bench_say("  -> saved for this device: %s%s (code %s) with launches of %.2f s", op.entry, op.name(use, nb, sizeof nb), op.code_text(use, cb, sizeof cb), len);
-    } else bench_say("  -> nothing saved (--retune saves what the tables decide): the choice stays %s%s with launches of %.2f s", op.entry,
-                     op.name(use, nb, sizeof nb), saved ? saved_s : GPU_LAUNCH_S);
+    op.set(s, op.vs[pick]);
+    const bool ok = op.check(s);
+    if (op.finish) op.finish(s);
+    if (!ok) {
+        bench_say("  -> %s%s failed the correctness check: not saved, the default %s%s stays", op.entry, op.name(op.vs[pick], nb, sizeof nb), op.entry,
+                  op.name(op.def, db, sizeof db));
+        op.set(s, op.def);
+        return;
+    }
+    gpu_tune_cache_put(&s->info, op.kang, op.vs[pick]);
+    bench_say("  -> saved for this device: %s%s (code %s)", op.entry, op.name(op.vs[pick], nb, sizeof nb), op.code_text(op.vs[pick], cb, sizeof cb));
 }
 
 void gpu_bench_variants(int turns)
@@ -371,7 +321,6 @@ void gpu_bench_variants(int turns)
         fflush(stdout);
         tune_ops op;
         s->variant = gpu_default_variant(&devs[i]);
-        s->launch_s = GPU_LAUNCH_S;
         gpu_tune_linear_ops(&devs[i], &op);
         bench_variants_kernel(s, &op, turns, gpu_retune_requested());
         gpu_linear_release_program(s);

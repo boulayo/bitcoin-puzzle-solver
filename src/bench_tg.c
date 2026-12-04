@@ -47,7 +47,7 @@ static void tg_sleep(run_ctx *r, double secs)
 }
 
 /* Rates (units/s) with `cap` CPU workers running and the GPUs whose bit is set in `off` idle. After `settle` seconds,
- * over `window` seconds. The GPU counts only change at the end of a launch (a third of a second, up to 1.4 s when tuned so), so a GPU's
+ * over `window` seconds. The GPU counts only change at the end of a launch (about a third of a second), so a GPU's
  * rate is taken between the ends of the last launches before the window and before its end (the stamps of the counts), not over the window
  * itself, which holds a fraction of a launch. */
 static tg_res tg_run(const tg_scan_cfg *c, int cap, unsigned off, double settle, double window)

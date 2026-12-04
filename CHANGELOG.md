@@ -21,6 +21,12 @@ two different routers, and a payout on the main chain, did not:
   point (never its distance), keeps the points of others (5 GB of disk by default, `--store-gb`) and pays out its coincidences.
   Keep a copy of `home.seed`, in its folder: it is the secret of the home. `pzpeer node` is a node without pzsolve, which keeps
   points and relays (`tools/pzpeer-node.service`: a systemd unit for one).
+- A home whose pzsolve fails (an error, a crash, a kill) says `pzsolve ended with status N: it starts again in 10 minutes
+  (K of 3)` and starts it again 10 minutes later, 3 times at most in one run of pzpeer; then it searches no more and stays on
+  as a custodian. A home keeps the index of its own points in 11 to 23 bytes a point, and stops with an error (exit status 1)
+  when it has no memory left for it: a coincidence on a point it cannot find could never be paid. A restart takes the points
+  it published from `own.bin`, checked against the tags of `dp.bin`, and computes only the others: 3 million points in 3 s,
+  where computing them costs 70 s of a core.
 - The networks are in the program: `pzpeer run --puzzle N`, and without `--puzzle` the first open puzzle whose public key is
   known (140 in this version). A network is the fingerprint of the values that define it (`pzpeer netcheck N` shows them):
   nobody signs it and nobody runs a server for it. `--network FILE` is for tests.
@@ -44,14 +50,22 @@ two different routers, and a payout on the main chain, did not:
   a header counts with its proof of work (from block 338688 on: 51 MB at the first start), a coin with its Merkle proof, a
   spend once it is in a block. The headers must hold 2^95 hashes of work in all, and until they do a chain with more work
   replaces them: a chain forged from that block of 2015 costs far less. A lying server can delay a payout, not misdirect it.
-- The shared linear search, for a puzzle whose public key is not known (`pzpeer run --puzzle 71`): a home scans a block of 2^44
+  Without it, the line that offers `pzpeer piece` after a payout says to see the coins in your wallet first: a partner able to
+  mine a block could fake that payout.
+- The shared linear search, for a puzzle whose public key is not known (`pzpeer run --puzzle 71`): a home scans a block of 2^45
   keys that nobody claimed and publishes its claim with the near misses that prove the scan; when it finds only claimed blocks,
   it scans again the one whose claims show the fewest proofs. Nothing is paid or split: a key found stays with its finder.
+  While pzsolve scans a block, the home picks the next one, and picks again if someone claims it meanwhile: pzsolve goes on with
+  it as soon as a block ends, and the claim is published after. The near misses of all the blocks of a run make one canary:
+  when they are too few, the home says once that the search misses keys, and to run `pzsolve selftest`. The home looks at the
+  coins of the prize when it starts and every day, with the chain of a kangaroo home (the light chain by default, whose first
+  start fetches the block headers, or `--rpc`), and stops its search once they are spent in a block. A pzsolve that fails
+  starts again 10 minutes later, 3 times at most in a run, as in a kangaroo home.
 - `pzpeer sweep --to ADDRESS` signs the transaction that moves every coin of a found key (the key on its standard input),
   prints it with its coins, amount and fee in BTC, and sends nothing; with `--private` it goes to MARA's Slipstream, a mining
   pool that keeps it out of the public mempool. `--feerate` takes 1 to 10000 satoshis per virtual byte; `pzpeer sweep --help`
   lists the options.
-- `pzpeer netcheck N --chain` shows the coins of puzzle N as a home without a bitcoind sees them, each one proven, and sends
+- `pzpeer netcheck N --coins` shows the coins of puzzle N as a home without a bitcoind sees them, each one proven, and sends
   nothing: the check of a machine before a home runs on it.
 - `--allow-solved` takes the network of a solved puzzle, as a test with nothing to win: its distinguished points have
   `max(8, (N - 1) / 2 - 22)` zero bits, which fits a few homes, and a pair ends with nothing to pay and two pieces that give the
@@ -66,12 +80,13 @@ two different routers, and a payout on the main chain, did not:
 - `hunt --step STEP`: only the keys `S, S + STEP, S + 2·STEP, ...` of the range, for a key whose unknown bits are one block in the
   middle; every method runs at its full speed. Such a campaign needs 1.24.0.
 - The kangaroo keeps its walkers across a stop, in `herd.bin` of the campaign (those of a GPU too): the next run of the same
-  computer walks on from there. 1.23.4 lost about `walkers × 2^dp-bits` steps at every stop. A run that does not stop well (a
-  crash, `kill -9`, a second Ctrl-C) saves none.
+  computer walks on from there. 1.23.4 lost about `walkers × 2^dp-bits` steps at every stop. They are also saved every 30
+  minutes: a run that does not stop well (a crash, `kill -9`, a power cut, a second Ctrl-C) loses at most about half an hour
+  of work.
 - `hunt --seed-file FILE`: the seed from the first line of a file, or with `-` from the standard input, so that it stays out of
   the history of the shell and of the list of processes.
 - The split id of a `--part` campaign, in the log, in `report.txt` and in `where`: the same 8 hex digits on every computer of a
-  split. A computer that shows another id has another `-s`, range or `--chunk-bits`.
+  split. A computer that shows another id has another `-s`, range or `--block-bits`.
 - The canary of the linear search. One key in 2^32 is a near miss (its hash160 has four bytes of the target's), so every engine
   must report about that many. A CPU engine or a GPU that reports far too few in 2^38 keys misses keys: an error line says so,
   it is no longer used, and its keys are scanned again (`docs/ALGORITHMS.md` 2.4).
@@ -106,7 +121,12 @@ two different routers, and a payout on the main chain, did not:
 - A GPU block of a linear search that the CPU scans again is logged as "the kernel left a block to the CPU (an exceptional
   point, or more than N candidates)", not as a "numeric anomaly". `where` of a campaign that does not exist says
   `campaign 'X' not found in DIR`, as `info` does.
-- `--dp-bits` with a search that is not the kangaroo, and `--bsgs-entries` with one that is not BSGS, are refused: they were
+- The table of distinguished points of the kangaroo can have any number of entries. When memory sets `--dp-bits` it takes the
+  whole `--mem` (it took the largest power of two within it, as little as half), and it grows to twice its entries or to what
+  the limit leaves.
+- Two options have the names that say what they count: `--block-bits` (the blocks of the linear search) and `--baby-steps`
+  (the baby steps of a BSGS table). Their older names, `--chunk-bits` and `--bsgs-entries`, still work.
+- `--dp-bits` with a search that is not the kangaroo, and `--baby-steps` with one that is not BSGS, are refused: they were
   silently ignored.
 - The documents are in `docs/` (they were in `docs/en/`); `docs/TODO.md` lists what is still open. The release archives also
   hold `docs/RENTED.md`.
@@ -130,6 +150,10 @@ two different routers, and a payout on the main chain, did not:
   every engine has produced something and is provisional for its first minute. `doctor` no longer lists those speeds.
 - `doctor --full` (`pzsolve selftest` runs the self-test), the lines of `doctor` on the power plan and the clock, the CPU cache
   sizes in `devices` and `doctor`, and `bench --prio-gpu` (`bench --together` reads `PZ_PRIO_GPU`, as `hunt` does).
+- The tuning of the length of a GPU launch (1.20.0): every launch aims at 0.35 s. On a fast card the history of the kangaroo
+  caps a launch below that anyway, and the linear kernel loses under 0.3 % at that length. `bench` and `doctor` give no launch
+  length, `bench --variants` has no table of lengths, and the first tuning of a GPU is a few seconds shorter. A length after the
+  variant in `gpu_tune.txt` (1.20.0 to 1.23.4) is ignored.
 - `stats.csv`, and `PZ_KANG_VERBOSE` (the speeds of the CPU kangaroo steps are debug lines of the log, which `-v` shows).
 - The messages that told what replaced the options removed in 1.23.0 (`--new`, `--resume`, `-H`, `--gpu-api` and the others):
   they are unknown options now, refused with exit status 2 as before.
@@ -160,7 +184,6 @@ two different routers, and a payout on the main chain, did not:
 - A BSGS stopped while it builds its table reported the speed of the table as the speed of the search, and a time left made
   from it: the reports give no speed and "Time left: unknown".
 - `near.txt`: a last line that a crash cut short is removed before the next session writes (the next line was joined to it).
-- `bench --variants` marked a launch length as "saved" when nothing was saved.
 - `tools/verify.sh` keeps `build/openssl`, which its own clean removed: its tests of pzsign, and of the two-party signing in
   the tests of pzpeer, were always skipped. Without an OpenCL device its sanitizer step is skipped, not counted as a failure.
 

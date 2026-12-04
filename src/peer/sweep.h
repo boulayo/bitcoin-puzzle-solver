@@ -10,7 +10,7 @@
 
 #include "session.h"
 
-/* the folder of the block headers of pzpeer sweep and pzpeer netcheck --chain, which have no home: fetched once, then only the new ones */
+/* the folder of the block headers of pzpeer sweep and pzpeer netcheck --coins, which have no home: fetched once, then only the new ones */
 #define HEADERS_DIR "pzchain"
 
 #define SWEEP_MAX_IN ((100000 - 100) / BTC_P2PKH_IN_SIZE)   /* the P2PKH inputs a standard transaction holds (100 000 virtual bytes): 675 */

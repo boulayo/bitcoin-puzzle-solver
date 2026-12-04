@@ -24,7 +24,7 @@
 | `bench_tg.h/.c`, `profile.h/.c`, `doctor.h/.c` | joint CPU+GPU comparison (`bench --together` and the first-run tuning), machine profile, `doctor` command |
 | `bsgs.h`, `bsgs_priv.h`, `bsgs.c`, `bsgs_base.c` | symmetric BSGS: hash table of the baby steps, giant steps in groups (`bsgs_base.c`: the scalar window routine), save/load |
 | `bsgs_vec_impl.inc` + `bsgs_avx2v.c` / `bsgs_avx512v.c` / `bsgs_avx512i.c` | the same windows of 1024 points, 4 or 8 per instruction (`fev.h`/`fev52.h`); verified against the scalar ones before use |
-| `kangaroo.h`, `kangaroo_priv.h`, `kangaroo.c` | kangaroo: structures shared by the CPU and GPU workers, setup (jump table, `dp_bits`, size of the table: the first table is as large as the points expected need, within the memory limit), table of distinguished points (growth, thinning in place) and solving of a collision, herds of walkers and their restarts |
+| `kangaroo.h`, `kangaroo_priv.h`, `kangaroo.c` | kangaroo: structures shared by the CPU and GPU workers, setup (jump table, `dp_bits`, size of the table: the first table is as large as the points expected need, within the memory limit, any number of entries), table of distinguished points (growth, thinning in place) and solving of a collision, herds of walkers, their restarts and their snapshots in `herd.bin` |
 | `kang_log.c` | the file of distinguished points (`dp.bin`): creation (a header cut short by a crash is repaired), loading (a torn last record is cut off, a read error is an error, logs of an older or a newer layout are recognized), appending outside the table lock with recovery from write errors, merge of another computer's file |
 | `kang_cpu.c` | CPU side of the kangaroo: the list of step variants, comparison of each with the portable one (`kang_round_check`), choice of the fastest, benchmark of the variants, worker thread |
 | `kang_selftest.c` | self-tests of the kangaroo: step variants against the portable one, merge of two logs, collision of every pair of kinds of walkers, the limits of the interval, the table of distinguished points (growth, thinning, first size), the log (loading, full disk, writes outside the table lock) |
@@ -34,7 +34,7 @@
 | `run.h`, `run_common.c` | run context (the state of a run lives in it, so that two runs in one process do not share it), key found (`run_submit_key`; `run_scan_candidate` for the linear search), signals, scheduler loading, reporter (panel, report files) |
 | `run_linear.c`, `run_kangaroo.c`, `run_bsgs.c` | orchestration of the three modes, kangaroo self-test and benchmark |
 | `gpu.h`, `gpu_priv.h`, `gpu.c` | GPU: listing and choice of devices, start-up of the devices (one thread each, at the same time; the start-up tests are repeated up to three times when they stop on an error of the API), sessions, linear-search and kangaroo workers, recovery after a device error (the launches that follow a failure are a quarter of the size; the failures are forgotten after ten minutes of good launches), `doctor`. Written against `gpu_rt.h`, so identical for CUDA and OpenCL |
-| `gpu_tune.c`, `gpu_tune_priv.h` | variants of the GPU kernels, choice of the fastest for each device by one procedure for both kernels (measured once, saved in `gpu_tune.txt`; two devices of one type measure once), length of a launch, size of the kangaroo herd; the header holds what the next two files share with it |
+| `gpu_tune.c`, `gpu_tune_priv.h` | variants of the GPU kernels, choice of the fastest for each device by one procedure for both kernels (measured once, saved in `gpu_tune.txt`; two devices of one type measure once), size of the kangaroo herd; the header holds what the next two files share with it |
 | `gpu_variant.h`, `gpu_variant.c` | the code of a kernel variant (the number `PZ_GPU_HALF` and `PZ_GPU_NK` take and `gpu_tune.txt` saves) in one place: the layout of its fields and the macros that build and read it, its name in the logs and tables, its text form and the reading of the text of `PZ_GPU_NK`, and the options of the OpenCL build; a new configuration of the kangaroo kernel is one row of a table there. Libc only |
 | `gpu_bench.c` | GPU benchmark (`bench`) and the tables of every variant of the kernels (`bench --variants`, with `--retune`) |
 | `gpu_tune_selftest.c` | self-test of the choice of a variant: the tuner run on invented rates, the saved choices, the wide herds and the names of the variants |
@@ -76,8 +76,8 @@ Every hit (CPU or GPU) → run_scan_candidate: ignored if the key lies beyond th
 block can reach a few keys past it) → run_submit_key: recomputes k·G, compares hash160/pubkey → FOUND.txt → global stop
 ```
 
-The scheduler hands out contiguous portions of a block (≈ 3 s of work for the CPUs; on the GPUs one launch of the length the tuning chose for
-the device, 0.15 to 1.4 s, or 0.35 s until it is tuned; both sized by the measured speed). An interrupted worker returns the completed prefix; the rest remains a "hole" in the checkpoint and is taken up first in
+The scheduler hands out contiguous portions of a block (≈ 3 s of work for the CPUs; on the GPUs one launch of about 0.35 s; both sized by the
+measured speed). An interrupted worker returns the completed prefix; the rest remains a "hole" in the checkpoint and is taken up first in
 the next session.
 
 ## 2b. Flow of BSGS
@@ -98,7 +98,8 @@ run_kangaroo ─ (GPU: opens the devices, NK tuning, self-test) ─ kang_create 
              ─ CPU thread: kang_cpu_worker_main { round (fastest variant among scalar and lanes, verified) → DP → table }
              ─ GPU thread: gpu_kang_thread { kernel pz_kang_step (NK walkers per thread, 64 to 256 rounds per launch, jump history in
                                               a buffer of 16 bits per step; d and the DPs are rebuilt by replaying it) → DP/restarts → table }
-             ─ reporter: probability of success, DPs in the table, restarts
+             ─ reporter: probability of success, DPs in the table, restarts; checkpoint every 60 s (dp.bin), and at every 30th a
+               snapshot of the walkers (herd.bin), which the workers put into between two rounds or launches
 kang_insert_dps (under the table mutex): inserts or compares with the existing entry → solve_pair → run_submit_key; a full block of the log is written after the mutex is released
 ```
 
@@ -134,6 +135,10 @@ kang_insert_dps (under the table mutex): inserts or compares with the existing e
   rare compared with the work (blocks of seconds, a DP every `2^dp_bits` steps). The log of the points is written in blocks: a full buffer is
   exchanged for the empty second one under `mu` (a pointer swap), and the thread that did it writes the block after it let go of `mu`
   (`kang_table_unlock`), so a slow disk does not hold up the other threads; the locks are taken in the order `mu`, `wmu`, never the other way.
+* The walkers to be saved in `herd.bin` are under a third mutex, `hmu`. At every 30th checkpoint the reporter opens a snapshot: it counts up
+  `herd_epoch`, which the workers read with a relaxed load between two rounds or launches, and each worker puts its walkers into the snapshot
+  once (a GPU after reading them back from the device). The next checkpoint writes the file, after `dp.bin` is synced. Under `hmu` a
+  snapshot opens only while no stop has come, and the first worker that ends drops an open one: every walker is in the file once.
 * The progress line does not take `mu`. It reads relaxed atomic copies of the number of points, the size of the table and the thinning level
   (`count_mirror`, `cap_mirror`, `thin_mirror`, written under `mu`): the rebuild of a table of several GiB takes longer than the 15 s after which the
   reporter takes a gap in its own loop for a suspension of the system.
@@ -171,7 +176,7 @@ stays. The variables of the users are described in [`USAGE.md`](USAGE.md) (secti
 | `PZ_BSGS_SCALAR` | `bsgs_scalar` | `bsgs.c`: scalar windows only, no lane-based ones |
 | `PZ_ASSUME_IFMA` | `assume_ifma` | `cpu_common.c`: `cpu_has_ifma` is true when the CPU has AVX-512 (for the emulator of `tools/ifma_emul.h` and hosts whose virtual CPUID hides IFMA) |
 | `PZ_TEST_DP_CAP` | `test_dp_cap` | `kangaroo.c` (`kang_configure`): the first size of the table of distinguished points (at least 64: a tiny table exercises its growth and thinning) |
-| `PZ_TEST_CHECKPOINT_INTERVAL` | `test_checkpoint_interval` | `run_common.c` (`run_init`): the seconds between saves of the state (1 to 86400) in place of 60, for the tests that need a save within seconds |
+| `PZ_TEST_CHECKPOINT_INTERVAL` | `test_checkpoint_interval` | `run_common.c` (`run_init`): the seconds between saves of the state (1 to 86400) in place of 60, for the tests that need a save within seconds; a kangaroo saves its walkers every 30 of them (`KANG_HERD_EVERY`) |
 | `PZ_TEST_SEAL_LOG2N` | `test_seal_log2n` | `encrypt.c` (`enc_log2n`): the scrypt cost of the key of a password, 2^N (1 to 17) instead of 2^18, so that the tests of the password take milliseconds; a warning is printed whenever it is in effect, and the real cost stays reachable only without it |
 | `PZ_TEST_HERD` | `test_herd` | `cmd_hunt.c`, `kangaroo.c`: `tame` or `wild`, one kind of walker in a new kangaroo campaign, which keeps it (`test_herd=` in `campaign.conf`): for the tests of two homes, whose walks must meet each other. A wild campaign does not solve a pair of two wild points, so neither kind finds the key alone |
 

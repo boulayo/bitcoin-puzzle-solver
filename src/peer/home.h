@@ -6,6 +6,7 @@
 #ifndef PZPEER_HOME_H
 #define PZPEER_HOME_H
 
+#include "chain_spv.h"
 #include "dht.h"
 #include "netfile.h"
 #include "sys.h"
@@ -13,6 +14,8 @@
 #include <stdio.h>
 
 #define PZSOLVE_STOP_MS 60000      /* a stopped pzsolve saves its state (the walkers of a GPU too) within this, or is interrupted */
+#define PZSOLVE_RETRIES 3          /* the starts again of a pzsolve that failed, in one run of pzpeer */
+#define PZSOLVE_RETRY_S 600        /* the wait before each of them */
 #define HOME_COLS 79               /* what pzpeer writes to a terminal: a line of 80 adds an empty one on some consoles */
 
 /* Text to a terminal, in lines of at most HOME_COLS columns broken at its spaces, those after the first `hang` columns in; a newline in
@@ -74,6 +77,18 @@ dht_config home_node_config(const home_cfg *cfg, const netfile *nf, const record
 /* The value of key (a string, or a number as its text) in the status.json pzsolve keeps in the folder of a campaign; false when it has
  * none. */
 bool home_status(const char *campdir, const char *key, char *out, size_t cap);
+
+/* The chain of a home, at its start: with cfg->rpc its bitcoind, checked now (a wrong --rpc is said at once, not when it is needed); else
+ * the light chain of Electrum servers into spv, its headers in the folder (headers.bin), fetched now (the first time: minutes). A line
+ * says where the chain is, and that `what` waits while it is not ready. 0, or the status pzpeer ends with, the reason on stderr. */
+int home_chain_open(const home_cfg *cfg, const netfile *nf, btc_chain chain, chain_spv *spv, const char *what);
+/* The prize coins of the network (its prize= lines, TXID:VOUT:SATOSHIS), into out (SESSION_PRIZE_MAX of them); a line that is not one is
+ * said and ignored. How many. */
+int home_prize_coins(const netfile *nf, payout_coin *out);
+/* Whether the prize at the P2PKH script spk is gone, on the chain of the home (its bitcoind with cfg->rpc, else spv): the n prize coins
+ * are spent in a block and no coin worth a payout is at the address. Only a proven spend says so: a chain that is not ready, and servers
+ * that hide a coin, give false. */
+bool home_prize_gone(const home_cfg *cfg, btc_chain chain, chain_spv *spv, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *prize, int n);
 
 /* Runs the home of the network nf until SIGINT or SIGTERM (or, with exit_when_done, the end of the first session or of pzsolve). 0 when
  * it ended well. */

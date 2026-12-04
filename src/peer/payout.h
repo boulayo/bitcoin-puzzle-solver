@@ -5,8 +5,7 @@
  *   first:  the coins of the puzzle (at most 8) back to the puzzle address, less the fee and a tiny coin for party F;
  *   second: the prize of the first and F's tiny coin, which came from it: the share of the author of pzpeer, the rest half each to the
  *           payout addresses;
- *   cancel: F alone spends its tiny coin, which makes a second transaction held back by the partner worthless;
- *   bump:   the second again at a higher fee rate, which replaces one the chain no longer takes. */
+ *   cancel: F alone spends its tiny coin, which makes a second transaction held back by the partner worthless. */
 #ifndef PZPEER_PAYOUT_H
 #define PZPEER_PAYOUT_H
 
@@ -55,10 +54,6 @@ bool payout_first(const payout_terms *t, const payout_coin *coins, size_t n, btc
 /* The second transaction, from the first (payout_first, of the same terms) as it was confirmed: a legacy txid covers the signatures, and a
  * third party can still change the encoding of one before a miner takes it, so the second is built only from the first that is in a block. */
 bool payout_second(const payout_terms *t, const btc_tx *first, btc_tx *tx);
-/* The second transaction again, from the same two coins of the first, worth all, at the fee rate of t: the outputs of `second`, whose rate
- * the chain no longer takes, with their values by the same split. False unless it pays more than twice the fee of `second`. Whichever of
- * the two is mined, each party gets its share. */
-bool payout_bump(const payout_terms *t, const btc_tx *second, uint64_t all, btc_tx *tx);
 /* The cancel of party F: its tiny coin of the first transaction (payout_first, of the same terms) to its own payout address, less the fee. */
 bool payout_cancel(const payout_terms *t, const btc_tx *first, btc_tx *tx);
 /* F's tiny coins (n of them, at most BTC_MAX_IN) to its own payout address, less the fee; false when they do not pay it and more than

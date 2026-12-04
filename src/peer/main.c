@@ -42,7 +42,7 @@ static int usage_to(FILE *f)
           "  pzpeer piece [network options] [--unpaid]\n"
           "  pzpeer key [LINE LINE]\n"
           "  pzpeer sweep --to ADDRESS [options]\n"
-          "  pzpeer netcheck N|FILE [--chain] [--allow-solved]\n"
+          "  pzpeer netcheck N|FILE [--coins] [--allow-solved]\n"
           "  pzpeer dpcheck N|FILE DP_BIN\n"
           "  pzpeer version\n"
           "\n"
@@ -56,7 +56,7 @@ static int usage_to(FILE *f)
           "            (without LINE LINE: read from standard input)\n"
           "  sweep     build and sign the transaction that moves the coins of a found\n"
           "            key; sent only with --private or --pool ('pzpeer sweep --help')\n"
-          "  netcheck  the values and the fingerprint of a network; with --chain, also\n"
+          "  netcheck  the values and the fingerprint of a network; with --coins, also\n"
           "            its coins as a home without a bitcoind sees them\n"
           "  dpcheck   recompute every point of a campaign's dp.bin (a test)\n"
           "  version   the version and the license\n"
@@ -76,8 +76,8 @@ static int usage_to(FILE *f)
           "                     0: do not listen, only connect out\n"
           "  --bind ADDR        listen on this address only\n"
           "  --no-portmap       do not ask the router to open the port\n"
-          "  --peer HOST:PORT   a node to contact at the start, besides those found\n"
-          "  --bt-router H:P    find the other nodes through this BitTorrent DHT node,\n"
+          "  --contact H:P      a node to contact at the start, besides those found\n"
+          "  --bt-node H:P      find the other nodes through this BitTorrent DHT node,\n"
           "                     not the well-known ones (a test network uses the DHT\n"
           "                     only with this option)\n"
           "  --no-bt            do not use the BitTorrent DHT\n"
@@ -167,10 +167,10 @@ static int cmd_dpcheck(const secp256k1_context *ctx, const char *netpath, const 
     return df.bad ? 1 : 0;
 }
 
-/* --chain: the coins of the address of a puzzle as a home without a bitcoind sees them, from the Electrum servers of the program, each
+/* --coins: the coins of the address of a puzzle as a home without a bitcoind sees them, from the Electrum servers of the program, each
  * one proven: the prize coins one by one, then the scan of the address. The block headers are kept in HEADERS_DIR, as pzpeer sweep keeps
  * them (the first time some 640 000: minutes). The check of a machine that will run without a bitcoind. */
-static int netcheck_chain(const netfile *nf)
+static int netcheck_coins(const netfile *nf)
 {
     uint8_t h160[20], spk[BTC_SPK_MAX], txid[32];
     uint64_t tip;
@@ -178,8 +178,8 @@ static int netcheck_chain(const netfile *nf)
     char why[300], line[NETFILE_LINE_MAX], hex[65], text[600];
     payout_coin coins[COINS + 1];
     chain_spv spv;
-    if (strcmp(nf->chain, "main")) return home_err("--chain: for a network of the main chain"), 1;
-    if (nf->linear && btc_address_script(BTC_MAIN, nf->address, spk) != BTC_P2PKH_LEN) return home_err("--chain: not a P2PKH address"), 1;
+    if (strcmp(nf->chain, "main")) return home_err("--coins: for a network of the main chain"), 1;
+    if (nf->linear && btc_address_script(BTC_MAIN, nf->address, spk) != BTC_P2PKH_LEN) return home_err("--coins: not a P2PKH address"), 1;
     if (!nf->linear) pz_hash160(nf->pubkey33, 33, h160), btc_script_p2pkh(h160, spk);
     if (!home_lock_dir(HEADERS_DIR) || !chain_spv_init(&spv, BTC_MAIN, 0, NULL, NULL, 0, HEADERS_DIR "/headers.bin")) return 1;
     spv.must_prove = 1;                                         /* every coin listed must be proven */
@@ -217,10 +217,10 @@ static int cmd_netcheck(int argc, char **argv)
 {
     netfile nf;
     char err[300], a[PZ_U256_HEX_BUF], b[PZ_U256_HEX_BUF], fp[65], kind[160], text[700], line[NETFILE_LINE_MAX];
-    bool chain = false, allow_solved = false;
+    bool coins = false, allow_solved = false;
     if (argc < 3) return bad("netcheck", "give a puzzle number or a network file");
     for (int i = 3; i < argc; i++)
-        if (!strcmp(argv[i], "--chain")) chain = true;
+        if (!strcmp(argv[i], "--coins")) coins = true;
         else if (!strcmp(argv[i], "--allow-solved")) allow_solved = true;
         else return bad("netcheck", "unexpected argument '%s'", argv[i]);
     if (!netfile_get(puzzle_of(argv[2]) ? NULL : argv[2], puzzle_of(argv[2]), allow_solved, &nf, err, sizeof err)) return home_err("%s", err), 1;
@@ -230,7 +230,7 @@ static int cmd_netcheck(int argc, char **argv)
     snprintf(text, sizeof text, "network      %s: puzzle %d%s, chain %s\nrange        %s to %s\nsearch       %s\nfingerprint  %s", nf.net, nf.puzzle,
              nf.solved ? " (solved)" : "", nf.chain, pz_u256_to_hex(&nf.start, a), pz_u256_to_hex(&nf.end, b), kind, fp);
     home_wrap(stdout, 13, text);
-    if (chain) return netcheck_chain(&nf);
+    if (coins) return netcheck_coins(&nf);
     for (int i = 0; netfile_opt(&nf, "prize", i, line, sizeof line); i++) printf("%s%s\n", i ? "" : "prize coins (txid:output:satoshis)\n", line);
     return 0;
 }
@@ -284,8 +284,8 @@ static int options(const char *cmd, int argc, char **argv, home_cfg *cfg)
         else if (!strcmp(a, "--puzzle")) {}
         else if (!strcmp(a, "--dir")) cfg->dir = v;
         else if (!strcmp(a, "--bind")) cfg->listen_host = v;
-        else if (!strcmp(a, "--peer") || !strcmp(a, "--bt-router") || (run && !strcmp(a, "--electrum"))) {
-            const bool peer = !strcmp(a, "--peer"), router = !strcmp(a, "--bt-router");
+        else if (!strcmp(a, "--contact") || !strcmp(a, "--bt-node") || (run && !strcmp(a, "--electrum"))) {
+            const bool peer = !strcmp(a, "--contact"), router = !strcmp(a, "--bt-node");
             const char **list = peer ? peers : router ? routers : servers;
             int *n = peer ? &cfg->npeers : router ? &cfg->nbt_routers : &cfg->nelectrum;
             const int most = peer ? 32 : 8;

@@ -248,17 +248,17 @@ Here `K` is the total number of walkers and `N` the number of entries that the m
 | DP table | 16 bytes per entry (the tag and the index of the record in `dp.bin`), open addressing; limit `--mem` (default 40 % of the free RAM, at least 256 MiB and at most 64 GiB) | see below |
 
 The table must hold the DPs of `1.3·√W` steps at 80 % load when memory decides `dp_bits` (`KANG_DP_MEM_MARGIN = 1.3`): the search costs
-1.06·√W on average and goes beyond 1.3·√W about once in three. It starts with room for those points at 60 % load (within the limit) and
-doubles at 80 % load if the old and the new table fit in the limit together. When it cannot grow it is **thinned in place** at 93 % load:
-from then on only DPs whose tag has one more zero bit are kept, and the stored ones that do not have it are dropped in one sweep over the array,
-with no second table. The search continues, and a collision is seen with the delay of `dp_bits + 1`, the one a margin twice as large would have had
-from the start. Each bit less halves the delay of the distinguished points (about 1 to 2 `K·2^dp_bits/√W` steps, RESEARCH.md section 8.7).
+1.06·√W on average and goes beyond 1.3·√W about once in three. It starts with room for those points at 60 % load (within the limit), and at
+80 % load it grows to twice its entries, or to what the limit leaves: the old and the new table must fit in it together. When it cannot grow
+it is **thinned in place** at 93 % load: from then on only DPs whose tag has one more zero bit are kept, and the stored ones that do not have
+it are dropped in one sweep over the array, with no second table. The search continues, and a collision is seen with the delay of
+`dp_bits + 1`, the one a margin twice as large would have had from the start. Each bit less halves the delay of the distinguished points
+(about 1 to 2 `K·2^dp_bits/√W` steps, RESEARCH.md section 8.7).
 
-The table is a power of two of entries, and when memory decides `dp_bits` it gets at once the largest power of two that the limit holds.
-With a `--mem` that is a power of two (in GiB: 8, 16, 32, ...) that is the whole limit, and the table thins only past
-`1.3·0.93/0.8 ≈ 1.5·√W` steps: about one run in five at most, in the cost model of section 11. With any other limit (the default, 40 % of
-the free RAM, seldom is one) the table can be little more than half of the limit, and it thins sooner: from about 0.76·√W steps when the
-limit is just below a power of two, which about two runs in three pass.
+The table has any number of entries (the first probe of a tag is the high half of the product of its 64-bit hash with that number), so when
+memory decides `dp_bits` it gets at once the whole limit, or room for the points at 60 % load when that is less. It thins only past
+`1.3·0.93/0.8 ≈ 1.5·√W` steps (past 2·√W when it starts below the limit): about one run in five at most, in the cost model of section 11,
+whatever the limit.
 
 An entry holds the 64-bit `tagk` (61 bits of the abscissa and the 3-bit kind) and the index of the record in `dp.bin`, not the 24-byte distance:
 the distance is needed only when two points of different kinds share a tag, about once in a campaign plus a few false matches of the 61 bits.
@@ -275,25 +275,29 @@ collected under the lock of the table in a buffer of 32768 (1 MiB); a full buffe
 is released, under a lock of its own, so a slow disk does not stall the search threads. If the disk refuses a write the buffer grows (up to
 2^22 records) and the write is tried again; a record cut short at the end of the file is cut off at the next start.
 
-On resume the table is rebuilt from the file, and the walkers continue from where they stopped: when a run stops, every walker's distance `d`,
-sign and group go to `herd.bin` (a header of 28 bytes: the magic `"PZHERD3\n"`, the jump table id, the number of groups and a tag of their
-coefficients and residues, the `--node` of the computer; then 26 bytes per walker), synced to the disk before it replaces the last one,
-and the next run puts each one back at its point `d·G + σ·c·Q'` (the GPU walkers are read back from the device, 65536 at a time). Without
-the file a stop would throw away every walker's steps since its last DP, `K·2^dp` steps on average: with millions of walkers and many zero
-bits that is most of the work. A walker goes back to a slot of its own group, so that every herd keeps the mix of species of a new one: the next run may have
-more walkers (new starts where a group has none left) or fewer (the others wait in the file for a later run), and other `--dp-bits`. The file
-holds walkers that nobody walks: the run that takes the first of them removes it, and writes it again when it stops. So a run that does not
-stop well (a `kill -9`, a second Ctrl-C, a crash, the power) leaves no file, and its walkers, which walked on past it, never walk again where
-they walked; a run that ends before it takes them (no compute device, a GPU self-test or a kernel build interrupted, a `dp.bin` it cannot use)
-leaves the file as it was, and the next run takes it, whatever its session. It is taken only with the same jump table, groups and `--node`:
-a copy of the folder on another computer, which has its own `--node`, starts its walkers again (with the same `--node` it would repeat
-every start of the first computer anyway), and a run with another `--node` than the file's says so (a computer that forgot its `--node`).
-Those runs start their walkers again from new points (a different random stream for each session and each `--node`), and the old trails remain
-useful because each of their later DPs is already in the table. So only a run that does not stop well loses work: each walker's steps
-since its last DP in `dp.bin`, about `K·2^dp` steps (the buffer is written at every checkpoint,
-every 60 s, so at most the DPs of the last minute are missing from the file). A walker whose distance is not of its group's residue, or
-too large, is not taken. The file is deleted once the key is found and written. A file of another campaign (another range or
-public key) is refused, and so is one written with another jump table (another seed, or the setup of another computer): the message gives both ids.
+On resume the table is rebuilt from the file, and the walkers continue from where they stood: every 30 minutes (every 30th checkpoint) and
+when a run stops, every walker's distance `d`, sign and group go to `herd.bin` (a header of 28 bytes: the magic `"PZHERD3\n"`, the jump
+table id, the number of groups and a tag of their coefficients and residues, the `--node` of the computer; then 26 bytes per walker),
+synced to the disk before it replaces the last one, and the next run puts each one back at its point `d·G + σ·c·Q'`. Without the file the
+end of a run would throw away every walker's steps since its last DP, `K·2^dp` steps on average: with millions of walkers and many zero
+bits that is most of the work (days of one large GPU in a network campaign on puzzle 135). A snapshot opens at a checkpoint; each CPU
+thread puts its walkers into it between two rounds, and each GPU between two launches, with the distances and signs read back from the
+device, 65536 walkers at a time (for 4.2 million GPU walkers 537 MB are read, and the file has 109 MB); the next checkpoint writes it,
+once the DPs that the walkers passed are on the disk. A stop drops an open snapshot, and every worker puts its walkers as it ends. A
+walker goes back to a slot of its own group, so that every herd keeps the mix of species of a new one: the next run may have more walkers
+(new starts where a group has none left) or fewer (the others wait in the file for a later run), and other `--dp-bits`. The file stays
+while its walkers walk. A run that ends without a stop (a `kill -9`, a second Ctrl-C, a crash, the power) leaves the last snapshot, and
+the next run takes those walkers again: each one walks its path again only up to its next DP, which `dp.bin` has already, a record of its
+own type that starts it again at a random point (4.1). Such an end loses the steps since the last snapshot, at most about 31 minutes of
+work; a GPU whose device fails and is reset starts a new herd and loses the `K·2^dp` steps of its old one. A run that ends before its
+walkers move (no compute device, a GPU self-test or a kernel build interrupted, a `dp.bin` it cannot use) leaves the file as it was, and
+the next run takes it, whatever its session. It is taken only with the same jump table, groups and `--node`: a copy of the folder on
+another computer, which has its own `--node`, starts its walkers again (with the same `--node` it would repeat every start of the first
+computer anyway), and a run with another `--node` than the file's says so (a computer that forgot its `--node`). Those runs start their
+walkers again from new points (a different random stream for each session and each `--node`), and the old trails remain useful because
+each of their later DPs is already in the table. A walker whose distance is not of its group's residue, or too large, is not taken. The
+file is deleted once the key is found and written. A file of another campaign (another range or public key) is refused, and so is one
+written with another jump table (another seed, or the setup of another computer): the message gives both ids.
 A file of the format `"PZDP4"` (the same records, a header of 38 bytes without the jump table id: versions 1.9.1 to 1.11.0) is loaded, appended
 to and merged as it is. The formats `"PZDP1"` to `"PZDP3"` (versions up to 1.9.0) hold the points of other walks: `hunt` and `merge` refuse such
 a file as one that is not the campaign's, and `hunt` says to move it away. A file written by a later version is left as it is.
@@ -333,8 +337,8 @@ a file as one that is not the campaign's, and `hunt` says to move it away. A fil
 * **Linear**: each work-item scans `ngroups` consecutive groups from its own center `P0 + gid·D` (computed on the
   device with a small double-and-add multiplication); groups of `2·HALF` keys, table `i·G` in constant memory, word 2
   of the hash160 on the device, hits collected with an atomic counter (64 at most in a launch: with more, the block is scanned again on the
-  CPU). The duration of a launch is regulated towards a length tuned per device (below;
-  0.35 s until it is).
+  CPU). The duration of a launch is regulated towards 0.35 s (a launch cannot be interrupted: a longer one delays the stop, the check
+  of a hit and the dashboard; a shorter one pays the fixed costs of a launch more often).
   `HALF` (the window) is a compile-time constant of the kernel. With CUDA there are six variants: window 128, 256 or 512 × free registers
   (≈ 170) or limited to 128 (`__launch_bounds__(128, 4)`: more resident warps, and a grid of 4 blocks per SM to fill them; the forms that
   were measured and not kept are in RESEARCH.md section 5). With OpenCL four variants: window 64, 128, 256 or 512. On the first
@@ -345,12 +349,9 @@ a file as one that is not the campaign's, and `hunt` says to move it away. A fil
   875.1 M keys/s, and the card prefers 512 in a campaign); the kangaroo's rule takes the most walkers per work-item among those within 1%
   (one measurement is off by 2 to 3 % on a laptop GPU, the fastest of eight
   by as much, a median of three by about 1 %: a smaller margin would pick by luck, a larger one would miss the 2.8 % between window 256 and window
-  512 with the register cap on the RTX A2000). Then the **length of a launch** is tuned for the chosen variant: it is measured with launches
-  of 0.15, 0.35, 0.7 and 1.4 s, sized as the controller sizes them (groups per work-item here, rounds for the kangaroo, at most the depth of
-  its history), and the shortest length within 1 % of the best is kept (a launch cannot be interrupted: a longer one delays the stop, the
-  check of a hit and the dashboard; a shorter one pays the fixed costs of a launch more often). The choice and the length are stored in
-  `gpu_tune.txt` in the cache folder (key: API, name, driver version, compute units, program version; value `VARIANT LENGTH`; a value without the
-  length means 0.35 s). `pzsolve bench --variants` measures every variant of both kernels in turns and prints the tables.
+  512 with the register cap on the RTX A2000). The choice is stored in `gpu_tune.txt` in the cache folder (key: API, name, driver version,
+  compute units, program version; value: the variant). `pzsolve bench --variants` measures every variant of both kernels in turns and
+  prints the tables.
   `PZ_GPU_HALF=N` forces the variant (`N` = window | minimum blocks per SM << 16: 256 is window 256, 262656 window 512 with the register
   cap; `bench --variants` prints the code of each), `PZ_GPU_TUNE=0` disables tuning; `pzsolve selftest` verifies all the variants.
 * **Kangaroo**: `NK` walkers per work-item, so that one inversion (by divstep) serves `NK` steps, with the same "fused" scheme as the linear

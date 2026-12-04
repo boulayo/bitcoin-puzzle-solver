@@ -89,8 +89,8 @@ static bool parse_pubkey(const char *hex, campaign_cfg *c)
     return true;
 }
 
-/* The baby steps the options ask for: the table of an existing --table file (it decides, whatever --bsgs-entries says), otherwise
- * --bsgs-entries; 0 when they ask for none. *from_table tells which of the two it is. */
+/* The baby steps the options ask for: the table of an existing --table file (it decides, whatever --baby-steps says), otherwise
+ * --baby-steps; 0 when they ask for none. *from_table tells which of the two it is. */
 static u64 requested_bsgs_entries(const opts_t *o, bool *from_table)
 {
     u64 T;
@@ -101,7 +101,7 @@ static u64 requested_bsgs_entries(const opts_t *o, bool *from_table)
     return T;
 }
 
-/* Table size for a bsgs campaign: taken from an existing --table file, forced with --bsgs-entries, or the best one that
+/* Table size for a bsgs campaign: taken from an existing --table file, forced with --baby-steps, or the best one that
  * fits the memory budget (70% of the available RAM, or --mem). *viable (optional) tells whether it beats the kangaroo. */
 static u64 pick_bsgs_entries(const opts_t *o, const pz_u256 *rsz, bool *viable)
 {
@@ -163,9 +163,9 @@ static void derive_campaign_name(const opts_t *o, char *out, size_t n)
     else snprintf(out, n, "custom-%s", id);
 }
 
-/* The block size (bits) of a campaign over rsz keys: the one asked for with --chunk-bits or the default of the range, and never more than
+/* The block size (bits) of a campaign over rsz keys: the one asked for with --block-bits or the default of the range, and never more than
  * the range holds. A new campaign takes this value and a resumed command is compared through it, so that the command that created a
- * campaign can resume it also when its --chunk-bits was cut down. */
+ * campaign can resume it also when its --block-bits was cut down. */
 static unsigned effective_chunk_bits(const pz_u256 *rsz, int requested)
 {
     return cfg_clamp_chunk_bits(rsz, requested > 0 ? (unsigned)requested : cfg_default_chunk_bits(rsz));
@@ -400,7 +400,7 @@ static void check_resume_consistency(const opts_t *o, const campaign_cfg *c, boo
     }
     const pz_u256 rsz = cfg_range_size(c);
     if (o->chunk_bits > 0 && effective_chunk_bits(&rsz, o->chunk_bits) != c->chunk_bits)
-        pz_die("--chunk-bits cannot be changed on an existing campaign (it is %u)", c->chunk_bits);
+        pz_die("--block-bits cannot be changed on an existing campaign (it is %u)", c->chunk_bits);
     search_mode want;
     if (mode_from_name(o->mode, &want) && want != c->mode)             /* "auto" names none */
         pz_die("the existing campaign uses mode %s, not %s (the mode cannot be changed: use another name with -c)", mode_name(c->mode), o->mode);
@@ -411,7 +411,7 @@ static void check_resume_consistency(const opts_t *o, const campaign_cfg *c, boo
             char t1[32], t2[32];
             if (from_table) pz_die("table %s has %s baby steps but the campaign uses %s (this cannot be changed after creation)", o->table, pz_fmt_u64(T, t1, sizeof t1),
                                    pz_fmt_u64(c->bsgs_t, t2, sizeof t2));
-            pz_die("--bsgs-entries cannot be changed on an existing campaign (its table has %s baby steps)", pz_fmt_u64(c->bsgs_t, t2, sizeof t2));
+            pz_die("--baby-steps cannot be changed on an existing campaign (its table has %s baby steps)", pz_fmt_u64(c->bsgs_t, t2, sizeof t2));
         }
     }
 }
@@ -424,7 +424,7 @@ static void check_options_for_campaign(const opts_t *o, const campaign_cfg *c, c
     if (o->near && c->mode != MODE_LINEAR)
         pz_die("--near is only used with the linear search (-m linear): the kangaroo and BSGS do not try every key");
     if (o->dp_bits >= 0 && c->mode != MODE_KANGAROO) pz_die("--dp-bits is only used with the kangaroo (this campaign is %s)", mode_name(c->mode));
-    if (o->bsgs_entries && c->mode != MODE_BSGS) pz_die("--bsgs-entries is only used with BSGS (this campaign is %s)", mode_name(c->mode));
+    if (o->bsgs_entries && c->mode != MODE_BSGS) pz_die("--baby-steps is only used with BSGS (this campaign is %s)", mode_name(c->mode));
     if (fresh && c->mode == MODE_BSGS) run_bsgs_check(c, &r->sys, !o->no_cpu, mem_bytes(o->mem_gib), o->table, NULL);
 }
 
@@ -630,7 +630,7 @@ static void shared_options(opts_t *o)
     if (strlen(o->jump_seed) != 64 || pz_hex_decode(o->jump_seed, js, 32) != 32) pz_die("--jump-seed: expected 64 hex digits");
     if (!o->pubkey[0] || o->dp_bits <= 0) pz_die("a shared walk needs the public key (-k) and --dp-bits");
     if (o->seed[0] || o->part[0] || o->table[0] || o->bsgs_entries || (strcmp(o->mode, "auto") && strcmp(o->mode, "kangaroo")))
-        pz_die("--jump-seed and --start-key are the kangaroo of the shared network: -s, -m, --part, --table and --bsgs-entries cannot be used with them");
+        pz_die("--jump-seed and --start-key are the kangaroo of the shared network: -s, -m, --part, --table and --baby-steps cannot be used with them");
     snprintf(o->mode, sizeof o->mode, "kangaroo");
     char *text = pz_read_file(o->start_key, NULL);
     if (!text) pz_die("cannot read the start key %s: %s", o->start_key, strerror(errno));

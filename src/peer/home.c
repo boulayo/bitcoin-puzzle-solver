@@ -39,8 +39,9 @@
 #define FAILS_MAX 10               /* failed signings of this home on a network in 30 days, with any partner (docs/NETWORK.md 7.5) */
 #define FAILS_POINT_MAX 3          /* failed signings on one point of this home, in total */
 #define FAILS_EVER_MAX 64          /* failed signings of this home on a network, in total: then only a new home seed signs again */
-#define PAYOUTS_MAX 5              /* payouts of one point of this home that reached the signing of their first transaction and did not pay */
-#define PAYOUTS_EVER_MAX 10        /* such payouts of this home on a network, in total: a prize is paid once, and each later point of a walk
+#define PAYOUTS_MAX 5              /* payouts of one point of this home that reached the signing of their first transaction and did not pay,
+                                    * in 30 days */
+#define PAYOUTS_EVER_MAX 10        /* such payouts of this home on a network in 30 days: a prize is paid once, and each later point of a walk
                                     * that met another's would give that partner 5 more tries */
 #define RETRY_S 600                /* a kept pair whose session did not pay starts again after this many seconds */
 #define RETRIES 144                /* the tries of such a pair: about a day (the signings that fail are counted, session.h) */
@@ -51,10 +52,15 @@
 #define C_MEAN 1.18                /* the mean cost of the walk of net-06 in units of sqrt(W): KANG_C_NET of pzsolve (src/kangaroo.h) */
 #define DP_CHANGES 64              /* changes of the zero bits of its points a home remembers (dpbits.txt) */
 
-/* the points of this home: x prefix -> index in dp.bin (the distance is read back from the file when it is needed: 16 bytes per point in
- * memory) */
+/* The points of this home: 4 bytes of x and the number of its record in dp.bin, 8 bytes a slot, grown at 70% load: 11 to 23 bytes a
+ * point. The distance is read back from the file when it is needed, and the point checked there: x is random, so 4 bytes of it seldom
+ * match another point. */
+#define OWN_EMPTY UINT32_MAX       /* a free slot: dp.bin has fewer records */
 typedef struct {
-    uint64_t *key, *idx;
+    uint32_t key, num;
+} own_slot;
+typedef struct {
+    own_slot *s;
     size_t cap, n;
 } own_index;
 
@@ -83,7 +89,6 @@ typedef struct {
     btc_chain chain;
     const char *dir;                /* the folder of the home */
     chain_spv spv;                  /* the chain without a bitcoind (no --rpc); its headers are shared by the sessions */
-    char hdrpath[4200];
     node_identity id;
     dht *d;
     char dpbin[1200], logpath[1200];
@@ -223,47 +228,44 @@ bool home_seed(const char *dir, uint8_t seed[32], char *err, size_t errlen)
 
 /* ---- the points of this home ---- */
 
-static uint64_t prefix(const uint8_t x[32])
+static uint32_t key4(const uint8_t x[32]) { return (uint32_t)x[0] << 24 | (uint32_t)x[1] << 16 | (uint32_t)x[2] << 8 | x[3]; }
+
+static void own_put(own_index *o, own_slot s)
 {
-    uint64_t v = 0;
-    for (int i = 0; i < 8; i++) v = v << 8 | x[i];
-    return v | 1;                                               /* never 0, the empty slot */
+    size_t j = s.key & (o->cap - 1);
+    while (o->s[j].num != OWN_EMPTY) j = (j + 1) & (o->cap - 1);
+    o->s[j] = s, o->n++;
 }
 
-static void own_add(own_index *o, const uint8_t x[32], uint64_t idx)
+/* false when the index cannot grow: no memory, or a record number of 32 bits */
+static bool own_add(own_index *o, const uint8_t x[32], uint64_t num)
 {
-    if (2 * (o->n + 1) > o->cap) {                              /* at most half full */
+    if (num >= OWN_EMPTY) return false;
+    if (10 * (o->n + 1) > 7 * o->cap) {
         own_index g = {.cap = o->cap ? 2 * o->cap : 1u << 16};
-        g.key = calloc(g.cap, sizeof *g.key), g.idx = malloc(g.cap * sizeof *g.idx);
-        if (!g.key || !g.idx) return free(g.key), free(g.idx);
-        for (size_t i = 0; i < o->cap; i++)
-            if (o->key[i]) {
-                size_t j = (size_t)(o->key[i] * 0x9E3779B97F4A7C15ULL) & (g.cap - 1);
-                while (g.key[j]) j = (j + 1) & (g.cap - 1);
-                g.key[j] = o->key[i], g.idx[j] = o->idx[i];
-            }
-        g.n = o->n;
-        free(o->key), free(o->idx);
+        if (!(g.s = malloc(g.cap * sizeof *g.s))) return false;
+        memset(g.s, 0xff, g.cap * sizeof *g.s);
+        for (size_t j = 0; j < o->cap; j++)
+            if (o->s[j].num != OWN_EMPTY) own_put(&g, o->s[j]);
+        free(o->s);
         *o = g;
     }
-    const uint64_t k = prefix(x);
-    size_t j = (size_t)(k * 0x9E3779B97F4A7C15ULL) & (o->cap - 1);
-    while (o->key[j]) j = (j + 1) & (o->cap - 1);
-    o->key[j] = k, o->idx[j] = idx, o->n++;
+    own_put(o, (own_slot){key4(x), (uint32_t)num});
+    return true;
 }
 
-/* the distance of a point of this home, read back from dp.bin (mu held) */
+/* the distance of a point of this home, read back from dp.bin (mu held): a record of the same key is recomputed when x has its tag */
 static bool own_lookup(home *h, const uint8_t x[32], int t, uint8_t d[32])
 {
     if (!h->own.cap || !h->dpbin_file) return false;
-    const uint64_t k = prefix(x);
-    for (size_t j = (size_t)(k * 0x9E3779B97F4A7C15ULL) & (h->own.cap - 1); h->own.key[j]; j = (j + 1) & (h->own.cap - 1)) {
+    const uint32_t k = key4(x);
+    for (size_t j = k & (h->own.cap - 1); h->own.s[j].num != OWN_EMPTY; j = (j + 1) & (h->own.cap - 1)) {
+        const own_slot s = h->own.s[j];
         uint8_t rec[DPBIN_REC];
         own_point p;
-        if (h->own.key[j] != k || fseeko(h->dpbin_file, (off_t)(DPBIN_HDR + h->own.idx[j] * DPBIN_REC), SEEK_SET) != 0 ||
-            fread(rec, 1, sizeof rec, h->dpbin_file) != sizeof rec)
-            continue;
-        const bool ok = dpfeed_point(h->ctx, &h->net, rec, &p) && !memcmp(p.x, x, 32) && p.t == t;
+        const bool ok = s.key == k && fseeko(h->dpbin_file, (off_t)(DPBIN_HDR + (uint64_t)s.num * DPBIN_REC), SEEK_SET) == 0 &&
+                        fread(rec, 1, sizeof rec, h->dpbin_file) == sizeof rec && dpfeed_tag(rec, x, t) &&
+                        dpfeed_point(h->ctx, &h->net, rec, &p) && !memcmp(p.x, x, 32) && p.t == t;
         if (ok) memcpy(d, p.d, 32);
         pz_secure_zero(&p, sizeof p), pz_secure_zero(rec, sizeof rec);
         if (ok) return true;
@@ -279,6 +281,9 @@ static bool own_distance(void *user, const uint8_t x[32], int t, uint8_t d[32])
     pthread_mutex_unlock(&h->mu);
     return ok;
 }
+
+/* the i-th point this home published before its start: the feed takes it from own.bin and does not recompute it */
+static bool own_known(void *user, uint64_t i, record *r) { return dht_own_record(((home *)user)->d, i, r); }
 
 /* ---- the pairs and their payouts ---- */
 
@@ -352,15 +357,21 @@ static void pairs_load(home *h)
     if (f) fclose(f);
 }
 
-/* The chain of this home for one task: its bitcoind through its own client (rpc, which the caller wipes with btc_rpc_done), or the light
- * chain they all share. False, with the reason in why, when --rpc cannot be used. */
-static bool home_chain(home *h, btc_rpc *rpc, chain_rpc *crpc, session_chain *ch, char *why, size_t cap)
+/* The chain of a home for one task: its bitcoind through its own client (rpc, which the caller wipes with btc_rpc_done), or the light
+ * chain spv, which its tasks share. False, with the reason in why, when --rpc cannot be used. */
+static bool chain_of(const home_cfg *cfg, btc_chain chain, chain_spv *spv, btc_rpc *rpc, chain_rpc *crpc, session_chain *ch, char *why,
+                     size_t cap)
 {
     *rpc = (btc_rpc){0};
-    *crpc = (chain_rpc){.rpc = rpc, .chain = h->chain};
-    if (h->cfg->rpc && !btc_rpc_init_arg(rpc, h->cfg->rpc, h->cfg->rpc_cookie)) return snprintf(why, cap, "--rpc: %s", rpc->err.msg), false;
-    *ch = h->cfg->rpc ? chain_rpc_iface(crpc) : chain_spv_iface(&h->spv);
+    *crpc = (chain_rpc){.rpc = rpc, .chain = chain};
+    if (cfg->rpc && !btc_rpc_init_arg(rpc, cfg->rpc, cfg->rpc_cookie)) return snprintf(why, cap, "--rpc: %s", rpc->err.msg), false;
+    *ch = cfg->rpc ? chain_rpc_iface(crpc) : chain_spv_iface(spv);
     return true;
+}
+
+static bool home_chain(home *h, btc_rpc *rpc, chain_rpc *crpc, session_chain *ch, char *why, size_t cap)
+{
+    return chain_of(h->cfg, h->chain, &h->spv, rpc, crpc, ch, why, cap);
 }
 
 /* The second transactions this home keeps that are in no block yet, sent to the chain again while their pair has no session (the main
@@ -411,29 +422,36 @@ static bool coin_taken(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN]
     return false;
 }
 
-/* The prize, asked of the chain at the start of a home and then every hour (the main loop): it is gone when the prize coins are spent in
- * a block and no coin worth a payout is at the puzzle address. A bitcoind lists every coin of the address; servers may hide one, so through
- * them each prize coin must be taken for good (coin_taken). The address is scanned only then (a bitcoind takes minutes for it), for what a
- * first transaction gave back or came since. A network without prize coins, and a solved puzzle, have no prize to watch. */
-static void prize_watch(home *h)
+/* A bitcoind lists every coin of the address; servers may hide one, so through them each prize coin must be taken for good (coin_taken).
+ * The address is scanned only then (a bitcoind takes minutes for it), for what a first transaction gave back or came since. */
+bool home_prize_gone(const home_cfg *cfg, btc_chain chain, chain_spv *spv, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *prize, int n)
 {
     payout_coin coins[SESSION_COINS_MAX];
-    uint8_t h160[20], spk[BTC_P2PKH_LEN];
     btc_rpc rpc;
     chain_rpc crpc;
     session_chain ch;
     char why[300];
-    if (h->nf.solved || !h->nprize_coins || !home_chain(h, &rpc, &crpc, &ch, why, sizeof why)) return;
-    pz_hash160(h->nf.pubkey33, 33, h160);
-    btc_script_p2pkh(h160, spk);
+    if (!chain_of(cfg, chain, spv, &rpc, &crpc, &ch, why, sizeof why)) return false;
     bool gone = ch.ready(ch.ctx, why, sizeof why) == 1;
-    for (int i = 0; gone && i < h->nprize_coins; i++)
-        gone = ch.light ? coin_taken(&ch, spk, &h->prize_coins[i]) : ch.confirmations(ch.ctx, h->prize_coins[i].txid, h->prize_coins[i].vout) == -1;
+    for (int i = 0; gone && i < n; i++)
+        gone = ch.light ? coin_taken(&ch, spk, &prize[i]) : ch.confirmations(ch.ctx, prize[i].txid, prize[i].vout) == -1;
     if (gone) {
-        const int n = ch.scan(ch.ctx, spk, coins, SESSION_COINS_MAX);
-        gone = n >= 0 && !payout_largest(coins, (size_t)n, 1, 3 * btc_fee(BTC_P2PKH_IN_SIZE, FEERATE_MIN));
+        const int k = ch.scan(ch.ctx, spk, coins, SESSION_COINS_MAX);
+        gone = k >= 0 && !payout_largest(coins, (size_t)k, 1, 3 * btc_fee(BTC_P2PKH_IN_SIZE, FEERATE_MIN));
     }
     btc_rpc_done(&rpc);
+    return gone;
+}
+
+/* The prize, asked of the chain at the start of a home and then every hour (the main loop). A network without prize coins, and a solved
+ * puzzle, have no prize to watch. */
+static void prize_watch(home *h)
+{
+    uint8_t h160[20], spk[BTC_P2PKH_LEN];
+    if (h->nf.solved || !h->nprize_coins) return;
+    pz_hash160(h->nf.pubkey33, 33, h160);
+    btc_script_p2pkh(h160, spk);
+    const bool gone = home_prize_gone(h->cfg, h->chain, &h->spv, spk, h->prize_coins, h->nprize_coins);
     pthread_mutex_lock(&h->mu);
     h->prize_gone |= gone;
     pthread_mutex_unlock(&h->mu);
@@ -794,7 +812,9 @@ done:
         char net[1100] = "";
         if (cfg->network) snprintf(net, sizeof net, " --network %s", cfg->network);
         else if (cfg->puzzle) snprintf(net, sizeof net, " --puzzle %d", cfg->puzzle);
-        home_say("pair %s: to publish this home's piece of the key, if you want to: pzpeer piece%s --dir %s", tag, net, h->dir);
+        /* without a bitcoind the payout rests on one block, which a partner that mines could fake */
+        home_say("pair %s: to publish this home's piece of the key, if you want to%s: pzpeer piece%s --dir %s", tag,
+                 res == SESSION_PAID && !cfg->rpc ? ", once your wallet shows the coins" : "", net, h->dir);
     }
     pthread_mutex_lock(&h->mu);
     s->paid = paid;                                             /* a payout was kept, and counted, when the session saw it (session_on_paid) */
@@ -1084,37 +1104,73 @@ static bool payout_address(home *h)
 
 /* The chain without a bitcoind: the Electrum servers of the network file and of the command line, the headers from the checkpoint of the file
  * (checkpoint=HEIGHT:HASH, the hash as explorers show it); for what they leave out, those of the program on the main chain, and the first
- * block on another (chain_spv_init). */
-static bool light_chain(home *h, const home_cfg *cfg, char *err, size_t cap)
+ * block on another (chain_spv_init). As chain_rpc_ready: 1 ready, 0 not yet, -1 never, and into err where it is or why. */
+static int light_chain(const home_cfg *cfg, const netfile *nf, btc_chain chain, chain_spv *spv, char *err, size_t cap)
 {
-    static char servers[CHAIN_SPV_SERVERS][NETFILE_LINE_MAX];
+    static char servers[CHAIN_SPV_SERVERS][NETFILE_LINE_MAX], hdrpath[4200];   /* spv keeps them: one home in a process */
     const char *list[CHAIN_SPV_SERVERS];
     uint8_t cp[32];
     unsigned long long cph = 0;
     bool has_cp = false;
     int n = 0;
-    char line[NETFILE_LINE_MAX], hex[65];
+    char line[NETFILE_LINE_MAX], hex[65], why[300];
     for (int i = 0; i < cfg->nelectrum && n < CHAIN_SPV_SERVERS; i++) list[n++] = cfg->electrum[i];
-    for (int i = 0; n < CHAIN_SPV_SERVERS && netfile_opt(&h->nf, "electrum", i, servers[n], sizeof servers[n]); i++) list[n] = servers[n], n++;
-    for (int i = 0; netfile_opt(&h->nf, "checkpoint", i, line, sizeof line); i++)   /* of several, the last */
+    for (int i = 0; n < CHAIN_SPV_SERVERS && netfile_opt(nf, "electrum", i, servers[n], sizeof servers[n]); i++) list[n] = servers[n], n++;
+    for (int i = 0; netfile_opt(nf, "checkpoint", i, line, sizeof line); i++)   /* of several, the last */
         if (sscanf(line, "%llu:%64[0-9a-fA-F]", &cph, hex) == 2 && btc_hash_from_hex(hex, cp)) has_cp = true;
         else home_say("the line checkpoint=%s of the network file is not HEIGHT:HASH: ignored", line);
-    if (!n && h->chain != BTC_MAIN)
-        return snprintf(err, cap, "no chain: give --rpc (your own bitcoind) or --electrum HOST:PORT (a public server; its answers are verified)"), false;
-    snprintf(h->hdrpath, sizeof h->hdrpath, "%s/headers.bin", h->dir);
-    if (!chain_spv_init(&h->spv, h->chain, has_cp ? cph : 0, has_cp ? cp : NULL, list, n, h->hdrpath))
-        return snprintf(err, cap, "the checkpoint in the network file is not a block that this chain can start from"), false;
-    /* the first start fetches some 640 000 headers, minutes: now, before the network starts, so that no session waits for them */
+    if (!n && chain != BTC_MAIN)
+        return snprintf(err, cap, "no chain: give --rpc (your own bitcoind) or --electrum HOST:PORT (a public server; its answers are verified)"), -1;
+    snprintf(hdrpath, sizeof hdrpath, "%s/headers.bin", cfg->dir);
+    if (!chain_spv_init(spv, chain, has_cp ? cph : 0, has_cp ? cp : NULL, list, n, hdrpath))
+        return snprintf(err, cap, "the checkpoint in the network file is not a block that this chain can start from"), -1;
+    /* the first start fetches some 640 000 headers, minutes: now, so that nothing waits for them later */
     /* a home without its own headers uses those that netcheck or sweep left in their folder, checked as its own are */
-    uint64_t from = h->spv.headers.base;
-    if (!spv_tip(&h->spv.headers, &from)) (void)spv_load(&h->spv.headers, HEADERS_DIR "/headers.bin", (uint64_t)time(NULL));
-    const bool kept = spv_tip(&h->spv.headers, &from);
-    if (h->spv.max_tip_age && (uint64_t)time(NULL) > spv_tip_time(&h->spv.headers) + h->spv.max_tip_age)
+    uint64_t from = spv->headers.base;
+    if (!spv_tip(&spv->headers, &from)) (void)spv_load(&spv->headers, HEADERS_DIR "/headers.bin", (uint64_t)time(NULL));
+    const bool kept = spv_tip(&spv->headers, &from);
+    if (spv->max_tip_age && (uint64_t)time(NULL) > spv_tip_time(&spv->headers) + spv->max_tip_age)
         home_say("chain: fetching the block headers since block %llu from the servers%s", (unsigned long long)from,
                  kept ? "" : " (the first time takes minutes)");
-    const int ready = chain_spv_ready(&h->spv, err, cap);
-    home_say("chain (Electrum servers): %s%s", err, ready ? "" : " (a payout waits until it is ready)");
-    return true;
+    const int ready = chain_spv_ready(spv, why, sizeof why);
+    snprintf(err, cap, "chain (Electrum servers): %s", why);
+    return ready;
+}
+
+int home_chain_open(const home_cfg *cfg, const netfile *nf, btc_chain chain, chain_spv *spv, const char *what)
+{
+    char err[400];
+    int ready = 0;
+    if (!cfg->rpc) ready = light_chain(cfg, nf, chain, spv, err, sizeof err);
+    else {
+        btc_rpc rpc;
+        chain_rpc crpc = {.rpc = &rpc, .chain = chain};
+        if (btc_rpc_init_arg(&rpc, cfg->rpc, cfg->rpc_cookie)) ready = chain_rpc_ready(&crpc, err, sizeof err);
+        else if (rpc.err.kind == BTC_RPC_EPROTO) return home_err("--rpc: %s", rpc.err.msg), 1;
+        else snprintf(err, sizeof err, "bitcoind: %s", rpc.err.msg);   /* no cookie yet: bitcoind is not running */
+        const bool refused = !ready && !cfg->rpc_cookie && rpc.err.kind == BTC_RPC_EHTTP && rpc.err.code == 401;
+        btc_rpc_done(&rpc);
+        if (refused) return home_err("--rpc: bitcoind refused the user or the password (HTTP 401)"), 2;   /* a cookie may change */
+    }
+    if (ready < 0) return home_err("%s", err), 1;
+    if (ready) home_say("%s", err);
+    else home_say("%s (%s waits until it is ready)", err, what);
+    return 0;
+}
+
+/* prize=TXID:VOUT:SATOSHIS: the txid as explorers show it; the value is the chain's */
+int home_prize_coins(const netfile *nf, payout_coin *out)
+{
+    char line[NETFILE_LINE_MAX], tx[65];
+    int n = 0;
+    for (int i = 0; n < SESSION_PRIZE_MAX && netfile_opt(nf, "prize", i, line, sizeof line); i++) {
+        payout_coin c = {0};
+        unsigned vout;
+        unsigned long long sats;
+        if (sscanf(line, "%64[0-9a-fA-F]:%u:%llu", tx, &vout, &sats) == 3 && btc_hash_from_hex(tx, c.txid)) c.vout = vout, out[n++] = c;
+        else home_say("the line prize=%s of the network file is not TXID:VOUT:SATOSHIS: ignored", line);
+    }
+    return n;
 }
 
 int home_run(const home_cfg *cfg, const netfile *nf)
@@ -1145,33 +1201,15 @@ int home_run(const home_cfg *cfg, const netfile *nf)
     const sys_proc sp = sys_spawn(sv, h->signlog, NULL, NULL);
     int sst = -1;
     if (!sp || !sys_proc_ended(sp, true, &sst) || sst) return home_err("cannot run %s. Give the path of pzsign with --pzsign PATH", cfg->pzsign), 1;
-    if (cfg->rpc) {                                             /* bitcoind: a wrong --rpc or chain now, not at the first session */
-        btc_rpc rpc;
-        chain_rpc crpc = {.rpc = &rpc, .chain = h->chain};
-        int ready = 0;
-        if (btc_rpc_init_arg(&rpc, cfg->rpc, cfg->rpc_cookie)) ready = chain_rpc_ready(&crpc, err, sizeof err);
-        else if (rpc.err.kind == BTC_RPC_EPROTO) return home_err("--rpc: %s", rpc.err.msg), 1;
-        else snprintf(err, sizeof err, "bitcoind: %s", rpc.err.msg);   /* no cookie yet: bitcoind is not running */
-        const bool refused = !ready && !cfg->rpc_cookie && rpc.err.kind == BTC_RPC_EHTTP && rpc.err.code == 401;
-        btc_rpc_done(&rpc);
-        if (refused) return home_err("--rpc: bitcoind refused the user or the password (HTTP 401)"), 2;   /* a cookie may change */
-        if (ready < 0) return home_err("%s", err), 1;
-        home_say("%s%s", err, ready ? "" : " (a payout waits until it is ready)");
-    } else if (!light_chain(h, cfg, err, sizeof err)) return home_err("%s", err), 1;
+    /* the chain before the network starts: a wrong --rpc now, not at the first session, and no session waits for the first headers */
+    const int chain_rc = home_chain_open(cfg, &h->nf, h->chain, &h->spv, "a payout");
+    if (chain_rc) return chain_rc;
     if (!home_seed(h->dir, h->seed, err, sizeof err)) return home_err("%s", err), 1;
     if (!keys_identity(h->ctx, h->seed, h->nf.fp, cfg->id_bits, &h->id)) return home_err("no identity from this home seed"), 1;
     pairs_load(h);
-    char line[NETFILE_LINE_MAX];
-    /* the prize coins, prize=txid:vout:sats (the txid as explorers show it; the value is the chain's), of the file or of the program for its
-     * networks: a session finds them even when no scan of the puzzle address lists them (session_coins) */
-    for (int i = 0; h->nprize_coins < SESSION_PRIZE_MAX && netfile_opt(&h->nf, "prize", i, line, sizeof line); i++) {
-        char tx[65];
-        unsigned vout;
-        unsigned long long sats;
-        if (sscanf(line, "%64[0-9a-fA-F]:%u:%llu", tx, &vout, &sats) == 3 && btc_hash_from_hex(tx, h->prize_coins[h->nprize_coins].txid))
-            h->prize_coins[h->nprize_coins++].vout = vout;
-        else home_say("the line prize=%s of the network file is not TXID:VOUT:SATOSHIS: ignored", line);
-    }
+    /* the prize coins, of the file or of the program for its networks: a session finds them even when no scan of the puzzle address lists
+     * them (session_coins) */
+    h->nprize_coins = home_prize_coins(&h->nf, h->prize_coins);
     char nodedir[1100];
     snprintf(nodedir, sizeof nodedir, "%s/node", h->dir);
     dht_config dc = home_node_config(cfg, &h->nf, &h->net, &h->id, nodedir);
@@ -1199,6 +1237,8 @@ int home_run(const home_cfg *cfg, const netfile *nf)
     bool solved_alone = false, searched = false, met = nc > 0;
     int solo = 0;                                               /* the tries left to send the coins of a key pzsolve found on its own */
     int64_t solo_at = 0;
+    int retries = 0;                                            /* the starts again of a pzsolve that failed */
+    int64_t retry_at = 0;                                       /* the next of them, 0: none */
     char fpath[1300];
     snprintf(fpath, sizeof fpath, "%.1100s/campaigns/net-%.31s/FOUND.txt", h->dir, h->nf.net);
     int64_t next_status = sys_now_s() + STATUS_S, next_prize = sys_now_s() + PRIZE_S;
@@ -1218,6 +1258,7 @@ int home_run(const home_cfg *cfg, const netfile *nf)
             resend_seconds(h);
         }
         if (!df.f && dpfeed_open(&df, h->dpbin)) {
+            df.known = own_known, df.user = h;
             pthread_mutex_lock(&h->mu);
             h->dpbin_file = sys_fopen(h->dpbin, "rb");                 /* the distances of the home: not for pzsign, nor in a buffer of stdio */
             if (h->dpbin_file) setvbuf(h->dpbin_file, NULL, _IONBF, 0);
@@ -1237,9 +1278,10 @@ int home_run(const home_cfg *cfg, const netfile *nf)
             const int n = dpfeed_read(h->ctx, &h->net, &df, p, DHT_STORE_MAX);
             if (n <= 0) break;
             pause = n == DHT_STORE_MAX ? 10 : 500;              /* more to read: the next turn comes at once */
+            bool indexed = true;
             pthread_mutex_lock(&h->mu);
             for (int i = 0; i < n; i++) {
-                own_add(&h->own, p[i].x, p[i].index);
+                indexed = indexed && own_add(&h->own, p[i].x, p[i].index);
                 memset(&recs[i], 0, sizeof recs[i]);
                 const unsigned dp = dp_at(h, p[i].index);
                 recs[i].t = p[i].t, recs[i].dp = record_dp_ok(p[i].x, dp) ? dp : h->nf.dpbits;
@@ -1248,6 +1290,11 @@ int home_run(const home_cfg *cfg, const netfile *nf)
             }
             pthread_mutex_unlock(&h->mu);
             pz_secure_zero(p, sizeof p);
+            if (!indexed) {
+                rc = 1, home_err("no memory for the index of the points of this home: it stops, as a coincidence on a point left out"
+                                 " could never be paid");
+                break;
+            }
             found += (uint64_t)n;
             if (!paid_now && !gone) published += (uint64_t)dht_publish(h->d, recs, n);
         }
@@ -1260,12 +1307,20 @@ int home_run(const home_cfg *cfg, const netfile *nf)
         if (h->pzsolve && sys_proc_ended(h->pzsolve, false, &st)) {
             char why[400];
             solved_alone = st == 0 && access(fpath, F_OK) == 0;  /* pzsolve ends with 0 when it found the key itself */
+            /* a walk ends only with the key: any other end is a failure (an error, a crash, a kill), and pzsolve starts again */
+            retry_at = st && !cfg->exit_when_done && retries < PZSOLVE_RETRIES ? sys_now_s() + PZSOLVE_RETRY_S : 0;
             read_line(h->logpath, true, why, sizeof why);          /* the reason pzsolve gives when it ends */
             if (solved_alone) home_say("pzsolve found the key on its own: it is in %s", fpath);
+            else if (retry_at)
+                home_say("pzsolve ended with status %d: it starts again in %d minutes (%d of %d)", st, PZSOLVE_RETRY_S / 60, ++retries, PZSOLVE_RETRIES);
             else home_say("pzsolve ended with status %d: %s. This home keeps running as a custodian, without a search. Output of pzsolve: %s", st,
                      why[0] ? why : "no reason given", h->logpath);
             sys_pipe_close(h->solve_in), h->solve_in = -1, h->pzsolve = 0;   /* ended: its input closed */
-            solo = solved_alone, solo_at = sys_now_s() + cfg->solo_wait, searched = true;
+            solo = solved_alone, solo_at = sys_now_s() + cfg->solo_wait, searched = !retry_at;
+        }
+        if (retry_at && sys_now_s() >= retry_at && !paid_now && !gone) {
+            retry_at = 0;
+            if (!start_pzsolve(h, err, sizeof err)) home_say("%s: this home keeps running as a custodian, without a search", err), searched = true;
         }
         if (h->pzsolve && next_dp && next_dp != h->dp && !paid_now && !gone) {   /* it saves its walkers, and continues with the new zero bits */
             stop_pzsolve(h);

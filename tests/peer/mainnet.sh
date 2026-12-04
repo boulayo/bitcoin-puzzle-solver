@@ -9,9 +9,9 @@
 set -u
 P=${1:-build/pzpeer}
 t0=$(date +%s)
-"$P" netcheck 140 --chain || { echo "MAINNET FAILED: puzzle 140"; exit 1; }   # a public key: the three coins of the creator, unspent
+"$P" netcheck 140 --coins || { echo "MAINNET FAILED: puzzle 140"; exit 1; }   # a public key: the three coins of the creator, unspent
 t1=$(date +%s)
-SECOND=$("$P" netcheck 71 --chain) || { echo "$SECOND"; echo "MAINNET FAILED: puzzle 71"; exit 1; }   # a linear search, dozens of coins
+SECOND=$("$P" netcheck 71 --coins) || { echo "$SECOND"; echo "MAINNET FAILED: puzzle 71"; exit 1; }   # a linear search, dozens of coins
 echo "$SECOND"
 t2=$(date +%s)
 echo "$SECOND" | tr -s '\r\n ' '   ' | grep -q "fetching the block headers" \

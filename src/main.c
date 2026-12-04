@@ -127,12 +127,12 @@ static const char hunt_text[] =
 "\n"
 "ADVANCED\n"
 "      --near              linear: write the near misses to near.txt\n"
-"      --chunk-bits B      linear: blocks of 2^B keys, 20..40 [from the range]\n"
+"      --block-bits B      linear: blocks of 2^B keys, 20..40 [from the range]\n"
 "      --dp-bits B         kangaroo: zero bits of a distinguished point, 0..60\n"
 "                          [0: chosen by the program]\n"
 "      --table FILE        bsgs: read the table of baby steps from FILE; if\n"
 "                          there is none, build it and save it there\n"
-"      --bsgs-entries N    bsgs: baby steps of a new table [from the range and\n"
+"      --baby-steps N      bsgs: baby steps of a new table [from the range and\n"
 "                          the RAM]\n"
 "      --retune            measure again the best mix of CPU threads and GPUs\n"
 "      --jump-seed HEX     for the shared network (docs/NETWORK.md): the public\n"
@@ -393,8 +393,9 @@ static const struct option long_opts[] = {
     {"puzzle", 1, 0, 'p'}, {"range", 1, 0, 'r'}, {"address", 1, 0, 'a'}, {"pubkey", 1, 0, 'k'},
     {"campaign", 1, 0, 'c'}, {"dir", 1, 0, 'd'}, {"seed", 1, 0, 's'}, {"mode", 1, 0, 'm'}, {"threads", 1, 0, 't'},
     {"no-cpu", 0, 0, O_NOCPU}, {"no-gpu", 0, 0, O_NOGPU}, {"gpu", 1, 0, O_GPU},
-    {"chunk-bits", 1, 0, O_CHUNK}, {"dp-bits", 1, 0, O_DP}, {"mem", 1, 0, O_MEM}, {"quiet", 0, 0, 'q'}, {"verbose", 0, 0, 'v'},
-    {"key", 1, 0, O_KEY}, {"ui", 1, 0, O_UI}, {"table", 1, 0, O_TABLE}, {"bsgs-entries", 1, 0, O_BSGSN},
+    {"block-bits", 1, 0, O_CHUNK}, {"dp-bits", 1, 0, O_DP}, {"mem", 1, 0, O_MEM}, {"quiet", 0, 0, 'q'}, {"verbose", 0, 0, 'v'},
+    {"key", 1, 0, O_KEY}, {"ui", 1, 0, O_UI}, {"table", 1, 0, O_TABLE}, {"baby-steps", 1, 0, O_BSGSN},
+    {"bsgs-entries", 1, 0, O_BSGSN}, {"chunk-bits", 1, 0, O_CHUNK},   /* the older names of --baby-steps and --block-bits */
     {"retune", 0, 0, O_RETUNE}, {"keep-awake", 0, 0, O_AWAKE}, {"near", 0, 0, O_NEAR}, {"node", 1, 0, O_NODE},
     {"part", 1, 0, O_PART}, {"limit", 1, 0, O_LIMIT}, {"encrypt-pubkey", 1, 0, O_ENCPUB}, {"encrypt-password", 0, 0, O_ENCPW},
     {"on-found", 1, 0, O_ONFOUND}, {"jump-seed", 1, 0, O_JUMPSEED}, {"start-key", 1, 0, O_STARTKEY}, {"step", 1, 0, O_STEP}, {"stop-with-input", 0, 0, O_STOPIN},
@@ -559,7 +560,7 @@ void parse_opts(int argc, char **argv, opts_t *o)
             if (!pz_index_list_valid(optarg)) pz_die("--gpu: invalid list '%s' (comma-separated indices, see 'devices')", optarg);
             opt_copy("--gpu", o->gpu, sizeof o->gpu, optarg);
             break;
-        case O_CHUNK: o->chunk_bits = (int)pz_arg_int("--chunk-bits", optarg, 20, 40); break;   /* smaller blocks starve the GPUs and slow the CPU */
+        case O_CHUNK: o->chunk_bits = (int)pz_arg_int("--block-bits", optarg, 20, 40); break;   /* smaller blocks starve the GPUs and slow the CPU */
         case O_DP: o->dp_bits = (int)pz_arg_int("--dp-bits", optarg, 0, 60); break;
         case O_MEM: o->mem_gib = opt_mem_gib("--mem", optarg); break;
         case 'q': o->quiet = true; break;
@@ -572,7 +573,7 @@ void parse_opts(int argc, char **argv, opts_t *o)
         case O_STEP: opt_copy("--step", o->step, sizeof o->step, optarg); break;
         case O_KEY: opt_copy("--key", o->key, sizeof o->key, optarg); break;
         case O_TABLE: opt_copy("--table", o->table, sizeof o->table, optarg); break;
-        case O_BSGSN: o->bsgs_entries = opt_u64("--bsgs-entries", optarg, 1, BS_MAX_T); break;
+        case O_BSGSN: o->bsgs_entries = opt_u64("--baby-steps", optarg, 1, BS_MAX_T); break;
         case O_UI:
             if (!strcmp(optarg, "auto")) o->ui = UI_AUTO;
             else if (!strcmp(optarg, "full")) o->ui = UI_FULL;

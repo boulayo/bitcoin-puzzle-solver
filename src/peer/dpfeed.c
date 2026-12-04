@@ -79,6 +79,12 @@ bool dpfeed_point(const secp256k1_context *ctx, const record_net *net, const uin
     return ok;
 }
 
+bool dpfeed_tag(const uint8_t rec[DPBIN_REC], const uint8_t x[32], int t)
+{
+    const uint64_t tagk = le64(rec), kind = tagk & 7;
+    return tag_is(tagk, x) && (kind ? kind <= 2 && t : !t);
+}
+
 bool dpfeed_open(dpfeed *df, const char *path)
 {
     memset(df, 0, sizeof *df);
@@ -107,6 +113,17 @@ uint64_t dpfeed_waiting(dpfeed *df)
     return all > df->next ? all - df->next : 0;
 }
 
+/* the point of the next record when the caller knows it (df->known), without its distance */
+static bool known_point(const dpfeed *df, const record_net *net, const uint8_t rec[DPBIN_REC], own_point *p)
+{
+    record r;
+    if (!df->known || !df->known(df->user, df->next - df->bad, &r) || !dpfeed_tag(rec, r.x, r.t) || !record_dp_ok(r.x, net->dpbits))
+        return false;
+    memset(p, 0, sizeof *p);
+    memcpy(p->x, r.x, 32), p->t = r.t;
+    return true;
+}
+
 int dpfeed_read(const secp256k1_context *ctx, const record_net *net, dpfeed *df, own_point *out, int max)
 {
     int n = 0;
@@ -116,7 +133,7 @@ int dpfeed_read(const secp256k1_context *ctx, const record_net *net, dpfeed *df,
         want = max - n < 64 ? (size_t)(max - n) : 64;
         got = fread(rec, DPBIN_REC, want, df->f);
         for (size_t i = 0; i < got; i++, df->next++)
-            if (dpfeed_point(ctx, net, rec[i], &out[n])) out[n++].index = df->next;
+            if (known_point(df, net, rec[i], &out[n]) || dpfeed_point(ctx, net, rec[i], &out[n])) out[n++].index = df->next;
             else df->bad++;
     }
     clearerr(df->f);                                           /* the next call sees what pzsolve appended meanwhile */
@@ -133,7 +150,7 @@ bool dpfeed_find(const secp256k1_context *ctx, const record_net *net, const char
     if (!dpfeed_open(&df, path)) return false;
     for (size_t n; !found && (n = fread(rec, DPBIN_REC, 512, df.f)) > 0;)
         for (size_t i = 0; i < n && !found; i++)                /* by the tag, few are recomputed */
-            found = tag_is(le64(rec[i]), x) && dpfeed_point(ctx, net, rec[i], &p) && !memcmp(p.x, x, 32) && p.t == t;
+            found = dpfeed_tag(rec[i], x, t) && dpfeed_point(ctx, net, rec[i], &p) && !memcmp(p.x, x, 32) && p.t == t;
     if (found) memcpy(d, p.d, 32);
     pz_secure_zero(&p, sizeof p), pz_secure_zero(rec, sizeof rec);
     dpfeed_close(&df);

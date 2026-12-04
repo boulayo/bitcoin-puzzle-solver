@@ -59,7 +59,7 @@ typedef struct {
     int listen_port;               /* 0: no listening (the node dials out and polls its mailboxes); DHT_ANY_PORT: a free one */
     const char *dir;               /* data folder: store.bin (custody; claims.bin on a linear search), own.bin and own.cust (own records),
                                     * peers.txt */
-    const char *const *bootstrap;  /* "host:port": the entry= lines of the network file, --peer (peers.txt is read by the node). They must
+    const char *const *bootstrap;  /* "host:port": the entry= lines of the network file, --contact (peers.txt is read by the node). They must
                                     * stay valid while the node runs, as bt_routers */
     int nbootstrap;
     /* An alert for this node, after both proofs of possession: mine is this node's record, theirs the other owner's; merge when they
@@ -117,6 +117,8 @@ uint16_t dht_port(const dht *d);    /* 0 when the node does not listen */
  * first: those own.bin has in the same order are not sent again (nor counted). The records sent now that at least one custodian holds.
  * It does not wait for a republish that is running. */
 int dht_publish(dht *d, record *recs, int n);
+/* Record i of own.bin when dht_publish may skip it: published before this start, and not cut since; false otherwise. */
+bool dht_own_record(dht *d, uint64_t i, record *r);
 
 /* A claim of a block of this node: to the DHT_KSTORE custodians of the key of its block (block_key). The custodians that took it. */
 int dht_claim_publish(dht *d, const block_claim *c);

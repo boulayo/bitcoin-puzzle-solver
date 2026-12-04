@@ -56,6 +56,7 @@ static int kang_checkpoint(run_ctx *r)
     kang_state *ks = r->kang;
     int rc = kang_flush_log(ks);
     run_session_save(r, r->elapsed_prev + run_session_elapsed(r), r->prev_units_total + run_session_units(r));
+    if (rc == 0 && !atomic_load(&r->stop)) kang_herd_checkpoint(ks);   /* the walkers, past points that are all on the disk */
     return rc;
 }
 

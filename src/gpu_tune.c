@@ -126,40 +126,25 @@ void gpu_tune_key(const rt_dev *d, bool kang, char *out, size_t n)
     for (char *c = out; *c; c++) if (*c == '\n' || *c == '\r' || *c == '=') *c = '_';
 }
 
-/* The value of a line of gpu_tune.txt: the variant, then a blank and the length of a launch in seconds; a line without the length, or
- * with one out of range, keeps GPU_LAUNCH_S. The variant is 0 when the value is empty (pz_atoi skips a newline: an empty
- * value must not read the next line). */
-int gpu_tune_value(const char *e, double *launch_s)
+/* The variant of a line of gpu_tune.txt: its leading digits, whatever follows them (the lines of 1.20.0 to 1.23.4 add a launch length).
+ * 0 when the value is empty (pz_atoi skips a newline: an empty value must not read the next line). */
+int gpu_tune_value(const char *e)
 {
-    if (launch_s) *launch_s = GPU_LAUNCH_S;
     if (!e || *e == '\n' || *e == '\r' || !*e) return 0;
-    const int v = pz_atoi(e);
-    const char *q = e;
-    while (*q >= '0' && *q <= '9') q++;
-    if (launch_s && *q == ' ' && q[1] >= '0' && q[1] <= '9') {
-        char *end;
-        const double x = strtod(q + 1, &end);
-        if (end > q + 1 && x >= 0.05 && x <= 5.0) *launch_s = x;
-    }
-    return v;
+    return pz_atoi(e);
 }
 
-/* The saved variant of this device (0: none that it offers) and, when `launch_s` is given, the saved length of a launch. */
-int gpu_tune_cache_get(const rt_dev *d, bool kang, double *launch_s)
+/* The saved variant of this device (0: none that it offers). */
+int gpu_tune_cache_get(const rt_dev *d, bool kang)
 {
     char path[512], key[400];
-    if (launch_s) *launch_s = GPU_LAUNCH_S;
     if (!gpu_tune_cache_path(path, sizeof path)) return 0;
     char *t = pz_read_file(path, NULL);
     if (!t) return 0;
     gpu_tune_key(d, kang, key, sizeof key);
-    const char *e = pz_kv_find(t, key, '=', PZ_KV_LAST);        /* the last line of the key wins */
-    double ls;
-    const int v = gpu_tune_value(e, &ls);
+    const int v = gpu_tune_value(pz_kv_find(t, key, '=', PZ_KV_LAST));      /* the last line of the key wins */
     free(t);
-    if (!(kang ? valid_kvariant(d, v) : valid_variant(d, v))) return 0;
-    if (launch_s) *launch_s = ls;
-    return v;
+    return (kang ? valid_kvariant(d, v) : valid_variant(d, v)) ? v : 0;
 }
 
 /* Devices start at the same time, one thread each. g_tune_mu makes the update of the file one step (two devices that finish together would each
@@ -179,20 +164,20 @@ static int tune_busy(const char *key)
     return -1;
 }
 
-void gpu_tune_cache_put(const rt_dev *d, bool kang, int variant, double launch_s)
+void gpu_tune_cache_put(const rt_dev *d, bool kang, int variant)
 {
-    char path[512], key[400], val[32];
+    char path[512], key[400], val[16];
     if (!gpu_tune_cache_path(path, sizeof path)) return;
     gpu_tune_key(d, kang, key, sizeof key);
-    snprintf(val, sizeof val, "%d %.2f", variant, launch_s > 0 ? launch_s : GPU_LAUNCH_S);
+    snprintf(val, sizeof val, "%d", variant);
     pthread_mutex_lock(&g_tune_mu);
     pz_keyed_file_put(path, key, val);
     pthread_mutex_unlock(&g_tune_mu);
 }
 
-/* The saved choice for this device if there is one (with its launch length in *launch_s), waiting for another thread that is measuring the
- * same model; 0 when this thread is to measure (and then calls tune_end). */
-static int tune_begin(const rt_dev *d, bool kang, int idx, double *launch_s)
+/* The saved choice for this device if there is one, waiting for another thread that is measuring the same model; 0 when this thread is
+ * to measure (and then calls tune_end). */
+static int tune_begin(const rt_dev *d, bool kang, int idx)
 {
     char key[400];
     gpu_tune_key(d, kang, key, sizeof key);
@@ -200,7 +185,7 @@ static int tune_begin(const rt_dev *d, bool kang, int idx, double *launch_s)
     bool told = false;
     pthread_mutex_lock(&g_tune_mu);
     for (;;) {
-        v = gpu_tune_cache_get(d, kang, launch_s);
+        v = gpu_tune_cache_get(d, kang);
         if (v) break;
         const int other = tune_busy(key);
         if (other < 0) {
@@ -295,7 +280,7 @@ uint32_t gpu_kang_depth(const rt_dev *d, size_t K)
 
 /* A herd of random field elements on the device for timing the kernel of s->NK (the cost of a step does not depend on the points): no
  * distinguished points, no restarts, pure stepping. kang_probe_begin builds the kernel and the buffers and writes the herd (false if it cannot
- * be built or run, e.g. not enough memory for its private arrays), kang_probe_run times one launch, kang_probe_end releases everything. */
+ * be built or run, e.g. not enough memory for its private arrays), kang_probe_end releases everything. */
 typedef struct { kang_state *ks; size_t K; } kang_probe;
 
 static void kang_probe_end(gpu_session *s, kang_probe *p)
@@ -329,15 +314,6 @@ static bool kang_probe_begin(gpu_session *s, kang_probe *p)
     return true;
 }
 
-static bool kang_probe_run(gpu_session *s, kang_probe *p, uint32_t rounds, double *dt)
-{
-    uint32_t ndp, nrl;
-    const double a = pz_mono();
-    if (!gpu_kang_run(s, &p->ks->P, rounds, &ndp, &nrl)) return false;
-    *dt = pz_mono() - a;
-    return true;
-}
-
 /* Kangaroo steps per second of the kernel for s->NK; 0 if it cannot be built or run. */
 double gpu_tune_kang_measure(gpu_session *s)
 {
@@ -347,8 +323,10 @@ double gpu_tune_kang_measure(gpu_session *s)
     double rate = 0;
     const double t_begin = pz_mono();
     while (pz_mono() - t_begin < 4.0) {
-        double dt;
-        if (!kang_probe_run(s, &p, rounds, &dt)) { rate = 0; break; }
+        uint32_t ndp, nrl;
+        const double a = pz_mono();
+        if (!gpu_kang_run(s, &p.ks->P, rounds, &ndp, &nrl)) { rate = 0; break; }
+        const double dt = pz_mono() - a;
         if (dt < 0.25 && rounds < s->hist_rounds) { rounds *= 2; continue; }
         const double r = (double)p.K * rounds / dt;
         if (r > rate) rate = r;
@@ -370,87 +348,6 @@ static double kang_measure_variant(gpu_session *s, int v)
 {
     gpu_tune_kang_set_variant(s, v);
     return gpu_tune_kang_measure(s);
-}
-
-/* ---------------- the length of a launch ---------------- */
-
-/* The rate of the kernel that is prepared with launches of about `target` seconds, as the controller of a campaign would size them (size:
- * groups per work-item of the linear kernel, rounds of the kangaroo, 1 to `max`): from a launch long enough to time, scaled to the target and
- * corrected once by the duration that gives (that launch is the warm-up of the size), then at least two launches and about a second of them,
- * all counted: the fixed costs of a launch are what differs between the lengths. *size holds the size of the length tried before (0: none):
- * when this length gets the same size (the bounds, or a device too slow for the shorter ones), -1 and nothing is measured. 0 on an error. */
-typedef bool (*launch_fn)(gpu_session *s, void *ctx, uint32_t size, double *dt, double *units);
-
-static double tune_at_length(gpu_session *s, launch_fn launch, void *ctx, uint32_t max, double target, double *got, uint32_t *size)
-{
-    uint32_t n = 1;
-    double dt, units;
-    for (;;) {
-        if (!launch(s, ctx, n, &dt, &units)) return 0;
-        if (dt >= 0.05 || n >= max) break;
-        n *= 2;
-    }
-    for (int k = 0; k < 2; k++) {
-        double want = (double)n * target / (dt > 1e-4 ? dt : 1e-4);
-        n = (uint32_t)(want < 1 ? 1 : want > max ? max : want + 0.5);
-        if (n == *size) return -1;
-        if (!launch(s, ctx, n, &dt, &units)) return 0;
-    }
-    *size = n;
-    double secs = 0, sum = 0;
-    for (int i = 0; i < 2 || secs < 1.0; i++) {
-        if (!launch(s, ctx, n, &dt, &units)) return 0;
-        secs += dt;
-        sum += units;
-        if (i >= 1) *got = secs / (i + 1);
-    }
-    return sum / secs;
-}
-
-typedef struct { pz_u256 start; } linear_len;
-static bool linear_len_launch(gpu_session *s, void *ctx, uint32_t size, double *dt, double *units)
-{
-    linear_len *c = ctx;
-    lin_launch L;
-    if (!gpu_tune_linear_probe(s, &c->start, size, &L, dt) || L.err) return false;
-    *units = (double)L.nkeys;
-    return true;
-}
-/* the linear kernel of s->variant: the controller counts groups per work-item up to 4096 (gpu_linear_thread) */
-static double linear_at_length(gpu_session *s, double target, double *got, uint32_t *size)
-{
-    linear_len c = {pz_u256_pow2(100)};
-    const double r = gpu_linear_prepare_variant(s, s->variant) ? tune_at_length(s, linear_len_launch, &c, 4096, target, got, size) : 0;
-    gpu_linear_release_program(s);
-    return r;
-}
-
-static bool kang_len_launch(gpu_session *s, void *ctx, uint32_t size, double *dt, double *units)
-{
-    kang_probe *p = ctx;
-    if (!kang_probe_run(s, p, size, dt)) return false;
-    *units = (double)p->K * size;
-    return true;
-}
-/* the kangaroo kernel of s->kvar: rounds per launch, at most the depth of the history (what the device memory allows) */
-static double kang_at_length(gpu_session *s, double target, double *got, uint32_t *size)
-{
-    kang_probe p;
-    if (!kang_probe_begin(s, &p)) return 0;
-    const double r = tune_at_length(s, kang_len_launch, &p, s->hist_rounds, target, got, size);
-    kang_probe_end(s, &p);
-    return r;
-}
-
-/* The rule for the length: the shortest of the lengths tried whose rate is within GPU_LAUNCH_NEAR of the best (a rate of 0 or less: not
- * measured); -1 when none was. */
-int gpu_tune_launch_choose(const double *rate, int n)
-{
-    int best = -1;
-    for (int i = 0; i < n; i++) if (rate[i] > 0 && (best < 0 || rate[i] > rate[best])) best = i;
-    if (best < 0) return -1;
-    for (int i = 0; i < n; i++) if (rate[i] > 0 && rate[i] >= rate[best] * GPU_LAUNCH_NEAR) return i;
-    return best;
 }
 
 /* ---------------- the choice of a variant ---------------- */
@@ -513,45 +410,9 @@ void gpu_tune_turns(gpu_session *s, const tune_ops *op, int turns, bool cut, int
     }
 }
 
-/* The length of a launch for the variant that is set (the rule of gpu_tune_launch_choose), measured at each of GPU_LAUNCH_TRY seconds and logged
- * like the variants: the table in the log file, the choice on the terminal. GPU_LAUNCH_S when nothing could be measured. */
-static double tune_launch(gpu_session *s, int idx, const tune_ops *op)
-{
-    static const double try_s[] = GPU_LAUNCH_TRY;
-    const int n = (int)(sizeof try_s / sizeof *try_s);
-    double rate[8] = {0}, got[8] = {0};
-    uint32_t size[8] = {0}, prev = 0;
-    for (int i = 0; i < n && !tune_stopped(s); i++) {
-        size[i] = prev;
-        got[i] = try_s[i];
-        rate[i] = op->at_length(s, try_s[i], &got[i], &size[i]);
-        if (rate[i] > 0) prev = size[i];
-    }
-    if (tune_stopped(s)) return GPU_LAUNCH_S;
-    const int pick = gpu_tune_launch_choose(rate, n);
-    char line[600], r[32];
-    size_t o = (size_t)snprintf(line, sizeof line, "GPU[%d]: launch length (%s; the size in %s):", idx, op->unit, op->size_unit);
-    for (int i = 0; i < n && o < sizeof line; i++) {
-        if (rate[i] < 0) o += (size_t)snprintf(line + o, sizeof line - o, "%s %.2f s not tried (the same size)", i ? ";" : "", try_s[i]);
-        else if (rate[i] == 0) o += (size_t)snprintf(line + o, sizeof line - o, "%s %.2f s cannot run", i ? ";" : "", try_s[i]);
-        else o += (size_t)snprintf(line + o, sizeof line - o, "%s %.2f s %s (size %u, %.2f s measured)", i ? ";" : "", try_s[i],
-                                   pz_fmt_si(rate[i], r, sizeof r), size[i], got[i]);
-    }
-    if (pick < 0) {
-        rt_log(PZ_LOG_WARN, "%s: none could be measured, launches of %.2f s", line, GPU_LAUNCH_S);
-        return GPU_LAUNCH_S;
-    }
-    int best = pick;
-    for (int i = 0; i < n; i++) if (rate[i] > rate[best]) best = i;
-    rt_log(PZ_LOG_DEBUG, "%s; picking %.2f s", line, try_s[pick]);
-    rt_log(PZ_LOG_INFO, "GPU[%d]: launches of %.2f s (%s %s; %s)", idx, try_s[pick], pz_fmt_si(rate[pick], r, sizeof r), op->unit,
-           best == pick ? "the fastest" : "the shortest within 1% of the fastest");
-    return try_s[pick];
-}
-
 /* Measures the variants and leaves the chosen one in s (the rule above), and the choice is saved only once it has passed the bit-exact test
- * against the CPU, otherwise a bad choice would exclude the GPU for good; then the length of a launch of that variant is measured and saved
- * with it. The terminal shows the choice in one line; the rates of all the variants go to the log file (and to the terminal with -v). */
+ * against the CPU, otherwise a bad choice would exclude the GPU for good. The terminal shows the choice in one line; the rates of all the
+ * variants go to the log file (and to the terminal with -v). */
 static void tune_measure(gpu_session *s, int idx, const tune_ops *op)
 {
     char nb[64], cb[24];
@@ -597,20 +458,16 @@ static void tune_measure(gpu_session *s, int idx, const tune_ops *op)
         op->set(s, op->def);
         return;
     }
-    s->launch_s = op->at_length ? tune_launch(s, idx, op) : GPU_LAUNCH_S;
-    if (tune_stopped(s)) return;                                             /* the length was not measured in full: the choice is not saved */
-    gpu_tune_cache_put(&s->info, op->kang, op->code(s), s->launch_s);
+    gpu_tune_cache_put(&s->info, op->kang, op->code(s));
 }
 
 /* The saved choice if there is one (or the one that another device of the same model is measuring), else the measurement. */
 void gpu_tune_pick(gpu_session *s, int idx, const tune_ops *op)
 {
     char nb[64];
-    double launch_s = GPU_LAUNCH_S;
-    const int cached = g_retune ? 0 : tune_begin(&s->info, op->kang, idx, &launch_s);
+    const int cached = g_retune ? 0 : tune_begin(&s->info, op->kang, idx);
     if (cached) {
         op->set(s, cached);
-        s->launch_s = launch_s;
         rt_log(PZ_LOG_DEBUG, op->cached_fmt, idx, op->name(cached, nb, sizeof nb));   /* the start-up line of the device names the variant */
         return;
     }
@@ -637,7 +494,7 @@ void gpu_tune_linear_ops(const rt_dev *d, tune_ops *op)
 {
     *op = (tune_ops){.kang = false, .def = gpu_default_variant(d), .measure = linear_measure_variant, .warm_s = d->is_gpu ? TUNE_WARM_S : 0,
                      .set = gpu_tune_linear_set_variant, .check = gpu_test_linear, .finish = gpu_linear_release_program, .code = gpu_tune_linear_code,
-                     .name = gpu_variant_name, .code_text = gpu_variant_code, .at_length = linear_at_length, .size_unit = "groups per work-item",
+                     .name = gpu_variant_name, .code_text = gpu_variant_code,
                      .cached_fmt = "GPU[%d]: kernel with window %s (from earlier tuning)",
                      .intro_fmt = "GPU[%d]: tuning the linear kernel, once: %d variants (about a minute)...",
                      .head = "linear kernel", .unit = "keys/s", .entry = "window ",
@@ -651,7 +508,6 @@ void gpu_tune_kang_ops(const rt_dev *d, tune_ops *op)
 {
     *op = (tune_ops){.kang = true, .def = gpu_tune_default_kvariant(d), .measure = kang_measure_variant, .warm_s = d->is_gpu ? TUNE_WARM_S : 0,
                      .set = gpu_tune_kang_set_variant, .check = gpu_test_kang, .code = gpu_tune_kang_code, .name = gpu_kvariant_name, .code_text = gpu_kvariant_code,
-                     .at_length = kang_at_length, .size_unit = "rounds",
                      .cached_fmt = "GPU[%d]: kangaroo with %s (from earlier tuning)",
                      .intro_fmt = "GPU[%d]: tuning the kangaroo kernel, once: %d variants (about a minute)...",
                      .head = "kangaroo kernel", .unit = "steps/s", .entry = "", .no_rate = "cannot run", .no_data_fmt = "%s: using the default %s",
@@ -664,7 +520,6 @@ void gpu_linear_autotune(gpu_session *s, int idx)
 {
     const rt_dev *d = &s->info;
     s->variant = gpu_default_variant(d);
-    s->launch_s = GPU_LAUNCH_S;
     if (g_env.gpu_half) {
         const int h = g_env.gpu_half;
         if (valid_variant(d, h)) { s->variant = h; rt_log(PZ_LOG_INFO, "GPU[%d]: kernel window set by PZ_GPU_HALF: %d", idx, h); }
@@ -686,7 +541,6 @@ void gpu_kang_autotune(gpu_session *s, int idx)
     const rt_dev *d = &s->info;
     char nb[64];
     gpu_tune_kang_set_variant(s, gpu_tune_default_kvariant(d));
-    s->launch_s = GPU_LAUNCH_S;
     const int v = g_env.gpu_nk;
     if (v) {
         if (valid_kvariant(d, v)) { gpu_tune_kang_set_variant(s, v); rt_log(PZ_LOG_INFO, "GPU[%d]: kangaroo variant set by PZ_GPU_NK: %s", idx, gpu_kvariant_name(v, nb, sizeof nb)); }
@@ -721,11 +575,10 @@ void gpu_doctor_cache(void)
                 char *bar = strchr(f[k - 1], '|');
                 if (bar) { *bar = 0; f[k] = bar + 1; }
             }
-            double ls;
-            const int v = gpu_tune_value(eq + 1, &ls);
+            const int v = gpu_tune_value(eq + 1);
             if (f[3]) {
-                doctor_line('i', "saved GPU tuning: %.80s (%s, %.40s): %s %s, launches of %.2f s", f[1], f[0], f[2], kang ? "kangaroo" : "linear window",
-                            kang ? gpu_kvariant_name(v, nb, sizeof nb) : gpu_variant_name(v, nb, sizeof nb), ls);
+                doctor_line('i', "saved GPU tuning: %.80s (%s, %.40s): %s %s", f[1], f[0], f[2], kang ? "kangaroo" : "linear window",
+                            kang ? gpu_kvariant_name(v, nb, sizeof nb) : gpu_variant_name(v, nb, sizeof nb));
             } else doctor_line('i', "saved GPU tuning: %.150s", line);
             cnt++;
         }

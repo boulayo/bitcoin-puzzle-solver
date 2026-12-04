@@ -626,7 +626,7 @@ int run_clock_gap(double dm, double dw, double *gap)
     return 0;
 }
 
-#define RUN_LAUNCH_HOLD 4.0   /* seconds a GPU's rate holds without a launch ending (the longest tuned launch is 1.4 s, and it may double once) */
+#define RUN_LAUNCH_HOLD 4.0   /* seconds a GPU's rate holds without a launch ending (a launch aims at 0.35 s, GPU_LAUNCH_S) */
 
 void run_reporter_loop(run_ctx *r)
 {
@@ -682,8 +682,8 @@ void run_reporter_loop(run_ctx *r)
             for (int i = 0; i < r->nws; i++) {
                 worker_stat *w = &r->ws[i];
                 /* A GPU counts at the end of each launch (t_units: when), and a launch may last longer than this second: its rate is taken
-                 * between the ends of two launches and holds while none ended since the last time, for up to RUN_LAUNCH_HOLD seconds (longer
-                 * than any tuned launch: a device that stopped, or is being recovered, falls to zero as a CPU thread would). The stamp is read
+                 * between the ends of two launches and holds while none ended since the last time, for up to RUN_LAUNCH_HOLD seconds (over ten
+                 * launches: a device that stopped, or is being recovered, falls to zero as a CPU thread would). The stamp is read
                  * before the count, so the count is at least as new as the stamp. */
                 const u64 tu = atomic_load(&w->t_units);
                 u64 u = atomic_load(&w->units);

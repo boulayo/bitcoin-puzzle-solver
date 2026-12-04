@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* jobq.h - the scheduler of the linear search: the blocks of a range in the order of the seed, claimed in pieces.
  *
- * The range is split into blocks of 2^chunk_bits keys (--chunk-bits). The k-th block visited by the campaign is block perm(k),
+ * The range is split into blocks of 2^chunk_bits keys (--block-bits). The k-th block visited by the campaign is block perm(k),
  * where perm is the seed-keyed bijection of perm.h. Inside a block the keys are scanned in order, which is what the engines
  * are fastest at.
  *

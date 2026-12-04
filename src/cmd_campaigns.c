@@ -180,6 +180,6 @@ int cmd_split(int argc, char **argv)
                        (u128)speed[i] * 200 < (u128)wsum ? " (more than its speed earns: one share is the least)" : "");
         first += counts[i];
     }
-    pz_printf_wrap(stdout, 2, "On every computer: the same puzzle or range (-p or -r), --step, -s and --chunk-bits, and -m linear.\n");
+    pz_printf_wrap(stdout, 2, "On every computer: the same puzzle or range (-p or -r), --step, -s and --block-bits, and -m linear.\n");
     return 0;
 }

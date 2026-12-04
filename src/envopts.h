@@ -46,7 +46,7 @@ struct pz_env {
     bool assume_ifma;               /* PZ_ASSUME_IFMA: IFMA is taken as present when AVX-512 is (tests on hosts whose CPUID hides it) */
     long long test_dp_cap;          /* PZ_TEST_DP_CAP=N: entries of the table of distinguished points to start with, -1 unset */
     int test_seal_log2n;            /* PZ_TEST_SEAL_LOG2N=N (1 to 17): scrypt cost 2^N for the key of a password, in place of 2^18 (tests only, with a warning), 0 unset */
-    int test_checkpoint_interval;   /* PZ_TEST_CHECKPOINT_INTERVAL=S (1 to 86400): seconds between saves of the state, in place of 60, 0 unset */
+    int test_checkpoint_interval;   /* PZ_TEST_CHECKPOINT_INTERVAL=S (1 to 86400): seconds between saves of the state, in place of 60 (a kangaroo saves its walkers at every 30th), 0 unset */
     char test_herd;                 /* PZ_TEST_HERD=tame|wild: a new kangaroo campaign gets one herd only ('t', 'w': campaign.h), 0 unset */
 };
 

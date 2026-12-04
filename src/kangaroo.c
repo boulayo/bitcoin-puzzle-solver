@@ -55,10 +55,11 @@ static pz_u256 krng_below(u64 s[4], const pz_u256 *bound)
 
 /* ---------------- DP table ---------------- */
 
-static inline unsigned log2u(u64 v) { return 63 - (unsigned)__builtin_clzll(v); }
-
 static bool dp_empty(const dp_ent *e) { return e->ref == 0; }
-static inline u64 slot_of(const kang_state *ks, u64 tagk) { return ((tagk >> KANG_KSHIFT) * 0x9E3779B97F4A7C15ULL) >> (64 - log2u(ks->cap)); }
+/* The first probe of a tag: its hash times cap, the high half, so that the table can have any size; the probes go on from slot to slot,
+ * past the last one to the first. */
+static inline u64 slot_of(const kang_state *ks, u64 tagk) { return (u64)((u128)((tagk >> KANG_KSHIFT) * 0x9E3779B97F4A7C15ULL) * ks->cap >> 64); }
+static inline u64 slot_next(const kang_state *ks, u64 s) { return s + 1 == ks->cap ? 0 : s + 1; }
 static inline u64 kind_of(const kang_state *ks, u64 tagk) { return tagk & (((u64)1 << KANG_KSHIFT) - 1); }
 
 /* coefficient of x in the exponent E = coef*x + d of a point of kind k */
@@ -118,21 +119,19 @@ static u64 spill_add(kang_state *ks, const dp_rec *rec)
     return KANG_REF_SPILL | ks->nspill++;
 }
 
-/* False (nothing changed) when the memory for the larger table is not there. */
-static bool table_grow(kang_state *ks)
+/* The table moved into one of ncap entries; false (nothing changed) when the memory for it is not there. */
+static bool table_grow(kang_state *ks, u64 ncap)
 {
-    u64 ncap = ks->cap * 2;
     dp_ent *nt = calloc(ncap, sizeof(dp_ent));
     if (!nt) return false;
     dp_ent *old = ks->tab;
-    u64 ocap = ks->cap;
+    const u64 ocap = ks->cap;
     ks->tab = nt;
     ks->cap = ncap;
-    ks->mask = ncap - 1;
     for (u64 i = 0; i < ocap; i++) {
         if (dp_empty(&old[i])) continue;
         u64 s = slot_of(ks, old[i].tagk);
-        while (!dp_empty(&nt[s])) s = (s + 1) & ks->mask;
+        while (!dp_empty(&nt[s])) s = slot_next(ks, s);
         nt[s] = old[i];
     }
     free(old);
@@ -156,13 +155,13 @@ static void table_thin(kang_state *ks)
     u64 start = 0;
     while (!dp_empty(&ks->tab[start])) start++;       /* there is one: the last slot is never filled */
     u64 kept = 0;
-    for (u64 i = 1; i <= ks->cap; i++) {
-        const u64 p = (start + i) & ks->mask;
+    for (u64 i = 0, p = start; i < ks->cap; i++) {
+        p = slot_next(ks, p);
         const dp_ent e = ks->tab[p];
         if (dp_empty(&e)) continue;
         if ((e.tagk >> KANG_KSHIFT) & ks->thin_mask) { ks->tab[p] = none; continue; }
         u64 s = slot_of(ks, e.tagk);
-        while (s != p && !dp_empty(&ks->tab[s])) s = (s + 1) & ks->mask;
+        while (s != p && !dp_empty(&ks->tab[s])) s = slot_next(ks, s);
         if (s != p) { ks->tab[s] = e; ks->tab[p] = none; }
         kept++;
     }
@@ -207,9 +206,11 @@ int kang_table_insert(kang_state *ks, const dp_rec *rec, u64 at)
     const u64 spilled = ks->nspill * sizeof(dp_rec), lim = ks->r->mem_limit;
     if (ks->count * 10 >= ks->cap * 8 || spilled > lim / 2) {
         const u64 max_entries = (lim > spilled ? lim - spilled : 0) / sizeof(dp_ent);
-        /* the old table and the larger one exist together while the entries move: both must fit in the limit, with the copies of spill. Those
-         * are thinned with the table when they take half of the limit (points in no log: no file, or a disk that refuses) */
-        const bool grown = ks->count * 10 >= ks->cap * 8 && ks->cap * 3 <= max_entries && table_grow(ks);
+        /* the old table and the larger one exist together while the entries move: both must fit in the limit, with the copies of spill, so
+         * the larger one has twice the entries or what the limit leaves. The copies are thinned with the table when they take half of the
+         * limit (points in no log: no file, or a disk that refuses) */
+        const u64 room = max_entries > ks->cap ? max_entries - ks->cap : 0, ncap = room < 2 * ks->cap ? room : 2 * ks->cap;
+        const bool grown = ks->count * 10 >= ks->cap * 8 && ncap > ks->cap && table_grow(ks, ncap);
         if (!grown && (ks->count * 100 >= ks->cap * 93 || spilled > lim / 2)) {
             table_thin(ks);
             if ((rec->tagk >> KANG_KSHIFT) & ks->thin_mask) return table_skip(ks, rec, at);
@@ -241,7 +242,7 @@ int kang_table_insert(kang_state *ks, const dp_rec *rec, u64 at)
             atomic_fetch_add(&ks->rejected, 1);
             return 0;
         }
-        s = (s + 1) & ks->mask;
+        s = slot_next(ks, s);
     }
 }
 
@@ -491,12 +492,10 @@ static void alloc_table(kang_state *ks, int dp, u64 max_entries)
     const long double want_max = ldexpl(1.0L, 62);
     const long double want_f = n_target / 0.6L;
     const u64 want = (want_f < want_max ? (u64)want_f : (u64)1 << 62) + 4096;
-    u64 cap = 4096;
-    while (cap < want && (cap << 1) <= max_entries) cap <<= 1;   /* a power of two, never above the memory limit */
+    u64 cap = want < max_entries ? want : max_entries;
     if (g_env.test_dp_cap >= 0) cap = (u64)g_env.test_dp_cap;                    /* tests: force a tiny table to exercise growth */
     if (cap < 64) cap = 64;
     ks->cap = cap;
-    ks->mask = cap - 1;
     atomic_store_explicit(&ks->cap_mirror, cap, memory_order_relaxed);
     ks->tab = calloc(cap, sizeof(dp_ent));
     if (!ks->tab) pz_die("not enough memory for the distinguished-point table (%llu entries)", (unsigned long long)cap);
@@ -559,7 +558,7 @@ void kang_destroy(kang_state *ks)
     pthread_mutex_destroy(&ks->mu);
     pthread_mutex_destroy(&ks->hmu);
     if (ks->hin) pz_secure_zero(ks->hin, ks->nhin * sizeof *ks->hin);
-    if (ks->hout) pz_secure_zero(ks->hout, ks->nhout * sizeof *ks->hout);
+    if (ks->hout) pz_secure_zero(ks->hout, ks->caphout * sizeof *ks->hout);   /* a dropped snapshot may have held more */
     free(ks->hin), free(ks->hout);
     pthread_mutex_destroy(&ks->wmu);
     free(ks);
@@ -815,11 +814,11 @@ static void herd_header(const kang_state *ks, u8 h[HERD_HDR])
 }
 
 /* The walkers of herd.bin, when it was written for this walk (the same jump table and groups) by this computer (the same --node). The file
- * holds walkers that nobody walks: kang_herd_start removes it when it takes the first of them, and kang_herd_save writes it again when the
- * run stops well. So a run that ends otherwise (a kill, a crash: its walkers walked on past the file) leaves none, and nothing walks again
- * where walkers walked already; a run that ends before (no compute device, a log it cannot use) leaves it as it was, for the next. A copy
- * of the folder on another computer takes the walkers only with the same --node, which would repeat everything anyway. Each kept by group,
- * so that every worker gets back the mix of kang_worker_new. */
+ * stays while they walk, and the snapshots and the stop replace it. After an end without a stop (a kill, a crash) the next run takes them
+ * again from the last snapshot: each one walks its path again only up to its next distinguished point, which dp.bin has already, a
+ * duplicate of its own kind that starts it from a new point (kang_table_insert). A run that ends before its walkers move (no compute
+ * device, a log it cannot use) leaves the file as it was. A copy of the folder on another computer takes the walkers only with the same
+ * --node, which would repeat everything anyway. Each kept by group, so that every worker gets back the mix of kang_worker_new. */
 void kang_herd_load(kang_state *ks)
 {
     char path[640];
@@ -917,18 +916,11 @@ void kang_herd_start(kang_state *ks, kang_worker *w, int nthreads, u64 stream)
     kang_hrec *slot = NULL;
     u8 *has = NULL;
     pthread_mutex_lock(&ks->hmu);                                 /* each slot takes a saved walker of its own group, when one is left */
-    bool first = true;                                            /* no worker has taken one yet */
-    for (int g = 0; g < ks->ngrp; g++) first &= ks->gnext[g] == 0;
     for (int i = 0; i < w->K && ks->nhin; i++) {
         const int g = w->spec[i];
         if (ks->gnext[g] == ks->gn[g]) continue;
         if (!slot) slot = pz_xmalloc((size_t)w->K * sizeof *slot), has = pz_xcalloc((size_t)w->K, 1);
         slot[i] = ks->hin[ks->gfirst[g] + ks->gnext[g]++], has[i] = 1;
-    }
-    if (first && slot) {                                          /* they walk on from here: a run that does not stop well must leave no file */
-        char path[640];
-        herd_path(ks, path, sizeof path);
-        remove(path);
     }
     bool left = false;
     for (int g = 0; g < ks->ngrp; g++) left |= ks->gnext[g] < ks->gn[g];
@@ -955,15 +947,24 @@ void kang_herd_start(kang_state *ks, kang_worker *w, int nthreads, u64 stream)
     free(slot), free(has);
 }
 
-void kang_herd_put(kang_state *ks, kang_worker *w)
+void kang_herd_put(kang_state *ks, kang_worker *w, unsigned *snap)
 {
     kang_worker_sync(w);
     pthread_mutex_lock(&ks->hmu);
-    if (ks->nhout + (size_t)w->K > ks->caphout) {
+    const unsigned epoch = atomic_load_explicit(&ks->herd_epoch, memory_order_relaxed);
+    bool put = true;
+    if (snap) {                                                   /* once into each snapshot */
+        put = ks->herd_snap && *snap != epoch;
+        *snap = epoch;
+    } else if (ks->herd_snap) {                                   /* a stop: every worker puts its walkers again as it ends */
+        ks->herd_snap = false;
+        ks->nhout = 0;
+    }
+    if (put && ks->nhout + (size_t)w->K > ks->caphout) {
         ks->caphout = ks->nhout + (size_t)w->K;
         ks->hout = pz_xrealloc(ks->hout, ks->caphout * sizeof *ks->hout);
     }
-    for (int i = 0; i < w->K; i++) ks->hout[ks->nhout++] = (kang_hrec){w->d[i], w->spec[i], w->sigma[i] < 0 && w->kind[i] ? -1 : 1};
+    for (int i = 0; put && i < w->K; i++) ks->hout[ks->nhout++] = (kang_hrec){w->d[i], w->spec[i], w->sigma[i] < 0 && w->kind[i] ? -1 : 1};
     pthread_mutex_unlock(&ks->hmu);
 }
 
@@ -975,29 +976,58 @@ static bool herd_write(FILE *f, const kang_hrec *r, u8 e[HERD_REC])
     return fwrite(e, 1, HERD_REC, f) == HERD_REC;
 }
 
-void kang_herd_save(kang_state *ks)
+/* hmu held. herd.bin: the walkers of hout and the saved ones no worker took (for a later run with more), synced to the disk before the file
+ * replaces the last one, which stays when the write fails; none once the key is found and saved. */
+static void herd_file(kang_state *ks)
 {
     char path[640], tmp[660];
-    const run_ctx *r = ks->r;
     herd_path(ks, path, sizeof path);
-    if (run_key_saved(r)) {   /* solved: nothing to continue */
+    if (run_key_saved(ks->r)) {   /* solved: nothing to continue */
         remove(path);
         return;
     }
-    pthread_mutex_lock(&ks->hmu);
+    const double t0 = pz_mono();
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = pz_fopen_private(tmp, false);                       /* the distances lead to the key, as those of dp.bin */
     u8 h[HERD_HDR], e[HERD_REC];
     herd_header(ks, h);
     bool ok = f && fwrite(h, 1, HERD_HDR, f) == HERD_HDR;
-    for (size_t i = 0; ok && i < ks->nhout; i++) ok = herd_write(f, &ks->hout[i], e);
-    for (int g = 0; ok && ks->hin && g < ks->ngrp; g++)          /* the saved walkers no worker took, for a later run with more */
-        for (size_t i = ks->gfirst[g] + ks->gnext[g]; ok && i < ks->gfirst[g] + ks->gn[g]; i++) ok = herd_write(f, &ks->hin[i], e);
+    u64 n = 0;
+    for (size_t i = 0; ok && i < ks->nhout; i++, n++) ok = herd_write(f, &ks->hout[i], e);
+    for (int g = 0; ok && ks->hin && g < ks->ngrp; g++)
+        for (size_t i = ks->gfirst[g] + ks->gnext[g]; ok && i < ks->gfirst[g] + ks->gn[g]; i++, n++) ok = herd_write(f, &ks->hin[i], e);
     pz_secure_zero(e, sizeof e);
     if (f) ok = fflush(f) == 0 && pz_fd_sync(fileno(f)) == 0 && ok, ok = fclose(f) == 0 && ok;
-    if (!ok || pz_rename_replace(tmp, path) != 0) {
-        remove(tmp), remove(path);
-        pz_log(PZ_LOG_WARN, "kangaroo: the walkers could not be saved to %s: the next run starts new walkers", path);
+    char nw[32];
+    if (ok && pz_rename_replace(tmp, path) == 0) {
+        pz_log(PZ_LOG_DEBUG, "kangaroo: %s walkers saved to %s in %.2f s", pz_fmt_u64(n, nw, sizeof nw), path, pz_mono() - t0);
+    } else {
+        remove(tmp);
+        pz_log(PZ_LOG_WARN, "kangaroo: the walkers could not be saved to %s: the next run takes those of the last save, if any", path);
+    }
+}
+
+void kang_herd_save(kang_state *ks)
+{
+    pthread_mutex_lock(&ks->hmu);
+    herd_file(ks);
+    pthread_mutex_unlock(&ks->hmu);
+}
+
+/* A snapshot opens every KANG_HERD_EVERY checkpoints, and the workers put their walkers into it between two rounds or launches. The next
+ * checkpoint writes it, once the points the walkers passed are on the disk; a worker that did not put them by then (a GPU being reset) is
+ * not in it. A stop drops an open snapshot, and opens none: the workers put their walkers as they end (kang_herd_put). */
+void kang_herd_checkpoint(kang_state *ks)
+{
+    pthread_mutex_lock(&ks->hmu);
+    if (ks->herd_snap) {
+        herd_file(ks);
+        ks->herd_snap = false;
+        pz_secure_zero(ks->hout, ks->caphout * sizeof *ks->hout), free(ks->hout), ks->hout = NULL, ks->nhout = ks->caphout = 0;
+    }
+    if (++ks->herd_ckpts % KANG_HERD_EVERY == 0 && !atomic_load(&ks->r->stop)) {
+        ks->herd_snap = true;
+        atomic_fetch_add_explicit(&ks->herd_epoch, 1, memory_order_relaxed);
     }
     pthread_mutex_unlock(&ks->hmu);
 }

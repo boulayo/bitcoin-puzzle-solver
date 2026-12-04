@@ -77,10 +77,10 @@ int main(void)
     CHECK(netfile_get(NULL, 135, true, &b, err, sizeof err) && b.solved == 135 && !strcmp(b.net, "p135") && b.dpbits == 45 && !strcmp(b.chain, "main"));
     CHECK(netfile_get(NULL, 140, false, &b, err, sizeof err) && !b.solved);
     CHECK(variant(NULL, NULL, "", &b) && b.solved == 1 && variant("pubkey=0279", "pubkey=0379", "", &b) && !b.solved);   /* BODY: the key 1 */
-    /* puzzle 71, without a public key: a linear network, of its address and blocks of 2^44 keys (and the three coins of the creator at
+    /* puzzle 71, without a public key: a linear network, of its address and blocks of 2^45 keys (and the three coins of the creator at
      * its address) */
     uint8_t h71[20];
-    CHECK(netfile_puzzle(71, &b, err, sizeof err) && b.linear && b.blockbits == 44 && !strcmp(b.net, "p71") && !strcmp(b.chain, "main") &&
+    CHECK(netfile_puzzle(71, &b, err, sizeof err) && b.linear && b.blockbits == 45 && !strcmp(b.net, "p71") && !strcmp(b.chain, "main") &&
           pz_address_to_hash160(b.address, h71) && !memcmp(b.h160, h71, 20) && b.start.w[1] == 1ull << 6 && b.end.w[1] == (1ull << 7) - 1 &&
           netfile_opt(&b, "prize", 2, line, sizeof line) && !netfile_opt(&b, "prize", 3, line, sizeof line));
     /* a linear file: the address must be of its chain, blockbits a size a claim can prove, and no key of the kangaroo */

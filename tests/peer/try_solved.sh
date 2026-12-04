@@ -6,7 +6,7 @@
 # other, look up the coins of its address, find none worth a payout and pay nothing. Then each prints its piece (pzpeer piece), the
 # two pieces give the key (pzpeer key), and the key is the one of the table (pzsolve puzzle N). Nothing is sent to the chain.
 # The chain is read from the public Electrum servers of the program (the first start fetches the block headers, minutes, unless
-# pzpeer netcheck --chain left them in pzchain/ of the folder the script starts in), or, with PZ_RPC, from a bitcoind.
+# pzpeer netcheck --coins left them in pzchain/ of the folder the script starts in), or, with PZ_RPC, from a bitcoind.
 # One home has only tame walkers and the other only wild ones (PZ_TEST_HERD, which pzsolve reads), so that their walks meet each other
 # before one of them finds the key alone. A home that does find it alone looks up the coins, sends nothing and shows the key, which is
 # checked too, and a new try starts, up to 3.
@@ -47,7 +47,7 @@ for try in 1 2 3; do
         [ $h = a ] && herd=tame || herd=wild
         # the two find each other at this address; --solo-wait: a home that finds the key alone stays half a minute for the other
         PZ_TEST_HERD=$herd "$BIN/pzpeer$EXE" run "${NET[@]}" --allow-solved --dir "$T/$h" --payout $PAY --accept-terms ${CHAIN[@]+"${CHAIN[@]}"} \
-            --listen $((PORT + i)) --peer 127.0.0.1:$((PORT + 1 - i)) --allow-private --no-bt --no-portmap --exit-when-done --solo-wait 30 \
+            --listen $((PORT + i)) --contact 127.0.0.1:$((PORT + 1 - i)) --allow-private --no-bt --no-portmap --exit-when-done --solo-wait 30 \
             --pzsolve "$BIN/pzsolve$EXE" --pzsign "$BIN/pzsign$EXE" --debug "$T/$h.debug" -- -t 1 --no-gpu > "$T/$h.log" 2>&1 &
         eval "PID_$h=$!"; i=1
     done

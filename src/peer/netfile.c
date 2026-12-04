@@ -244,8 +244,8 @@ bool netfile_puzzle(int n, netfile *nf, char *err, size_t errlen)
     pz_u256_sub(&hi, &hi, &one);
     uint8_t pub[33], seed[32], m[12 + 33] = "pznet1/jumps";
     int l;
-    if (!p->pubkey[0])                                         /* a linear search: the address, blocks of 2^44 keys */
-        l = snprintf(text, sizeof text, "net=p%d\npuzzle=%d\naddress=%s\nrange=%s:%s\nblockbits=44\nchain=main\n", p->n, p->n, p->address,
+    if (!p->pubkey[0])                                         /* a linear search: the address, blocks of 2^45 keys */
+        l = snprintf(text, sizeof text, "net=p%d\npuzzle=%d\naddress=%s\nrange=%s:%s\nblockbits=45\nchain=main\n", p->n, p->n, p->address,
                      pz_u256_to_hex(&lo, a), pz_u256_to_hex(&hi, b));
     else {
         if (!hex_exact(p->pubkey, pub, 33)) return snprintf(err, errlen, "internal error: a public key of the puzzle database is invalid"), false;

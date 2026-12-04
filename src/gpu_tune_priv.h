@@ -20,9 +20,6 @@ typedef struct {
     int (*code)(const gpu_session *s);                  /* the variant that is set, as it is saved */
     char *(*name)(int variant, char *buf, size_t n);
     char *(*code_text)(int variant, char *buf, size_t n);         /* the code as PZ_GPU_HALF or PZ_GPU_NK takes it ("-": none takes it) */
-    /* the length of a launch (tune_at_length) of the variant that is set; NULL: not tuned, GPU_LAUNCH_S */
-    double (*at_length)(gpu_session *s, double target, double *got, uint32_t *size);
-    const char *size_unit;                              /* what the size of a launch counts: "groups per work-item", "rounds" */
     /* the log lines: GPU[%d] and the name of the variant that was saved; GPU[%d] and the number of variants; the title of the table of rates
      * (and of the line of the choice) and the unit of the rates; the word before each variant in them and after "picking"; what the table says
      * of a variant that cannot run (NULL: its rate, 0 included) */
@@ -51,7 +48,6 @@ typedef struct {
 double gpu_tune_median(const double *s, int n);
 int gpu_tune_choose(const tune_ops *op, const double *rate, int nv, int di);
 void gpu_tune_turns(gpu_session *s, const tune_ops *op, int turns, bool cut, int di, double smp[][TUNE_TURNS_MAX], int *nsmp);
-int gpu_tune_launch_choose(const double *rate, int n);
 void gpu_tune_pick(gpu_session *s, int idx, const tune_ops *op);
 void gpu_tune_linear_ops(const rt_dev *d, tune_ops *op);
 void gpu_tune_kang_ops(const rt_dev *d, tune_ops *op);
@@ -60,9 +56,9 @@ bool gpu_retune_requested(void);                        /* 'bench --retune' */
 /* the saved choices (gpu_tune.txt): its path, the key of a device, the reading of a value and of a device's line, and the writing of it */
 bool gpu_tune_cache_path(char *out, size_t n);
 void gpu_tune_key(const rt_dev *d, bool kang, char *out, size_t n);
-int gpu_tune_value(const char *e, double *launch_s);
-int gpu_tune_cache_get(const rt_dev *d, bool kang, double *launch_s);
-void gpu_tune_cache_put(const rt_dev *d, bool kang, int variant, double launch_s);
+int gpu_tune_value(const char *e);
+int gpu_tune_cache_get(const rt_dev *d, bool kang);
+void gpu_tune_cache_put(const rt_dev *d, bool kang, int variant);
 
 /* the variant that is set in a session, as the kernel and the file take it, and the measurements of the variant that is set */
 bool gpu_tune_linear_probe(gpu_session *s, pz_u256 *start, uint32_t ng, lin_launch *L, double *dt);

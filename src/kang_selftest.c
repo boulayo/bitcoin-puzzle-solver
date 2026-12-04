@@ -231,8 +231,9 @@ static int range_selftest(void)
 
 /* The herd across stops: a herd walks, is saved to herd.bin and read back two sessions later (the one between died before its walkers
  * moved), and herds of other sizes take it (one with two threads, as a GPU does): every walker taken back is the same point with the same
- * distance, sign and group, the rest start from new points; the first one taken removes the file (a run that does not stop well leaves
- * none); a file of another jump table or another --node is not taken. */
+ * distance, sign and group, the rest start from new points; the file stays while they walk; a file of another jump table or another
+ * --node is not taken. The snapshots, with two workers: one opens every KANG_HERD_EVERY checkpoints, takes the walkers of each worker once
+ * and is written at the next checkpoint; a stop drops an open one and opens none. */
 static bool same_walker(kang_worker *a, int i, kang_worker *b, int j)
 {
     pz_fe ax = a->x[i], ay = a->y[i], bx = b->x[j], by = b->y[j];
@@ -256,7 +257,7 @@ static int herd_selftest(void)
     kang_init_herd(ks, w);
     for (int i = 0; i < 40; i++) round(w), w->ndp = 0, w->nrestart = 0;
     kang_worker_sync(w);
-    kang_herd_put(ks, w);
+    kang_herd_put(ks, w, NULL);
     kang_herd_save(ks);
     ks->nhout = 0;
     ks->epoch += 2;                                         /* two sessions later: the one between ended before it took the walkers */
@@ -266,7 +267,7 @@ static int herd_selftest(void)
     snprintf(path, sizeof path, "%s/herd.bin", ks->r->cfg.dir);
     HCHK(access(path, F_OK) == 0);                          /* loaded, not taken yet: still there for a run that would end now */
     kang_herd_start(ks, a, 2, 7);                           /* 150 slots, each with a saved walker of its group while the file has one */
-    HCHK(access(path, F_OK) != 0);                          /* taken: removed */
+    HCHK(access(path, F_OK) == 0);                          /* taken: the file stays while they walk */
     kang_herd_start(ks, b, 1, 8);                           /* 100 slots: the rest, and new starts where its group has none left */
     int same = 0, fresh = 0, used[200] = {0};
     for (int pass = 0; pass < 2; pass++) {
@@ -283,7 +284,7 @@ static int herd_selftest(void)
     for (int i = 0; i < 150; i++) mix[0][a->kind[i]]++, mix[1][fresh_a->kind[i]]++;
     kang_worker_free(fresh_a);
     HCHK(same + fresh == 250 && same >= 190 && !memcmp(mix[0], mix[1], sizeof mix[0]));
-    kang_herd_put(ks, a), kang_herd_put(ks, b), kang_herd_save(ks);   /* this run stops well */
+    kang_herd_put(ks, a, NULL), kang_herd_put(ks, b, NULL), kang_herd_save(ks);   /* this run stops */
     ks->jump_tag[0] ^= 1;                                   /* another jump table: the file is not taken */
     free(ks->hin), ks->hin = NULL, ks->nhin = 0;
     kang_herd_load(ks);
@@ -297,6 +298,25 @@ static int herd_selftest(void)
     ks->r->node = 0, ks->epoch += 5;                        /* this computer takes it in any later session */
     kang_herd_load(ks);
     HCHK(ks->nhin >= 250);
+    free(ks->hin), ks->hin = NULL, ks->nhin = 0, ks->nhout = 0;   /* the snapshots: a and b are two workers */
+    unsigned sa = 0, sb = 0, late = 0;
+    for (int c = 1; c < KANG_HERD_EVERY; c++) kang_herd_checkpoint(ks);
+    HCHK(!kang_herd_due(ks, sa));
+    kang_herd_checkpoint(ks);                               /* one opens */
+    kang_herd_put(ks, a, &sa), kang_herd_put(ks, a, &sa), kang_herd_put(ks, b, &sb);
+    HCHK(ks->herd_snap && ks->nhout == 250 && !kang_herd_due(ks, sa) && !kang_herd_due(ks, sb));
+    remove(path);
+    kang_herd_checkpoint(ks);                               /* written */
+    kang_herd_put(ks, b, &late);                            /* a worker that starts after it: nothing to put */
+    kang_herd_load(ks);
+    HCHK(!ks->herd_snap && ks->nhout == 0 && ks->nhin == 250 && !kang_herd_due(ks, late));
+    free(ks->hin), ks->hin = NULL, ks->nhin = 0;
+    for (int c = 0; c < KANG_HERD_EVERY; c++) kang_herd_checkpoint(ks);
+    kang_herd_put(ks, a, &sa);                              /* into the next one, and then the run stops */
+    atomic_store(&ks->r->stop, 1);
+    kang_herd_put(ks, a, NULL), kang_herd_put(ks, b, NULL);
+    for (int c = 0; c < KANG_HERD_EVERY; c++) kang_herd_checkpoint(ks);
+    HCHK(!ks->herd_snap && ks->nhout == 250 && !kang_herd_due(ks, sa));
     kang_worker_free(w), kang_worker_free(a), kang_worker_free(b);
     kang_free_test_state(ks);
     pz_result_line("kangaroo, walkers kept across a stop", "%s", fails ? "FAILED" : "OK");
@@ -568,7 +588,8 @@ static int table_ref_checks(void)
     return fails;
 }
 
-/* Growth: by doubling, with the old and the new table together within the limit; nothing lost, and a thinning when the next size would not fit. */
+/* Growth: to twice the entries or to what the limit leaves, with the old and the new table together within the limit; nothing lost, and a
+ * thinning when the next size would not be larger, on a table that is not a power of two. */
 static int table_grow_checks(void)
 {
     int fails = 0;
@@ -576,22 +597,24 @@ static int table_grow_checks(void)
     dp_rec *recs = pz_xmalloc(N * sizeof *recs);
     int *rc = pz_xmalloc(N * sizeof *rc);
     for (int tight = 0; tight < 2; tight++) {
-        const u64 limit = tight ? 512 : (1 << 20);          /* entries */
+        const u64 limit = tight ? 600 : (1 << 20);          /* entries */
         kang_state *ks = small_table_state(limit, true);
         if (!ks) return fails + 1;
         u64 s = 0xA0761D6478BD642FULL, cap = ks->cap;
+        unsigned level = 0;
         TCHK(cap == 64);
         for (int n = 0; n < N;) {
             recs[n] = table_record(&s, (u64)n);
             rc[n] = kang_table_insert(ks, &recs[n], KANG_AT_NEW);
             n++;
             if (ks->cap != cap) {
-                TCHK(ks->cap == 2 * cap && 3 * cap <= limit);
+                TCHK(ks->cap == (3 * cap <= limit ? 2 * cap : limit - cap) && ks->cap > cap);
                 cap = ks->cap;
                 fails += table_check(ks, recs, rc, n);
             }
+            if (ks->thin_level != level) level = ks->thin_level, fails += table_check(ks, recs, rc, n);
         }
-        if (tight) TCHK(ks->cap == 256 && ks->thin_level >= 1);     /* 128 -> 256 needs 384 entries, 256 -> 512 would need 768 */
+        if (tight) TCHK(ks->cap == 344 && ks->thin_level >= 1);     /* 64, 128, 256, then the 344 that 600 leaves; 600 - 344 is less */
         else TCHK(ks->cap == 8192 && ks->thin_level == 0);
         fails += table_check(ks, recs, rc, N);
         kang_free_test_state(ks);
@@ -601,24 +624,22 @@ static int table_grow_checks(void)
     return fails;
 }
 
-/* The size the table starts with: the smallest power of two that holds the points expected at 60 % load, never above what the memory limit
- * allows. A small --dp-bits on a large interval (puzzle 140 with --dp-bits 2) expects more points than a 64-bit number holds: the limit then
- * decides. (The number has to be cut before it is converted to an integer: the conversion of a value out of range is undefined, and gives a
- * table of 4096 entries on x86-64. -fsanitize=float-cast-overflow reports it.) */
+/* The size the table starts with: room for the points expected at 60 % load, never above what the memory limit allows. A small --dp-bits on
+ * a large interval (puzzle 140 with --dp-bits 2) expects more points than a 64-bit number holds: the limit then decides. (The number has to
+ * be cut before it is converted to an integer: the conversion of a value out of range is undefined, and gives a table of 4096 entries on
+ * x86-64. -fsanitize=float-cast-overflow reports it.) */
 static int table_size_checks(void)
 {
     int fails = 0;
-    const u64 top = (256ULL << 20) / sizeof(dp_ent);           /* the limit of kang_make_test_state, a power of two */
+    const u64 top = (256ULL << 20) / sizeof(dp_ent);           /* the limit of kang_make_test_state */
     static const struct { unsigned wbits, dp; } cases[] = {{40, 2}, {40, 4}, {40, 10}, {64, 2}, {100, 2}, {139, 2}, {KANG_MAX_W_LOG2, 2},
                                                            {KANG_MAX_W_LOG2, 3}, {KANG_MAX_W_LOG2, 20}, {KANG_MAX_W_LOG2, 60}};
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         kang_state *ks = kang_make_test_state_dp(cases[i].wbits, 1, &(pz_u256){{123456789, 0, 0, 0}}, cases[i].dp);
         if (!ks) { TCHK(!"state"); continue; }
         const long double need = KANG_DP_MEM_MARGIN * ks->sqrtW / ldexpl(1.0L, (int)ks->P.dp_bits) / 0.6L + 4096;
-        u64 expect = 4096;
-        while ((long double)expect < need && (expect << 1) <= top) expect <<= 1;
-        TCHK(ks->P.dp_bits >= 2 && ks->cap == expect && ks->mask == expect - 1 && ks->tab != NULL);
-        if (need >= (long double)top) TCHK(ks->cap == top);                      /* too many points for any table: the memory limit decides */
+        const u64 expect = need < (long double)top ? (u64)need : top;            /* too many points for any table: the memory limit decides */
+        TCHK(ks->P.dp_bits >= 2 && ks->cap == expect && ks->tab != NULL);
         kang_free_test_state(ks);
     }
     return fails;

@@ -54,9 +54,9 @@ exercise, since `2^160` keys cannot be exhausted. Puzzle 256 stops at `n − 1` 
 
 | Options | Section |
 |---------|---------|
-| `-p`, `-r`, `--step`, `-a`, `-k`, `-s`, `--seed-file`, `--mem`, `--chunk-bits`, `--near`, `-t`, `--gpu`, `--dp-bits` | below |
+| `-p`, `-r`, `--step`, `-a`, `-k`, `-s`, `--seed-file`, `--mem`, `--block-bits`, `--near`, `-t`, `--gpu`, `--dp-bits` | below |
 | `-c`, `-d`, the exit status | 5 |
-| `-m`, `--table`, `--bsgs-entries` | 4 |
+| `-m`, `--table`, `--baby-steps` | 4 |
 | `--ui`, `-q`, `-v` | 6 |
 | `--no-cpu`, `--no-gpu`, `--retune` | 7.3, 7.6 |
 | `--limit` | 7.8 |
@@ -88,8 +88,8 @@ exercise, since `2^160` keys cannot be exhausted. Puzzle 256 stops at `n − 1` 
   points (at least 256 MiB, at most 64 GiB) and BSGS chooses a table that fits in 70 % of it.
 * `--dp-bits B` (kangaroo, 0 to 60) sets how rare the distinguished points are, one point in 2^B; 0, the default, lets the program
   choose from the range, the walkers and the memory. A search that is not the kangaroo refuses it, as one that is not BSGS refuses
-  `--bsgs-entries`.
-* `--chunk-bits B` (linear search, 20 to 40) sets the size of the blocks of the visiting order, 2^B keys. The default makes them as
+  `--baby-steps`.
+* `--block-bits B` (linear search, 20 to 40; `--chunk-bits` is its older name) sets the size of the blocks of the visiting order, 2^B keys. The default makes them as
   large as the range allows while each share keeps 16 of them, at most 2^36 keys. Smaller blocks slow down the CPU and above all
   the GPUs, since a launch cannot cross a block: with blocks of 2^24 keys a GPU loses about a fifth of its speed.
 * `--near` (linear search) writes every **near miss** to `near.txt` of the campaign, one key per line: a key whose hash160 has bytes 8
@@ -137,10 +137,10 @@ moves `NK` walkers.
 |-----------|--------|
 | address only | `linear`: scan of the whole range (CPU and GPU) |
 | known public key, range < 2^20 | `linear` (instantaneous) |
-| known public key, a BSGS table that costs no more than the kangaroo, and one of: no usable GPU (or `--no-gpu`), `--bsgs-entries` given, the `--table` file exists, the work lasts only a few seconds | `bsgs`: cost ≈ 1.0·√W, deterministic |
+| known public key, a BSGS table that costs no more than the kangaroo, and one of: no usable GPU (or `--no-gpu`), `--baby-steps` given, the `--table` file exists, the work lasts only a few seconds | `bsgs`: cost ≈ 1.0·√W, deterministic |
 | known public key, otherwise | `kangaroo`: ≈ 1.06·√W, it uses the GPUs as well |
 
-The BSGS table has the size of `--bsgs-entries`, or is the existing `--table` file; otherwise it is the optimal one, or the
+The BSGS table has the size of `--baby-steps`, or is the existing `--table` file; otherwise it is the optimal one, or the
 largest that fits in 70 % of the free RAM (or in `--mem`). A `--table` file that does not exist yet does not count: with `bsgs` it
 is built and saved.
 
@@ -150,8 +150,8 @@ applies: `-m kangaroo` or `-m bsgs` stops with `puzzle 71 has no known public ke
 2^16 to 2^188 keys (puzzles 190 and above are refused with a message; the exponents of its walkers are 192-bit numbers); a range too
 large for BSGS ends with `: use -m kangaroo`.
 
-The BSGS table takes about 5.7 bytes per baby step (cells of 4 bytes, 70 % of them in use); `--bsgs-entries` counts baby steps, not
-bytes. `--table FILE` reads the table from FILE or, when there is no such file, builds it and saves it there: the table does not
+The BSGS table takes about 5.7 bytes per baby step (cells of 4 bytes, 70 % of them in use); `--baby-steps` (older name
+`--bsgs-entries`) counts baby steps, not bytes. `--table FILE` reads the table from FILE or, when there is no such file, builds it and saves it there: the table does not
 depend on the target, so it serves any public key in a range of the same size. Which versions read which files:
 [`RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RELEASING.md#compatibility-of-the-files-between-versions).
 
@@ -164,7 +164,8 @@ campaigns/NAME/
   lock            the lock that keeps two processes off the same campaign
   state.dat       linear, BSGS: what was searched so far, with a checksum (state.dat.bak: the one before)
   dp.bin          kangaroo: the distinguished points found so far
-  herd.bin        kangaroo: where every walker stood when the run stopped; the next run of this computer continues from there
+  herd.bin        kangaroo: where every walker stood at the stop, or at the last snapshot (every 30 minutes); the next run of
+                  this computer continues from there
   session.txt     total time and number of sessions
   report.txt      the report, rewritten every minute (the first time 2 s after the start) and at the end
   status.json     the same for programs (with the time left and the probabilities)
@@ -181,10 +182,10 @@ The folder belongs to its user alone (mode 0700; on Windows an access list of th
 * **Stopping**: Ctrl-C, `kill` or closing the terminal (SIGHUP; ignored under `nohup`). The state is saved, and a kangaroo saves
   its walkers (the log says `stopping: saving the state and the walkers`; reading back the walkers of a GPU can take seconds). A
   second Ctrl-C after half a second exits at once and loses at most the last minute of work; a kangaroo also loses the steps of
-  its walkers since their last distinguished points (section 9.2).
+  its walkers since the last snapshot of them, at most about 30 minutes (section 9.2).
 * **Resuming**: the same command. The lines printed at the stop give it (`hunt -p N`, or `hunt -c NAME`, with `-d` and, for a
   kangaroo, `--node`). What defines the search cannot change: with a `-s`, `-r`, `--step`, `-a`, `-k`, `-m`, `--part`,
-  `--chunk-bits`, `--bsgs-entries` or `--encrypt-pubkey` other than the campaign's, the program **refuses** with an error. The
+  `--block-bits`, `--baby-steps` or `--encrypt-pubkey` other than the campaign's, the program **refuses** with an error. The
   threads, the GPUs, the memory and the display may change at every start. A restart loses at most the work of the blocks in
   progress (a few seconds per worker). In BSGS the table is built again (a few minutes) unless you use `--table`.
 * **The name of a campaign** (without `-c`): `pN` for a whole puzzle; `pN-xxxxxxxx` or `custom-xxxxxxxx` for your own range, step or
@@ -312,11 +313,6 @@ variant stays unless another one is more than 1 % faster. The log says what was 
 `PZ_GPU_NK` takes to force it, for example `GPU[0]: linear kernel: window 512, register cap, code 262656: 850.00 M keys/s, +2.8%
 over window 256`.
 
-The tuning also measures how long a launch of the chosen kernel should be. A launch cannot be interrupted: a short one pays its
-fixed costs more often, a long one delays the stop, the check of a hit and the panel. The chosen variant is measured with launches
-of 0.15, 0.35, 0.7 and 1.4 s, and the shortest length within 1 % of the best is kept and saved next to the variant. With launches of
-1.4 s the panel still updates every second: the speed of a GPU is taken between the ends of its launches.
-
 The variants (window, walkers per thread, L2-sized herds) are listed in [`ALGORITHMS.md`](ALGORITHMS.md) section 5. On a **laptop**
 CPU and GPU share power and cooling: `bench --together` (section 7.9) finds how many CPU threads and which GPUs pay off.
 
@@ -333,9 +329,8 @@ update.
 to 9) and prints one table per kernel: for each variant the code that `PZ_GPU_HALF` or `PZ_GPU_NK` takes (`-` for the wide kangaroo
 herds, which no variable forces), its name, the rate of each turn (beyond 3 turns the least and the greatest), the median, the spread
 and the median against the default's. Under the table a line names the default variant, the saved one and the fastest, and another
-says what the rule of the tuning picks from these medians. A second table gives the rate of the variant in use with launches of each
-length, and marks the saved length and the chosen one. Nothing is saved unless `--retune` is given too. About two to three minutes
-per GPU.
+says what the rule of the tuning picks from these medians. Nothing is saved unless `--retune` is given too. About two to three
+minutes per GPU.
 
 ### 7.6 Automatic machine profile
 
@@ -489,11 +484,11 @@ computer B:  pzsolve hunt -p 71 -s 5f3a…(same)      --part 1/2
 ```
 * **The same on all**: puzzle or range, seed (`-s` or `--seed-file`: 64 hexadecimal digits or any text you choose; a new campaign with
   `--part` is refused without it, since each computer would draw its own seed and their shares would overlap and leave blocks that nobody
-  scans) and `--chunk-bits` (without it the block size depends only on the range and on the number of shares, so it is the same on
+  scans) and `--block-bits` (without it the block size depends only on the range and on the number of shares, so it is the same on
   computers that run the same version). **Different**: the shares.
 * **The split id**: at every start the log says `part Q/T, split id XXXXXXXX (every computer of the split must show this id)`, and
   `report.txt` and `where` say it too. It is a hash of what
-  the computers must share: the seed, the target, the range, `--step`, `--chunk-bits` and the number of shares (not the shares, nor the seed
+  the computers must share: the seed, the target, the range, `--step`, `--block-bits` and the number of shares (not the shares, nor the seed
   itself). Every computer of the split must show the same id: one that shows another has another seed or another block size, and its shares do
   not fit with the others; stop it and start its campaign again with the right options and another name (`-c`).
 * **Computers of different speeds**: give more shares to the faster one. With `pzsolve split 800M 120M` you get the proportional division
@@ -507,7 +502,7 @@ computer B:  pzsolve hunt -p 71 -s 5f3a…(same)      --part 1/2
 * **If a computer stops**, its shares stay stopped: restart its campaign or copy it elsewhere. **When the part ends** the
   program says so and stops; the key, if it is not in this part, is in one of the other shares.
 * Linear search only. The kangaroo has `--node` and `merge` (section 8.1); BSGS cannot be split.
-* At least as many blocks as shares are needed (a smaller `--chunk-bits` if the range is short).
+* At least as many blocks as shares are needed (a smaller `--block-bits` if the range is short).
 
 ## 9. Troubleshooting
 
@@ -538,12 +533,13 @@ If the computer goes to sleep or hibernates while a campaign is running:
   (`pzpeer run` does so).
 
 The state on disk is never at risk: every write is atomic and the checkpoint is every 60 s. The walkers of a kangaroo are saved in
-`herd.bin` when the campaign stops (Ctrl-C, `kill`, the closing of the terminal, the end of the input of `--stop-with-input`), and the next
-run continues from where they stood, also after starts that ended before their walkers moved (no compute device, an interrupted GPU
-self-test). A run that ends without stopping (a crash, `kill -9`, a power cut, a battery that runs out during the sleep, a second Ctrl-C)
-saves none; nor does a GPU whose device failed and was not recovered before the stop, even when the stop saves the other walkers (a
-device that is recovered starts a new herd, above, and saves that one). The next run starts those walkers from new points, and their steps since
-their last distinguished points are lost, about `walkers × 2^dp-bits` (ALGORITHMS.md section 4.7).
+`herd.bin` every 30 minutes and when the campaign stops (Ctrl-C, `kill`, the closing of the terminal, the end of the input of
+`--stop-with-input`), and the next run continues from where they stood, also after starts that ended before their walkers moved (no
+compute device, an interrupted GPU self-test). A run that ends without stopping (a crash, `kill -9`, a power cut, a battery that runs out
+during the sleep, a second Ctrl-C) loses the steps of its walkers since the last of those snapshots, at most about 30 minutes of work. A GPU
+whose device failed starts a new herd (above): the steps of the walkers of the old one since their last distinguished points are lost,
+about `walkers × 2^dp-bits` (ALGORITHMS.md section 4.7), and when the device is not recovered before the stop, the stop does not save
+its walkers.
 
 ### 9.3 Symptoms
 
@@ -557,14 +553,14 @@ their last distinguished points are lost, about `walkers × 2^dp-bits` (ALGORITH
 | `file … does not belong to this campaign` (`hunt`), `not a log of this campaign` (`merge`) | a `dp.bin` of another range or public key: for `hunt`, move it away |
 | `file … was written with another jump table (id …, this campaign: …)` | `dp.bin` of the same range written with another seed (or the setup of another computer): move it away to start the distinguished points again |
 | `file … was written by a newer version of pzsolve` | the `dp.bin` of the campaign comes from a later version: it is left as it is; use that version |
-| `the BSGS table needs … but only … of RAM are available` | too little RAM for the table of the campaign: free some memory, or start another campaign (`-c`) with a smaller `--bsgs-entries` or with `-m kangaroo` |
+| `the BSGS table needs … but only … of RAM are available` | too little RAM for the table of the campaign: free some memory, or start another campaign (`-c`) with a smaller `--baby-steps` or with `-m kangaroo` |
 | `table … is not usable: …` / `table header corrupted` | a `--table` file that was cut, or is not a table of this version: delete it, it is built again |
 | `self-test failed, device excluded` | faulty driver or wrong kernel compiler: update the driver; for an NVIDIA card the program also tries OpenCL; report the case |
 | `CUDA: the driver is too old for this PTX` | update the NVIDIA driver (525 or later), or set `PZ_GPU_API=opencl` |
 | `CUDA driver not found` (in `devices`) | normal without an NVIDIA card; with an NVIDIA card, reinstall the graphics driver |
 | `PZ_ISA=…: the CPU does not support this instruction set` | remove the variable `PZ_ISA` (the program chooses), or set `PZ_ISA=baseline` |
 | `NAME=TEXT ignored (…)` | an environment variable has a value the program cannot use and is ignored: correct or remove it (section 7.10) |
-| `distinguished-point table full (RAM limit): halving the density of stored points` | not an error: where the memory sets dp-bits it happens in about one run in five with a `--mem` that is a power of two in GiB, more often with other limits (ALGORITHMS.md section 4.4). The search continues and sees the collision a little later; a larger `--mem` helps only if the machine has the RAM |
+| `distinguished-point table full (RAM limit): halving the density of stored points` | not an error: where the memory sets dp-bits it happens in about one run in five at most (ALGORITHMS.md section 4.4). The search continues and sees the collision a little later; a larger `--mem` helps only if the machine has the RAM |
 | very low speed | check `devices` (how many lanes/GPUs are used) and that no other process is running |
 | slow first BSGS run | the freshly allocated RAM is "touched" for the first time (on some virtual machines this costs seconds per GiB) |
 

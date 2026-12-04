@@ -48,7 +48,7 @@ MEET=()
 if [ -n "${PZ_E2E_MEET:-}" ]; then
     BT=$((${PZ_E2E_PORT:-30000} + 800))
     python3 tests/peer/bt_table.py $BT > "$DIR/table.log" 2>&1 &
-    MEET=(--bt-router 127.0.0.1:$BT)
+    MEET=(--bt-node 127.0.0.1:$BT)
 fi
 if [ -n "${PZ_E2E_LIGHT:-}" ]; then
     EP=$((${PZ_E2E_PORT:-30000} + 900))

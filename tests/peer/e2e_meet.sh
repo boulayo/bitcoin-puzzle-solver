@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Leonardo Boulay
-# Three nodes that are given no address of each other: a network file without entry lines, no --peer. Each announces itself in a table
+# Three nodes that are given no address of each other: a network file without entry lines, no --contact. Each announces itself in a table
 # like that of BitTorrent (tests/peer/bt_table.py, one node on the loopback) and finds the others there. It passes when every node has
 # the two others as contacts.
 # Usage: tests/peer/e2e_meet.sh    (build/pzpeer built; PZ_E2E_PORT: another base port; PZPEER: another pzpeer, as a command:
@@ -19,7 +19,7 @@ printf 'net=meet\npuzzle=0\npubkey=%s\nrange=200000000000000:3ffffffffffffff\nju
 sleep 1
 for i in 1 2 3; do
     $PEER node --network "$DIR/net.txt" --dir "$DIR/n$i" \
-        --listen $((PORT + i)) --no-portmap --bt-router 127.0.0.1:$PORT --verbose > "$DIR/n$i.log" 2>&1 &
+        --listen $((PORT + i)) --no-portmap --bt-node 127.0.0.1:$PORT --verbose > "$DIR/n$i.log" 2>&1 &
     sleep 3
 done
 for wait in $(seq 1 150); do                                   # a node alone looks again every two minutes

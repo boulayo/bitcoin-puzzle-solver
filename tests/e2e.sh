@@ -121,7 +121,8 @@ grep -q "stopping: saving the state and the walkers (Ctrl-C again quits without 
   && ok "a stop says that it saves the walkers, and herd.bin is written" || bad "stop of a kangaroo: $(tail -3 <<<"$OUT")"
 grep -q "^  pzsolve hunt -c kherd -d $DIR --node 2\$" <<<"$OUT" && ok "the line that says how to resume has --node 2" || bad "resume line: $(grep -A1 resume <<<"$OUT")"
 # a start that ends after it saved its session number, before its walkers moved: a dp.bin of another jump table stops it
-cp "$DIR/kherd/dp.bin" "$DIR/kherd.dp"; printf '\377' | dd of="$DIR/kherd/dp.bin" bs=1 seek=38 conv=notrunc 2>/dev/null
+cp "$DIR/kherd/dp.bin" "$DIR/kherd.dp"; B=$(od -An -tu1 -j38 -N1 "$DIR/kherd/dp.bin")   # the first byte of the jump table id, one bit flipped
+printf "\\$(printf %o $((B ^ 1)))" | dd of="$DIR/kherd/dp.bin" bs=1 seek=38 conv=notrunc 2>/dev/null
 OUT=$($BIN hunt "${KW[@]}" --node 2 2>&1); RC=$?
 mv "$DIR/kherd.dp" "$DIR/kherd/dp.bin"
 [ $RC = 2 ] && grep -q "cannot use the distinguished-point file" <<<"$OUT" && [ -s "$DIR/kherd/herd.bin" ] \
@@ -130,6 +131,20 @@ OUT=$(run_until 'running "$DIR/kherd"' $BIN hunt "${KW[@]}" --node 2 2>&1)
 grep -q "4,096 walkers of the last run continue from where they stopped" <<<"$OUT" && ok "the start after it takes the walkers back" || bad "walkers after a failed start: $(grep -i walkers <<<"$OUT")"
 OUT=$(run_until 'running "$DIR/kherd"' $BIN hunt "${KW[@]}" 2>&1)
 grep -q "holds the walkers of --node 2, and this run is --node 0" <<<"$OUT" && ok "a resume that forgot its --node is told" || bad "--node forgotten: $(grep -i walkers <<<"$OUT")"
+
+echo "== kangaroo: the snapshot of the walkers (every 30 checkpoints) is what an end without a stop (kill -9) leaves to the next start"
+KS=(-p 80 -a "$A" -k "$PUB" -m kangaroo --dp-bits 12 --mem 0.05 -c ksnap -d "$DIR" --ui log --no-gpu -t 1)
+# a checkpoint every second: the snapshot opens at the 30th and is written at the next one
+PZ_TEST_CHECKPOINT_INTERVAL=1 $BIN hunt "${KS[@]}" >/dev/null 2>&1 & KP=$!
+wait_for '[ -s "$DIR/ksnap/herd.bin" ]'; kill -9 $KP 2>/dev/null; wait $KP 2>/dev/null
+SZ=$(stat -c %s "$DIR/ksnap/herd.bin" 2>/dev/null || echo 0)
+[ "$SZ" = $((28 + 26 * 4096)) ] && grep -q "kangaroo: 4,096 walkers saved to $DIR/ksnap/herd.bin" "$DIR/ksnap/log.txt" \
+  && ok "a run killed past a snapshot leaves herd.bin with its 4,096 walkers" || bad "snapshot: herd.bin of $SZ bytes, $(grep -c 'walkers saved' "$DIR/ksnap/log.txt") saves in the log"
+rm -f "$DIR/ksnap/report.txt"; cp "$DIR/ksnap/herd.bin" "$DIR/ksnap.herd"   # the report of the killed run still says RUNNING
+$BIN hunt "${KS[@]}" >"$DIR/ksnap.out" 2>&1 & KP=$!
+wait_for 'running "$DIR/ksnap"'; kill -9 $KP 2>/dev/null; wait $KP 2>/dev/null
+grep -q "4,096 walkers of the last run continue from where they stopped" "$DIR/ksnap.out" && cmp -s "$DIR/ksnap/herd.bin" "$DIR/ksnap.herd" \
+  && ok "the next start takes them back, and the file stays as it is while they walk" || bad "after the snapshot: $(grep -i walkers "$DIR/ksnap.out")"
 
 echo "== kangaroo: a file size limit (ulimit -f) fails the writes of dp.bin, which is handled like a full disk; it does not kill the program"
 K=$(rndkey 80 8080); PUB=$(field $K pub); A=$(field $K addr)   # a range the key cannot be found in within minutes; a flood of points reaches the limit at once
@@ -144,7 +159,7 @@ RC=$(sed -n 's/^rc=//p' "$DIR/xfsz.out")
 echo "== kangaroo: a tiny --dp-bits on puzzle 140 (the table is sized by the memory limit; the number of points expected does not fit in 64 bits)"
 rm -rf "$DIR/k140"
 run_until 'grep -q "dp-bits 2, table" "$DIR/k140/log.txt" 2>/dev/null' $BIN hunt -p 140 --dp-bits 2 --mem 0.05 -c k140 -d "$DIR" --ui log --no-gpu -t 1 >"$DIR/k140.out" 2>&1
-grep -q "dp-bits 2, table 32.00 MiB (max 51.20 MiB)" "$DIR/k140/log.txt" && ok "puzzle 140 with --dp-bits 2: table of 32 MiB under a limit of 51.2 MiB" \
+grep -q "dp-bits 2, table 51.20 MiB (max 51.20 MiB)" "$DIR/k140/log.txt" && ok "puzzle 140 with --dp-bits 2: the table takes the whole limit of 51.2 MiB" \
   || bad "puzzle 140 with --dp-bits 2: $(grep -o 'table [0-9.]* [KMG]iB (max [0-9.]* [KMG]iB)' "$DIR/k140/log.txt" | head -1)"
 
 echo "== custom intervals (size not a power of two)"
@@ -217,7 +232,7 @@ $BIN hunt -p 48 -m bsgs --table "$DIR/trunc.tbl" -c bst3 -d "$DIR" --ui log -q -
 rm -rf "$DIR/bsr"
 # each run is stopped once the giant steps have started (the first report); the state is written at the stop. The public key is of
 # a key outside the range ($NK): the visit order is random, and the key of puzzle 60 would be found in the first seconds once in 150 runs
-run_until 'running "$DIR/bsr"' $BIN hunt -p 60 -k "$(field 0x$NK pub)" -m bsgs --bsgs-entries 3000000 -c bsr -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
+run_until 'running "$DIR/bsr"' $BIN hunt -p 60 -k "$(field 0x$NK pub)" -m bsgs --baby-steps 3000000 -c bsr -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
 [ -s "$DIR/bsr/state.dat" ] && ok "BSGS checkpoint written" || bad "BSGS checkpoint missing"
 run_until 'running "$DIR/bsr"' $BIN hunt -c bsr -d "$DIR" --ui log --no-gpu >"$DIR/bsr.out" 2>&1
 SES=$(awk -F= '$1=="sessions"{print $2}' "$DIR/bsr/session.txt")
@@ -227,7 +242,7 @@ OUT=$($BIN hunt -c bsr -d "$DIR" --no-cpu --ui log 2>&1); RC=$?
 [ $RC -eq 2 ] && echo "$OUT" | grep -q "drop --no-cpu" && tail -n 1 "$DIR/bsr/log.txt" | grep -q -E '^[0-9-]+ [0-9:]+ \[ERROR\] bsgs mode uses the CPU and RAM .*drop --no-cpu$' \
   && ok "a refused resume (BSGS with --no-cpu): the error is the last line of log.txt" || bad "fatal error not in log.txt (rc=$RC): $(tail -n 1 "$DIR/bsr/log.txt")"
 # a session stopped while the table is built has no speed of the search: the report gives no time left made from the speed of the table
-run_until 'grep -q "building the table" "$DIR/bstop/log.txt" 2>/dev/null' $BIN hunt -p 62 -m bsgs --bsgs-entries 400000000 -c bstop -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
+run_until 'grep -q "building the table" "$DIR/bstop/log.txt" 2>/dev/null' $BIN hunt -p 62 -m bsgs --baby-steps 400000000 -c bstop -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
 grep -q "^Time left: *unknown (no speed was measured)" "$DIR/bstop/report.txt" && grep -q '"rate_per_second": 0.0,' "$DIR/bstop/status.json" && grep -q '"eta_seconds_50": null,' "$DIR/bstop/status.json" \
   && ok "BSGS stopped in the table phase: no speed and no time left in the reports" || bad "BSGS stopped in the table phase: $(grep -E '^(Speed|Time left)' "$DIR/bstop/report.txt" | oneline)"
 # 'where' on a BSGS campaign: the step of a key a quarter and three quarters into the range are different, in order, and below the number of steps
@@ -310,13 +325,13 @@ $BIN hunt -r 1:fffff -a "$A" --part 0/2 -s split -c xp -d "$DIR" --ui log -q --n
 # a computer of a split without -s would draw its own order of the blocks: its share and the others' would overlap and leave gaps
 $BIN hunt -r 1:fffff -a "$A" --part 1/2 -c xq -d "$DIR" --ui log -q --no-gpu >"$DIR/xq.out" 2>&1; RC=$?
 [ $RC -eq 2 ] && [ ! -e "$DIR/xq" ] && grep -q "part needs -s" "$DIR/xq.out" && ok "a new share of a split without -s: refused, nothing created" || bad "share without -s: exit status $RC"
-# the split id: the same on every computer of a split, another one with another --chunk-bits; the seed of a file and of the standard input is
-# the seed of -s (the first line only), and another one on resume is refused
+# the split id: the same on every computer of a split, another one with another --block-bits (given here by its older name, --chunk-bits);
+# the seed of a file and of the standard input is the seed of -s (the first line only), and another one on resume is refused
 splitid() { sed -n 's/^Part: .*split id \([0-9a-f]*\)$/\1/p' "$DIR/$1/report.txt" 2>/dev/null; }
 $BIN hunt -r 1:fffff -a "$A" --part 1/2 -s split -c xp1 -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
 $BIN hunt -r 1:fffff -a "$A" --part 1/2 -s split --chunk-bits 20 -c xp2 -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
 [ -n "$(splitid xp)" ] && [ "$(splitid xp)" = "$(splitid xp1)" ] && [ -n "$(splitid xp2)" ] && [ "$(splitid xp2)" != "$(splitid xp)" ] &&
-  grep -q "split id $(splitid xp)" "$DIR/xp1/log.txt" && ok "split id: the same on both shares of a split, another with another --chunk-bits" ||
+  grep -q "split id $(splitid xp)" "$DIR/xp1/log.txt" && ok "split id: the same on both shares of a split, another with another --block-bits" ||
   bad "split id: '$(splitid xp)' '$(splitid xp1)' '$(splitid xp2)'"
 printf 'split\n' > "$DIR/seed.txt"
 $BIN hunt -r 1:fffff -a "$A" --part 1/2 --seed-file "$DIR/seed.txt" -c xp3 -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
@@ -452,7 +467,7 @@ for kopts in "-m kangaroo" "-m auto"; do
 done
 
 echo "== invalid options: clear error and no half-created campaign left behind"
-for bad_opts in "-t 0" "-t 12abc" "-p 40x" "--mem abc" "--chunk-bits 99" "--dp-bits -1" "--bsgs-entries 0" "--no-cpu --no-gpu" "-c ../x" "-c .hidden" "-c con" "-c NUL" "-c com1" "-c LPT9.txt" "-c aux.x" "-c trailing." "--ui fancy" "-m fancy" "--chunk-bits 10" "--gpu 99" "--gpu 0,," "--gpu ''" "71" "-m bsgs --no-cpu" "-m bsgs --table /nonexistent_dir/x.tbl" "-m bsgs --mem 0.0001 --bsgs-entries 1000000" "-m bsgs --bsgs-entries 900000000000" "-m linear --node 3" "-m kangaroo --near" "-m linear --dp-bits 12" "-m bsgs --dp-bits 12" "-m linear --bsgs-entries 1000" "-m kangaroo --bsgs-entries 1000" "--retune --limit 50"; do
+for bad_opts in "-t 0" "-t 12abc" "-p 40x" "--mem abc" "--block-bits 99" "--dp-bits -1" "--baby-steps 0" "--no-cpu --no-gpu" "-c ../x" "-c .hidden" "-c con" "-c NUL" "-c com1" "-c LPT9.txt" "-c aux.x" "-c trailing." "--ui fancy" "-m fancy" "--block-bits 10" "--gpu 99" "--gpu 0,," "--gpu ''" "71" "-m bsgs --no-cpu" "-m bsgs --table /nonexistent_dir/x.tbl" "-m bsgs --mem 0.0001 --baby-steps 1000000" "-m bsgs --baby-steps 900000000000" "-m linear --node 3" "-m kangaroo --near" "-m linear --dp-bits 12" "-m bsgs --dp-bits 12" "-m linear --baby-steps 1000" "-m kangaroo --baby-steps 1000" "--retune --limit 50"; do
   rm -rf "$DIR/opt"
   $BIN hunt -p 40 $bad_opts -d "$DIR/opt" -q >/dev/null 2>&1 && bad "options '$bad_opts' accepted" || { [ ! -e "$DIR/opt" ] || [ -z "$(ls -A "$DIR/opt" 2>/dev/null)" ] && ok "options '$bad_opts' rejected without leaving files" || bad "options '$bad_opts' left a campaign behind"; }
 done
@@ -507,7 +522,7 @@ $BIN hunt -r 0001:FFFF -c rg -d "$DIR/rg" -q --no-gpu >/dev/null 2>&1 && ok "-r 
 echo "== resume: options that conflict with the existing campaign"
 rm -rf "$DIR/rc"
 run_until 'running "$DIR/rc/p71"' $BIN hunt -p 71 -d "$DIR/rc" --ui log -q --no-gpu >/dev/null 2>&1
-for conflict in "-s somethingelse" "--chunk-bits 20" "-m kangaroo" "-m bsgs" "-r 400000000000000000:5fffffffffffffffff" "-a 1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"; do
+for conflict in "-s somethingelse" "--block-bits 20" "-m kangaroo" "-m bsgs" "-r 400000000000000000:5fffffffffffffffff" "-a 1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"; do
   OUT=$(run_until 'running "$DIR/rc/p71"' $BIN hunt -c p71 -p 71 $conflict -d "$DIR/rc" --ui log --no-gpu 2>&1; echo "rc=$RC"); RC=${OUT##*rc=}
   [ "$RC" != 0 ] && echo "$OUT" | grep -q "ERROR" && ok "resume with '$conflict' rejected" || bad "resume with '$conflict' accepted (rc=$RC)"
 done
@@ -517,17 +532,17 @@ echo "== resume with the command that created the campaign, also when an option 
 rm -rf "$DIR/cb"; A1=1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH
 # a range of 2^18 keys is smaller than a block of 2^30: the campaign gets blocks of its own size, and the same command must resume it
 for i in 1 2; do
-  OUT=$($BIN hunt -r 100000000000:10000003ffff -a $A1 --chunk-bits 30 -c cb -d "$DIR/cb" --ui log --no-gpu -t 1 2>&1); RC=$?
-  [ $RC -eq 1 ] && ok "--chunk-bits 30 on a range of 2^18 keys: run $i (exit status 1: covered without the key)" || bad "--chunk-bits 30 on a small range, run $i: rc=$RC $(echo "$OUT" | grep ERROR)"
+  OUT=$($BIN hunt -r 100000000000:10000003ffff -a $A1 --block-bits 30 -c cb -d "$DIR/cb" --ui log --no-gpu -t 1 2>&1); RC=$?
+  [ $RC -eq 1 ] && ok "--block-bits 30 on a range of 2^18 keys: run $i (exit status 1: covered without the key)" || bad "--block-bits 30 on a small range, run $i: rc=$RC $(echo "$OUT" | grep ERROR)"
 done
 grep -q '^chunk_bits=18$' "$DIR/cb/cb/campaign.conf" && ok "the campaign has blocks of 2^18 keys" || bad "chunk_bits: $(grep chunk_bits "$DIR/cb/cb/campaign.conf")"
-# a table file that exists decides the size of the table, whatever --bsgs-entries says: the same command resumes the campaign
+# a table file that exists decides the size of the table, whatever --baby-steps says: the same command resumes the campaign
 for i in 1 2; do
-  OUT=$($BIN hunt -p 47 -m bsgs --table "$DIR/t.tbl" --bsgs-entries 777 -c bst4 -d "$DIR" --ui log --no-gpu 2>&1); RC=$?
-  [ $RC -eq 0 ] && ok "--table and --bsgs-entries together: run $i" || bad "--table with --bsgs-entries, run $i: rc=$RC $(echo "$OUT" | grep ERROR)"
+  OUT=$($BIN hunt -p 47 -m bsgs --table "$DIR/t.tbl" --baby-steps 777 -c bst4 -d "$DIR" --ui log --no-gpu 2>&1); RC=$?
+  [ $RC -eq 0 ] && ok "--table and --baby-steps together: run $i" || bad "--table with --baby-steps, run $i: rc=$RC $(echo "$OUT" | grep ERROR)"
 done
-OUT=$($BIN hunt -c bst4 -d "$DIR" --bsgs-entries 777 --ui log --no-gpu 2>&1); RC=$?
-[ $RC -ne 0 ] && echo "$OUT" | grep -q "bsgs-entries cannot be changed" && ok "--bsgs-entries alone cannot change the table of the campaign" || bad "--bsgs-entries 777 without the table on resume: rc=$RC"
+OUT=$($BIN hunt -c bst4 -d "$DIR" --baby-steps 777 --ui log --no-gpu 2>&1); RC=$?
+[ $RC -ne 0 ] && echo "$OUT" | grep -q "baby-steps cannot be changed" && ok "--baby-steps alone cannot change the table of the campaign" || bad "--baby-steps 777 without the table on resume: rc=$RC"
 
 echo "== sub-interval of a puzzle: same command = same campaign"
 rm -rf "$DIR/sub"

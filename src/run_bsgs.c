@@ -220,7 +220,7 @@ void run_bsgs_check(const campaign_cfg *cfg, const sysinfo_t *sys, bool use_cpu,
     if (!have_table) {
         if ((double)bytes > 0.95 * (double)sys->mem_avail)
             pz_die("the BSGS table needs %s but only %s of RAM are available: free some memory, or start another campaign (-c) with fewer "
-                   "baby steps (--bsgs-entries) or with -m kangaroo", mb, ma);
+                   "baby steps (--baby-steps) or with -m kangaroo", mb, ma);
         if (mem_limit && bytes > mem_limit)
             pz_die("the BSGS table needs %s, above the --mem limit given", mb);
     } else if ((double)bytes > 0.95 * (double)sys->mem_avail) {

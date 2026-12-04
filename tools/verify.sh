@@ -339,7 +339,7 @@ step "several computers on one linear search (--part), --limit"
 # several computers on one linear search (--part): the shares tile the search order, so exactly one of the two finds the key and the
 # other scans its half to the end; the share belongs to the campaign (resuming with another one is refused, resuming without keeps it)
 PS=$(python3 -c "print('cd'*32)"); PD="$T/parts"
-for part in 0/2 1/2; do build/pzsolve hunt -p 26 -a "$A" -m linear -c "q${part%/*}" -d "$PD" -s "$PS" --chunk-bits 20 --part "$part" --no-gpu -t 2 --ui log -q >/dev/null 2>&1; done
+for part in 0/2 1/2; do build/pzsolve hunt -p 26 -a "$A" -m linear -c "q${part%/*}" -d "$PD" -s "$PS" --block-bits 20 --part "$part" --no-gpu -t 2 --ui log -q >/dev/null 2>&1; done
 nf=0; for c in q0 q1; do [ -f "$PD/$c/FOUND.txt" ] && nf=$((nf+1)); done
 if [ "$nf" = 1 ] && { check_found "$PD/q0" "$K" || check_found "$PD/q1" "$K"; }; then echo "  OK --part 0/2 and 1/2: only one finds the key"; else echo "  FAIL --part: the key was not found by exactly one of the two parts"; fail=$((fail+1)); fi
 NF=$([ -f "$PD/q0/FOUND.txt" ] && echo q1 || echo q0)
@@ -416,8 +416,8 @@ check_found "$T/a7/a" "$KK" && echo "  OK bsgs with table from file (ASan)" || {
 rm -rf "$T/a3"; PZ_TEST_DP_CAP=64 run build/asan/pzsolve hunt -p 44 -a "$KA" -k "$KP" -m kangaroo -c a -d "$T/a3" --ui log -q --no-gpu --mem 0.002 --dp-bits 3
 check_found "$T/a3/a" "$KK" && echo "  OK kangaroo with a tiny table (growth + density reduction)" || { echo "  FAIL kangaroo tiny table"; fail=$((fail+1)); }
 # the table of a huge interval with a tiny --dp-bits: the number of points expected does not fit in 64 bits (float-cast-overflow)
-rm -rf "$T/a8"; run_until 'grep -q "table 32.00 MiB" "$T/a8/a/log.txt" 2>/dev/null' build/asan/pzsolve hunt -p 140 --dp-bits 2 --mem 0.05 -c a -d "$T/a8" --ui log -q --no-gpu -t 1 >"$T/a8.out" 2>&1
-! grep -q "runtime error" "$T/a8.out" && grep -q "table 32.00 MiB (max 51.20 MiB)" "$T/a8/a/log.txt" && echo "  OK kangaroo, puzzle 140 with --dp-bits 2 (ASan/UBSan)" || { echo "  FAIL kangaroo, puzzle 140 with --dp-bits 2 (ASan/UBSan)"; fail=$((fail+1)); }
+rm -rf "$T/a8"; run_until 'grep -q "table 51.20 MiB" "$T/a8/a/log.txt" 2>/dev/null' build/asan/pzsolve hunt -p 140 --dp-bits 2 --mem 0.05 -c a -d "$T/a8" --ui log -q --no-gpu -t 1 >"$T/a8.out" 2>&1
+! grep -q "runtime error" "$T/a8.out" && grep -q "table 51.20 MiB (max 51.20 MiB)" "$T/a8/a/log.txt" && echo "  OK kangaroo, puzzle 140 with --dp-bits 2 (ASan/UBSan)" || { echo "  FAIL kangaroo, puzzle 140 with --dp-bits 2 (ASan/UBSan)"; fail=$((fail+1)); }
 }
 
 # ASan/UBSan: the OpenCL path (pocl when it is installed) and the CUDA path (simulated driver)

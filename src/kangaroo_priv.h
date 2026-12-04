@@ -132,7 +132,7 @@ typedef struct kang_state {
     int K_total;
     /* DP table */
     dp_ent *tab;
-    u64 cap, mask;
+    u64 cap;                     /* entries: any number (slot_of) */
     u64 count;
     dp_rec *spill;               /* the records of the entries that are in no log (KANG_REF_SPILL), under mu; they count against the memory limit */
     u64 nspill, capspill;
@@ -180,11 +180,14 @@ typedef struct kang_state {
      * wait for the lock (a pause of 15 s in its loop reads as a suspension of the system). Written under mu, read without. */
     _Atomic u64 count_mirror, cap_mirror;
     _Atomic unsigned thin_mirror;
-    /* The herd across stops (herd.bin): the walkers of the last run, taken by the workers that start, and those of this run, kept when
-     * it stops. Under hmu. */
+    /* The herd across stops (herd.bin): the walkers of the last run, taken by the workers that start, and those of this run, put by the
+     * workers into a snapshot or as they end. Under hmu; herd_epoch is written under it and read without. */
     pthread_mutex_t hmu;
     struct kang_hrec *hin, *hout;  /* hin: by group, gn[g] of group g from gfirst[g], of which gnext[g] are taken */
     size_t nhin, nhout, caphout, gfirst[KANG_GRP_MAX], gn[KANG_GRP_MAX], gnext[KANG_GRP_MAX];
+    unsigned herd_ckpts;           /* checkpoints of the running search so far */
+    bool herd_snap;                /* a snapshot is open: hout holds the walkers of the workers that put them into it */
+    _Atomic unsigned herd_epoch;   /* the number of the last snapshot opened */
 } kang_state;
 
 /* per-worker (CPU or host-side GPU) kangaroo herd */
@@ -217,15 +220,22 @@ typedef struct kang_worker {
     void (*vsync)(struct kang_worker *);   /* copies the vector coordinates back to x / y */
 } kang_worker;
 
-/* The herd across stops (docs/ALGORITHMS.md 4.7): when a run stops, every walker's distance, sign and group go to herd.bin in the
- * campaign folder, and the next run takes them back: its point is d*G + sigma*c*Q', and it walks on from there. Without it a stop throws
- * away every walker's steps since its last distinguished point, K * 2^dp steps on average, which with many walkers and many zero bits is
- * most of the work. The file tells the jump table it was made with and the --node of its computer: with a file of another table or
- * another computer the walkers start from new points. It is removed while its walkers walk (kang_herd_load). */
+/* The herd across stops (docs/ALGORITHMS.md 4.7): every walker's distance, sign and group go to herd.bin in the campaign folder every
+ * KANG_HERD_EVERY checkpoints (30 minutes) and when the run stops, and the next run takes them back: its point is d*G + sigma*c*Q', and it
+ * walks on from there. Without it the end of a run throws away every walker's steps since its last distinguished point, K * 2^dp steps on
+ * average, which with many walkers and many zero bits is most of the work; with it an end without a stop (a crash, a kill, a power cut)
+ * loses the steps since the last snapshot. The file tells the jump table it was made with and the --node of its computer: with a file of
+ * another table or another computer the walkers start from new points. */
+#define KANG_HERD_EVERY 30
 void kang_herd_load(kang_state *ks);
 void kang_herd_start(kang_state *ks, kang_worker *w, int nthreads, u64 stream);   /* the saved walkers first, new starts for the rest */
-void kang_herd_put(kang_state *ks, kang_worker *w);                                /* the walkers of w, to be saved */
-void kang_herd_save(kang_state *ks);                                               /* at the end of the run: herd.bin (removed once solved) */
+/* The walkers of w, to be saved. Between two rounds, with *snap the number of the last snapshot the worker put them into: into the open
+ * snapshot when it is another one (otherwise nothing). As the worker ends, with snap NULL: the first such put drops an open snapshot. */
+void kang_herd_put(kang_state *ks, kang_worker *w, unsigned *snap);
+/* Whether a snapshot opened since snapshot `snap`: one load, for the loop of the workers. */
+static inline bool kang_herd_due(kang_state *ks, unsigned snap) { return atomic_load_explicit(&ks->herd_epoch, memory_order_relaxed) != snap; }
+void kang_herd_checkpoint(kang_state *ks);   /* at a checkpoint of the running search, once dp.bin is on the disk: the snapshots */
+void kang_herd_save(kang_state *ks);         /* at the end of the run: herd.bin (removed once solved) */
 
 /* Fruitless cycles. The walk on classes {P, -P} falls into short cycles that never reach a distinguished point:
  * 2-cycles (about 1 step in 2R) are avoided by the prev2 rule, but 4-, 6-, ... cycles remain, about one every 4 R^2

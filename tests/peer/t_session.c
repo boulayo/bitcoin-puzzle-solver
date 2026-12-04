@@ -57,28 +57,6 @@ static void add_utxo(const uint8_t txid[32], uint32_t vout, uint64_t value, cons
     u->vout = vout, u->value = value, u->spk_len = len, u->height = height, u->spent = false, u->rate = 0;
 }
 
-/* the fee of a transaction of the chain, from what it spent and what it made */
-static uint64_t fee_of(const uint8_t id[32])
-{
-    uint64_t in = 0, out = 0;
-    for (int i = 0; i < chain.n; i++) {
-        if (chain.u[i].spent && !memcmp(chain.u[i].by, id, 32)) in += chain.u[i].value;
-        if (!memcmp(chain.u[i].txid, id, 32)) out += chain.u[i].value;
-    }
-    return in - out;
-}
-
-/* a transaction of the mempool replaced: its coins unspent again, its outputs gone */
-static void drop(const uint8_t id[32])
-{
-    uint8_t gone[32];
-    memcpy(gone, id, 32);                                       /* id may be in the array, which moves */
-    for (int i = 0; i < chain.n; i++) {
-        if (chain.u[i].spent && !memcmp(chain.u[i].by, gone, 32)) chain.u[i].spent = false;
-        if (!memcmp(chain.u[i].txid, gone, 32)) chain.u[i--] = chain.u[--chain.n];
-    }
-}
-
 /* the coin of the case "an old copy of the first is mined": the transaction that spends it is renamed as soon as it is taken, as an old
  * copy of it (the same outputs, other signatures, so another txid) would be mined in its place */
 static const uint8_t *g_copy;
@@ -99,10 +77,6 @@ static bool ch_take(const btc_tx *tx)
         }
         for (size_t i = 0; i < tx->n_out; i++) out += tx->out[i].value;
         ok = ok && out <= in;
-        for (size_t i = 0; i < tx->n_in && ok; i++) {          /* a spend in the mempool at a lower fee is replaced, as Bitcoin Core 28 does */
-            const utxo *u = find(tx->in[i].prev_txid, tx->in[i].prev_vout), *by = u && u->spent ? find(u->by, 0) : NULL;
-            if (by && !by->height && fee_of(u->by) < in - out) drop(u->by);
-        }
         for (size_t i = 0; i < tx->n_in && ok; i++) {
             const utxo *u = find(tx->in[i].prev_txid, tx->in[i].prev_vout);
             ok = u && !u->spent;
@@ -580,9 +554,9 @@ typedef struct {
     bool unproved;                    /* the session ends before the proofs */
     int lost_heights;                 /* answers about the height each chain loses at first */
     unsigned limit[2];                /* failures already counted on the network by home 0, and for the pair by home 1 */
-    bool limit_old;                   /* those on the network were counted from 31 days ago: they are forgotten */
+    bool limit_old;                   /* those on the network, and the payouts, were counted from 31 days ago: they are forgotten */
     unsigned limit_ever;              /* failures already counted by home 0 on the network in all, which are never forgotten */
-    unsigned pays;                    /* payouts that did not pay already counted by home 0 on the network in all, never forgotten */
+    unsigned pays;                    /* payouts that did not pay already counted by home 0 on the network in 30 days */
     unsigned fails_F, fails_S;        /* the failed signings F and S count in the case */
     const char *bin[2];               /* the pzsign of each home (NULL: the real one) */
     const char *why;                  /* in the reason of both homes, when not NULL */
@@ -614,8 +588,8 @@ typedef struct {
     bool behind;                      /* a coin of half a BTC came to the puzzle address that home 0's chain does not show yet */
     bool tiny_dust;                   /* F's coin key holds a tiny coin of an earlier try and 15 coins of dust, each output 1 of a
                                        * transaction whose output 0 is spent in a block */
-    bool bump;                        /* the chain takes no rate below 50 sat/vB once the first is in a block: the second waits; a later
-                                       * session, at twice an estimate of 30, signs it again */
+    bool rise;                        /* the chain takes no rate below 50 sat/vB once the first is in a block, until the later session:
+                                       * the second waits */
     bool memory;                      /* only on the chain in memory, not on a node */
 } tcase;
 
@@ -811,7 +785,7 @@ static void run_case(const tcase *tc, const char *bin)
         if (!i && tc->limit[0]) add_line(limpath[0], net.fp, tc->limit[0], (long long)time(NULL) - (tc->limit_old ? 31 * 86400LL : 0));
         if (i && tc->limit[1]) add_line(limpath[1], own, tc->limit[1], 0);
         if (!i && tc->limit_ever) add_line(limpath[0], ever[0], tc->limit_ever, 0);
-        if (!i && tc->pays) add_line(limpath[0], pays[0], tc->pays, 0);
+        if (!i && tc->pays) add_line(limpath[0], pays[0], tc->pays, (long long)time(NULL) - (tc->limit_old ? 31 * 86400LL : 0));
     }
     uint8_t behind[32];
     char bl[128];
@@ -854,12 +828,12 @@ static void run_case(const tcase *tc, const char *bin)
     }
     e[S_home].last_b = tc->s_last, e[F_home].last_b = tc->f_last;
     pthread_t th[2], ot;
-    other_arg oa = {coin_txid, puzzle_spk, k, false, tc->bump, tc->reorg};
-    if (tc->other || tc->bump || tc->reorg) pthread_create(&ot, NULL, other_pair, &oa);
+    other_arg oa = {coin_txid, puzzle_spk, k, false, tc->rise, tc->reorg};
+    if (tc->other || tc->rise || tc->reorg) pthread_create(&ot, NULL, other_pair, &oa);
     if (tc->copy) g_copy = coin_txid;
     for (int i = 0; i < 2; i++) pthread_create(&th[i], NULL, run_home, &h[i]);
     for (int i = 0; i < 2; i++) pthread_join(th[i], NULL);
-    if (tc->other || tc->bump || tc->reorg) atomic_store(&oa.done, true), pthread_join(ot, NULL);
+    if (tc->other || tc->rise || tc->reorg) atomic_store(&oa.done, true), pthread_join(ot, NULL);
     g_copy = NULL;
     q_drain(&q[0]), q_drain(&q[1]);
     static const char *const RES[] = {"paid", "cancelled", "failed", "nothing to pay"};
@@ -890,7 +864,7 @@ static void run_case(const tcase *tc, const char *bin)
         for (uint32_t j = 0; tc->dust && j < 12; j++) add_utxo(after, j, 9000, puzzle_spk, BTC_P2PKH_LEN, chain.tip);
         pthread_mutex_unlock(&chain.mu);
         if (tc->hold_again) e[S_home].last_b = LAST_DROPPED, e[S_home].plans = e[S_home].msgs = 0, chn[S_home].refuse = 1000;
-        if (tc->bump) chn[0].fee = chn[1].fee = 30000;
+        if (tc->rise) pthread_mutex_lock(&chain.mu), chain.mine_from = 0, pthread_mutex_unlock(&chain.mu);   /* the rates fall */
         for (int i = 0; i < 2; i++) pthread_create(&th[i], NULL, run_home, &h[i]);
         for (int i = 0; i < 2; i++) pthread_join(th[i], NULL);
         q_drain(&q[0]), q_drain(&q[1]);
@@ -900,7 +874,7 @@ static void run_case(const tcase *tc, const char *bin)
         memcpy(h[F_home].cfg.pay_spk, was, sizeof was);
     }
     pthread_mutex_lock(&chain.mu);
-    chain.mine_from = 0;                                        /* the second of the case bump, mined at last if it waits still */
+    chain.mine_from = 0;                                        /* every rate mined again: a case may end before its reorganization */
     pthread_mutex_unlock(&chain.mu);
     /* what the chain holds now */
     uint64_t pay[2], at_puzzle = balance(puzzle_spk);
@@ -954,7 +928,7 @@ static void run_case(const tcase *tc, const char *bin)
         CHECK(fails_of(limpath[i], ever[i]) == (i ? 0 : tc->limit_ever) + failed);
         /* a payout counts from a signed first transaction until it pays, for the point and the home */
         const unsigned tries = tc->expect == CANCEL || tc->expect == FIRST || tc->expect == OTHER || tc->expect == COINS || tc->expect == REORG;
-        CHECK(fails_of(limpath[i], paid_key) == tries && fails_of(limpath[i], pays[i]) == (i ? 0 : tc->pays) + tries);
+        CHECK(fails_of(limpath[i], paid_key) == tries && fails_of(limpath[i], pays[i]) == (i || tc->limit_old ? 0 : tc->pays) + tries);
         pthread_mutex_destroy(&lim[i].mu);
         remove(limpath[i]);
     }
@@ -1074,8 +1048,9 @@ int main(void)
         {.name = "limit of the network, 31 days later", .expect = PAYOUT, .limit = {10, 0}, .limit_old = true},
         /* the failures of a home on a network are also counted in total, under its identity: at 64 only a new home seed signs again */
         {.name = "limit of the home on the network reached", .expect = NOTHING, .limit_ever = 64, .why = "failed signings of this home on this network"},
-        /* and its payouts that did not pay: at 10 no more */
+        /* and its payouts that did not pay: at 10 in 30 days no more, and those of 31 days ago are forgotten */
         {.name = "limit of the payouts of the home reached", .expect = NOTHING, .pays = 10, .why = "payouts of this home on this network"},
+        {.name = "limit of the payouts of the home, 31 days later", .expect = PAYOUT, .pays = 10, .limit_old = true},
         /* a coin came to the address in a block that one home's chain does not have yet: both pay the coins they both see */
         {.name = "a chain a block behind the other", .expect = PAYOUT, .behind = true, .memory = true},
         /* dust at F's coin key, as output 1 of transactions whose output 0 is spent: F still takes back its tiny coin of an earlier try */
@@ -1120,9 +1095,9 @@ int main(void)
          * second spends with the prize */
         {.name = "S stops before the block of its second, whose outputs are all spent", .expect = PAYOUT, .restart_s = true, .again = true,
          .spend_payouts = true, .spend_author = true, .block_ms = 400, .memory = true},
-        /* the chain takes no rate as low as that of the second any more: a later session signs it again at its own rate, which replaces
-         * it, and pays */
-        {.name = "a second at a fee rate the chain no longer takes", .expect = PAYOUT, .bump = true, .again = true, .block_ms = 400, .memory = true},
+        /* the chain takes no rate as low as that of the second any more: it waits in the mempool, the session ends unpaid on both sides,
+         * and a later one, once the rates fell, settles it */
+        {.name = "a second at a fee rate the chain no longer takes", .expect = PAYOUT, .rise = true, .again = true, .memory = true},
         /* F loses its record of the payout: S gives the second again in a later session, which F settles */
         {.name = "F forgets the payout", .expect = PAYOUT, .again = true, .f_forgets = true, .memory = true},
         /* and has another payout address since: the second S gives is still the pair's, by its signatures */
