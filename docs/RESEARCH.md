@@ -168,7 +168,9 @@ of the negation map in the Pollard rho method*, 2010):
   met parted about once in 33 000 steps (`1/(2R)` bounces per step, one in 64 of them), and a meeting reached the next DP with
   probability `1 / (1 + 2^dp_bits / 33 000)`: 20 % at 17 zero bits, 0.1 % at the 25 of the network of puzzle 140. The checkpoint is now
   the state of the walker, the tag of its point (top bit flipped where the 2-cycle rule applies) and the tag of the point before
-  (`kangaroo_priv.h`), and a return to it is a cycle. Measured: two herds on the same trails with step numbers 17 apart, `R = 256`,
+  (`kangaroo_priv.h`), and a return to it is a cycle. On the GPU that tag is word 31 of the state, unused before: the step reads it
+  only when the key matches (the PTX branches around the load) and writes it on the checkpoint steps, 1/16 byte per step against the
+  ≈ 170 of section 5 (no card measured it). Measured: two herds on the same trails with step numbers 17 apart, `R = 256`,
   1024 pairs, 30 000 rounds: 591 pairs parted before, none now (and none with `R = 2, 4, 8` and shifts from 1 to 10^6, where nearly
   every pair parted before); the escapes fell from 671 to 177 (the false ones at the bounces are gone). On the real curve, `pzsolve
   kstat 56 40 1 256 16` (4096 walkers, the same 40 keys and seeds): **2.115 ± 0.150 → 1.721 ± 0.095** √W, and with `net`
