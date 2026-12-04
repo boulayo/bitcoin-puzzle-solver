@@ -200,7 +200,7 @@ typedef struct kang_worker {
     int8_t *sigma;
     u32 *prev, *prev2;           /* tags of the points one and two steps back */
     u64 *lastdp;                 /* value of `round` at the last distinguished point (or restart) of each walker */
-    u32 *ck, *mn;                /* fruitless cycles: tag at the last checkpoint, least tag since */
+    u32 *ck, *ckprev, *mn;       /* fruitless cycles: the checkpoint (key of its point, tag of the point before), least tag since */
     u8 *esc;                     /* back on the checkpoint: leaving the cycle from its point of least tag */
     u64 round;                   /* steps taken by every walker of the herd (the step number of the next round) */
     pz_fe *dx, *tmp;
@@ -240,34 +240,49 @@ void kang_herd_save(kang_state *ks);         /* at the end of the run: herd.bin 
 /* Fruitless cycles. The walk on classes {P, -P} falls into short cycles that never reach a distinguished point:
  * 2-cycles (about 1 step in 2R) are avoided by the prev2 rule, but 4-, 6-, ... cycles remain, about one every 4 R^2
  * steps (2.6e5 with R = 256): with dp_bits around 45 every walker would be trapped within minutes. At every checkpoint
- * step (step number a multiple of KANG_CK_PERIOD, the same for all walkers) each walker takes the tag of its point as
- * its checkpoint and keeps the least tag seen since; coming back to the checkpoint means a cycle, and the walker leaves
- * it from the point of least tag with an escape jump (a table of its own, so that the walk cannot fall back into the
- * same cycle through the regular jumps). The exit point depends only on the cycle, not on where or when a walker
- * entered it: walkers that met keep walking together, which is what makes their collision visible at the next
- * distinguished point.
+ * step (step number a multiple of KANG_CK_PERIOD) each walker takes its state as its checkpoint and keeps the least tag
+ * seen since; coming back to the checkpoint state means a cycle, and the walker leaves it from the point of least tag
+ * with an escape jump (a table of its own, so that the walk cannot fall back into the same cycle through the regular
+ * jumps).
  *
- * A tag is the low 32 bits of x.n[2] (a false match only starts a harmless extra detection, one in 2^32 per
- * comparison). Jump index of a walker at a point with low word x0 and tag t (pure function of the state). */
+ * Walkers that met must keep walking together: that is what makes their collision visible at the next distinguished
+ * point. They do not share a step number (another thread, GPU or computer, or one that arrived later on the same
+ * trail), so their checkpoints are on different points of the trail, and no decision may depend on where the
+ * checkpoint is. The jump depends on the point and on the 2-cycle rule, so on the state (point before, point, whether
+ * the point is the one of two steps before): the point alone comes back after the 2-cycle rule (P, Q, P, then another
+ * jump) without any cycle, and a walker whose checkpoint was that P would leave by the escape jump where the others
+ * take the 2-cycle rule (about once in 33 000 steps for two walkers: half the meetings were lost at 15 zero bits, nearly all at 20).
+ * So the checkpoint is the whole state, and the test compares it whole: the key of the point (its tag with the top bit
+ * flipped when the 2-cycle rule applies there) and the tag of the point before. Coming back to that state is a true
+ * cycle of the walk, whichever state of the cycle the checkpoint was, and every walker in it leaves from the same
+ * point, the one of least tag, by the same escape jump. A false match needs two tags of 32 bits to agree (2^-64 a
+ * step); with the point tag alone it was 2^-32, and one in about 16 of them made an escape jump (once in 2^36 steps).
+ *
+ * A tag is the low 32 bits of x.n[2]. Jump index of a walker at a point with low word x0 and tag t, the tags of the
+ * points one and two steps back being prev and prev2 (pure function of the state). */
 static inline u32 kang_tag(u64 n2) { return (u32)n2; }
-static inline u32 kang_jump_index(u32 R, u64 x0, u32 t, u32 prev2, u32 ck, u32 mn, u8 esc)
+static inline u32 kang_key(u32 t, u32 prev2) { return t ^ ((u32)(t == prev2) << 31); }   /* the tag, top bit flipped by the 2-cycle rule */
+static inline u32 kang_jump_index(u32 R, u64 x0, u32 t, u32 prev, u32 prev2, u32 ck, u32 ckprev, u32 mn, u8 esc)
 {
-    if ((esc || t == ck) && t == mn) return R + (u32)((x0 >> 16) & (KANG_NESC - 1));
+    if ((esc || (kang_key(t, prev2) == ck && prev == ckprev)) && t == mn) return R + (u32)((x0 >> 16) & (KANG_NESC - 1));
     u32 j = (u32)x0 & (R - 1);
     if (t == prev2) j = (j + 1) & (R - 1);   /* deterministic 2-cycle escape */
     return j;
 }
 
-/* State update of the cycle detection with the tag t of the point the walker has just left; bnd: this is a
- * checkpoint step. */
-static inline void kang_cycle_update(bool bnd, u32 t, u32 *ck, u32 *mn, u8 *esc)
+/* State update of the cycle detection as the walker leaves the point of tag t (prev, prev2: the tags one and two steps before it, as for
+ * its jump); bnd: this is a checkpoint step. The checkpoint is ck (the key of the point) and ckprev (the tag of the point before). */
+static inline void kang_cycle_update(bool bnd, u32 t, u32 prev, u32 prev2, u32 *ck, u32 *ckprev, u32 *mn, u8 *esc)
 {
-    if (*esc || t == *ck) {
-        if (t == *mn) { *esc = 0; *ck = *mn = KANG_NOTAG; }          /* leaves now */
-        else if (*esc && bnd) { *esc = 0; *ck = *mn = t; }          /* not found within a period: start over */
+    const u32 key = kang_key(t, prev2);
+    if (*esc || (key == *ck && prev == *ckprev)) {
+        if (t == *mn) { *esc = 0; *ck = *ckprev = *mn = KANG_NOTAG; }      /* leaves now */
+        else if (*esc && bnd) { *esc = 0; *ck = key; *ckprev = prev; *mn = t; }   /* not found within a period: start over */
         else *esc = 1;
     } else if (bnd) {
-        *ck = *mn = t;
+        *ck = key;
+        *ckprev = prev;
+        *mn = t;
     } else if (t < *mn) {
         *mn = t;
     }

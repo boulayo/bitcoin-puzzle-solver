@@ -29,9 +29,12 @@ against the code in December 2026.
   and `NK` 256 (`pzsolve bench --variants`), and the CPU engine `shani` (`pzsolve bench` on a CPU with the SHA instructions).
 - **A CPU with AVX2 and without ADX (Haswell).** It runs the AVX2 lane engines; the gain (2.3 to 2.6 times in the
   linear search) was measured on the test machine, which is not such a CPU. `pzsolve bench` on one closes it.
-- **The PTX modules against the kernels.** `tools/gen_ptx.py --check` needs NVRTC, which neither the development machine nor CI
-  has: the committed modules were not checked against the kernels as they are now, and a stale one would run old code on NVIDIA
-  cards. Before the release: `PZ_NVRTC=/path/to/libnvrtc.so.12 tools/verify.sh` ([RELEASING.md](RELEASING.md)).
+- **The PTX modules against the kernels.** `tools/gen_ptx.py --check` needs NVRTC, which CI does not have. The modules were made
+  again from the kernels of the cycle fix with NVRTC 12.0.76 (pip `nvidia-cuda-nvrtc-cu12==12.0.76`) and pass `--check` with it;
+  RELEASING.md names 12.0.140 (on the kernels before the fix the two gave the same modules but for the two comment lines at the top,
+  build ID and release), whose `--check` reports all of them stale until they are made with it. Before the release:
+  `python3 -I tools/gen_ptx.py --nvrtc /path/to/12.0.140/libnvrtc.so.12`, then `PZ_NVRTC=... tools/verify.sh`
+  ([RELEASING.md](RELEASING.md)). No NVIDIA card ran them: the simulated driver runs the kernel source, not the modules.
 
 ## 2. Not tested for real
 
@@ -131,14 +134,6 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 
 ### pzsolve
 
-- **Two kangaroo walkers that met can part again.** The cycle checkpoint is taken by step number (`kang_isa.inc`,
-  `kang_vec_impl.inc`, `pz_kang.cl`), so two walkers on one trail can leave a cycle by different jumps: they part about once in
-  33 000 steps, and a meeting reaches the next distinguished point with probability about 1 / (1 + 2^dp / 33 000): 89 % at 12
-  zero bits, 50 % at 15, 3 % at 20, nearly none at the 30 and more of the open puzzles. Measured with `pzsolve kstat net` on
-  2^48 keys, 256 walkers: 3.35 √W at 17 zero bits, 2.43 with the checkpoint taken by the 2-cycle rule first. Closed by a
-  checkpoint that depends on the trail alone (the tag of the point, or the steps since the last checkpoint), the same in the
-  three steps, with the CUDA modules made again and a self-test that two walkers on one trail stay together. 1.23.4, the
-  published release, has it too. The most important item of this list for a large puzzle.
 - **The files an encrypting campaign deletes are not overwritten** ([USAGE.md](USAGE.md), section 11.5): a disk may keep them.
 - **Only addresses of a compressed public key** are searched (P2PKH and P2WPKH).
 - **The shares of a `--part` split are fixed**: a fast computer does not take over from a slow one. The shared linear search

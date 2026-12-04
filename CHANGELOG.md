@@ -161,6 +161,14 @@ two different routers, and a payout on the main chain, did not:
 
 ### Fixed
 
+- Kangaroo: two walkers that met could part again before their next distinguished point, and that meeting was lost. The detection
+  of fruitless cycles took a point that comes back in the bounce of a cycle of 2 for a cycle, depending on where each walker's
+  checkpoint fell: walkers of one trail parted about once in 33 000 steps, so that a meeting was seen with probability about 1 / (1 +
+  2^dp / 33 000), 20 % at 17 zero bits and almost never at the 25 and more of large puzzles and of the network of puzzle 140. The
+  checkpoint is now the whole state of the walker, the same on the CPU, in the CUDA modules and in OpenCL. `pzsolve kstat 56 40 1 256
+  16`: 2.12 → 1.72 √W, with `net` 2.20 → 1.52. The walk changes only where it leaves a cycle: campaigns and `herd.bin` of 1.23.4
+  continue as they are, and a computer of the campaign that still runs 1.23.4 parts from the others about as often as before. A
+  self-test runs two herds on the same trails at different step numbers and checks that they stay together (1.23.4 fails it).
 - A key that could not be saved (`FOUND.txt` not written, or the key not encrypted) was reported as found: `report.txt`,
   `status.json`, `list` and `info` said `FOUND`, and a checkpoint taken at that moment could record its block as scanned, so
   that the next start skipped the key. They say `STOPPED`, and no state has that block as scanned. The kangaroo finds such a

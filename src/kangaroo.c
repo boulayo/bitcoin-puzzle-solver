@@ -580,6 +580,7 @@ kang_worker *kang_worker_new(kang_state *ks, int K, u64 stream)
     w->prev2 = pz_xcalloc((size_t)K, sizeof(u32));
     w->lastdp = pz_xcalloc((size_t)K, sizeof(u64));
     w->ck = pz_xcalloc((size_t)K, sizeof(u32));
+    w->ckprev = pz_xcalloc((size_t)K, sizeof(u32));
     w->mn = pz_xcalloc((size_t)K, sizeof(u32));
     w->esc = pz_xcalloc((size_t)K, 1);
     /* dx / tmp: allocated by the first scalar round (the GPU mirrors and the lane-parallel rounds normally never need them) */
@@ -611,7 +612,7 @@ void kang_worker_free(kang_worker *w)
 {
     if (!w) return;
     pz_afree(w->x); pz_afree(w->y); free(w->d); free(w->kind); free(w->spec); free(w->sigma); free(w->prev); free(w->prev2);
-    free(w->lastdp); free(w->ck); free(w->mn); free(w->esc); pz_afree(w->dx); pz_afree(w->tmp); free(w->jidx); free(w->dpbuf); free(w->dpidx); free(w->restart);
+    free(w->lastdp); free(w->ck); free(w->ckprev); free(w->mn); free(w->esc); pz_afree(w->dx); pz_afree(w->tmp); free(w->jidx); free(w->dpbuf); free(w->dpidx); free(w->restart);
     pz_afree(w->vx); pz_afree(w->vy); pz_afree(w->vdx); pz_afree(w->vtmp); pz_afree(w->vjt); pz_afree(w->vaux); free(w->vstale);
     free(w);
 }
@@ -730,7 +731,7 @@ static void start_set(kang_worker *w, int i, pz_ge *p, i192 d, int8_t sg)
     w->d[i] = d;
     w->sigma[i] = w->kind[i] == 0 ? 1 : sg;
     w->prev[i] = w->prev2[i] = KANG_NOTAG;
-    w->ck[i] = w->mn[i] = KANG_NOTAG;
+    w->ck[i] = w->ckprev[i] = w->mn[i] = KANG_NOTAG;
     w->esc[i] = 0;
     w->lastdp[i] = w->round;
 }

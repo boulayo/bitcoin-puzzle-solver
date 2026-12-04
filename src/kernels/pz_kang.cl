@@ -7,8 +7,9 @@
  * State per kangaroo = 32 uints:
  *   [0..7] x  [8..15] y  [16..21] d (192-bit two's complement, as of the start of the launch)
  *   [22] kind (0 tame / 1 wild)  [23] sigma flag (1 => sigma = -1)
- *   [24] tag one step back  [25] tag two steps back  [26] cycle checkpoint tag  [27] least tag since
- *   [28] leaving a cycle (0/1)  [29,30] step number of the last distinguished point or restart (64-bit)  [31] unused
+ *   [24] tag one step back  [25] tag two steps back  [26] cycle checkpoint: key of its point  [27] least tag since
+ *   [28] leaving a cycle (0/1)  [29,30] step number of the last distinguished point or restart (64-bit)
+ *   [31] cycle checkpoint: tag of the point before its point (kangaroo_priv.h: the checkpoint is the state of the walker)
  * jump table: per jump 20 uints = x[8] y[8] v[4]; R regular jumps, then KANG_NESC escape jumps. In global memory, not __constant:
  * every walker reads its own entry, and the constant cache serializes the reads of a warp at different addresses (NVIDIA)
  * DP record = KANG_DP_WORDS (10) uints: tagk_lo tagk_hi d[6] index pad
@@ -22,7 +23,7 @@
  *    round and their running products, so the walker's x is not read again. The running products alternate between
  *    prefix and suffix products from one round to the next (the pass runs downwards, then upwards, ...): Montgomery's
  *    trick works with either, and each pass reads the products the previous one left behind and overwrites them.
- *  - The state a step needs besides x and y is a few 32-bit words (tags, flags, jump index); the two cycle tags are written only when
+ *  - The state a step needs besides x and y is a few 32-bit words (tags, flags, jump index); the cycle words are written only when
  *    they change, the tags one and two steps back at every step (writing the second once per launch moves 7 bytes less per step on the
  *    SASS, but gained at most 1.5 % on an RTX A2000 and lost up to 19 %: RESEARCH.md section 5, after 1.19.2).
  * The history of a launch is rounds * NK * work-items 16-bit entries, laid out so that the work-items of a warp write
@@ -42,6 +43,8 @@
 #define FL_KIND 1u
 #define FL_SG 2u
 #define FL_ESC 4u
+#define FL_TWO 8u                  /* the 2-cycle rule applies at the walker's point (its tag is the one of two steps back) */
+#define FL_AT 16u                  /* the walker's state is its checkpoint: it has come round a cycle */
 #define FL_JSHIFT 8
 
 /* the distance of jump j: one 16-byte load (an entry is 80 bytes and its distance starts 64 bytes into it, so it is 16-byte aligned) */
@@ -65,29 +68,39 @@ inline void d_neg(uint d[6])
     for (int i = 0; i < 6; i++) { ulong s = (ulong)(~d[i]) + c; d[i] = (uint)s; c = s >> 32; }
 }
 
-/* jump chosen by a kangaroo (kang_jump_index in kangaroo_priv.h): low bits of x, moved to the next jump when the walk
- * would close a 2-cycle, or an escape jump at the point of least tag of a detected cycle. Tag = low 32 bits of x.n[2]. */
-inline uint kang_jidx(const fe *x, uint prev2, uint ck, uint mn, uint esc, uint R)
+/* kang_key: the tag of a point (low 32 bits of x.n[2]), its top bit flipped when it is the tag of two steps back (the 2-cycle rule) */
+inline uint kang_key(const uint t, const uint prev2) { return t ^ (t == prev2 ? 0x80000000u : 0u); }
+
+/* jump chosen by a kangaroo (kang_jump_index in kangaroo_priv.h): low bits of x, moved to the next jump when the walk would close a
+ * 2-cycle, or an escape jump at the point of least tag of a detected cycle. at: the state of the walker is its checkpoint (the key of the
+ * point is ck and the tag of the point before is the one of the checkpoint: the caller reads that tag only when the key matches). Returns
+ * the bits of FL: the index, FL_TWO and FL_AT. */
+inline uint kang_jflags(const fe *x, uint prev2, uint at, uint mn, uint esc, uint R)
 {
-    const uint tag = x->v[4];
-    if ((esc || tag == ck) && tag == mn) return R + ((x->v[0] >> 16) & (KANG_NESC - 1));
-    uint j = x->v[0] & (R - 1u);
-    if (tag == prev2) j = (j + 1u) & (R - 1u);
-    return j;
+    const uint tag = x->v[4], two = tag == prev2;
+    uint j;
+    if ((esc || at) && tag == mn) j = R + ((x->v[0] >> 16) & (KANG_NESC - 1));
+    else j = ((x->v[0] & (R - 1u)) + two) & (R - 1u);
+    return (j << FL_JSHIFT) | (two ? FL_TWO : 0u) | (at ? FL_AT : 0u);
 }
 
-/* kang_cycle_update: on a checkpoint step (bnd) take the checkpoint, keep the least tag since, leave from it once back on it */
-inline void kang_cycle(int bnd, uint t, uint *ck, uint *mn, uint *esc)
+/* kang_cycle_update as the walker leaves the point of tag t (key: its key, at: FL_AT of its jump): on a checkpoint step (bnd) take the
+ * checkpoint, keep the least tag since, leave from it once back on it. Returns 1 when the checkpoint was taken here (the caller keeps the
+ * tag of the point before as the other half of it), 2 when it was dropped, 0 otherwise. */
+inline uint kang_cycle(int bnd, uint t, uint key, uint at, uint *ck, uint *mn, uint *esc)
 {
-    if (*esc || t == *ck) {
-        if (t == *mn) { *esc = 0; *ck = *mn = KANG_NOTAG; }
-        else if (*esc && bnd) { *esc = 0; *ck = *mn = t; }
-        else *esc = 1;
+    if (*esc || at) {
+        if (t == *mn) { *esc = 0; *ck = *mn = KANG_NOTAG; return 2u; }
+        if (*esc && bnd) { *esc = 0; *ck = key; *mn = t; return 1u; }
+        *esc = 1;
     } else if (bnd) {
-        *ck = *mn = t;
+        *ck = key;
+        *mn = t;
+        return 1u;
     } else if (t < *mn) {
         *mn = t;
     }
+    return 0u;
 }
 
 /* one entry of the history: d += the jump it names (whose distance v was loaded before), negated if the point was */
@@ -152,18 +165,20 @@ PZ_NOINLINE void kang_emit_dp(__global const uint *st, __global const ushort *hi
 /* The words of a walker besides x and y, in separate arrays so that the kernels capped at 128 registers read each word where they use it
  * (one word of 16 bytes read at the start of the step kept three more registers live through it and spilled some of them on sm_75): FL[k]
  * the flags (FL_*) and the jump index, PP[k] the tags one and two steps back, written at every step as one 8-byte word, and CM[k] the
- * checkpoint tag and the least tag since. KANG_TAGS declares the tag arrays, KANG_TAGS_IN fills them from the state, KANG_TAGS_OUT writes
- * them back and KANG_TAGS_STEP is the part of the step that reads and updates them (needs k, f, tag and bnd declared; leaves ck, mn, esc
- * and prev2 declared). */
-#define KANG_TAGS uint PP[NK][2], CM[NK][2]
-#define KANG_TAGS_IN(k, prev, prev2, ck, mn) do { PP[k][0] = prev; PP[k][1] = prev2; CM[k][0] = ck; CM[k][1] = mn; } while (0)
-#define KANG_TAGS_OUT(s, k) do { s[24] = PP[k][0]; s[25] = PP[k][1]; s[26] = CM[k][0]; s[27] = CM[k][1]; } while (0)
+ * key of the checkpoint, the least tag since and the tag of the point before the checkpoint (read only when a key matches, written only
+ * when the checkpoint changes). KANG_TAGS declares the tag arrays, KANG_TAGS_IN fills them from the state, KANG_TAGS_OUT writes them back
+ * and KANG_TAGS_STEP is the part of the step that reads and updates them (needs k, f, tag and bnd declared; leaves ck, mn, esc and prev2
+ * declared). */
+#define KANG_TAGS uint PP[NK][2], CM[NK][3]
+#define KANG_TAGS_IN(k, prev, prev2, ck, mn, ckprev) do { PP[k][0] = prev; PP[k][1] = prev2; CM[k][0] = ck; CM[k][1] = mn; CM[k][2] = ckprev; } while (0)
+#define KANG_TAGS_OUT(s, k) do { s[24] = PP[k][0]; s[25] = PP[k][1]; s[26] = CM[k][0]; s[27] = CM[k][1]; s[31] = CM[k][2]; } while (0)
 #define KANG_TAGS_STEP \
             uint ck = CM[k][0], mn = CM[k][1], esc = (f >> 2) & 1u; \
             const uint ck0 = ck, mn0 = mn; \
-            kang_cycle(bnd, tag, &ck, &mn, &esc); \
-            if (ck != ck0 || mn != mn0) { CM[k][0] = ck; CM[k][1] = mn; } \
             const uint prev2 = PP[k][0];                   /* the old prev becomes prev2 */ \
+            const uint kc = kang_cycle(bnd, tag, tag ^ ((f & FL_TWO) << 28), (f >> 4) & 1u, &ck, &mn, &esc); \
+            if (ck != ck0 || mn != mn0) { CM[k][0] = ck; CM[k][1] = mn; } \
+            if (kc) CM[k][2] = kc == 1u ? prev2 : KANG_NOTAG; \
             PP[k][0] = tag; \
             PP[k][1] = prev2;
 
@@ -185,8 +200,10 @@ PZ_NOINLINE void kang_emit_dp(__global const uint *st, __global const ushort *hi
             const uint tag = xk.v[4]; \
             KANG_TAGS_STEP \
             const uint sg = ((f >> 1) & 1u) ^ flip; \
-            J2 = kang_jidx(&x3, prev2, ck, mn, esc, R); \
-            FL[k] = (f & FL_KIND) | (sg << 1) | (esc << 2) | (J2 << FL_JSHIFT); \
+            const uint at3 = kang_key(x3.v[4], prev2) == ck && tag == CM[k][2];   /* the point before x3 is the one just left */ \
+            const uint jf = kang_jflags(&x3, prev2, at3, mn, esc, R); \
+            J2 = jf >> FL_JSHIFT; \
+            FL[k] = (f & FL_KIND) | (sg << 1) | (esc << 2) | jf; \
             X[k] = x3; \
             Y[k] = y3; \
             if ((x3.v[2] & dp_mask_lo) == 0 && (x3.v[3] & dp_mask_hi) == 0) { \
@@ -226,10 +243,11 @@ __kernel void pz_kang_step(__global uint *state, __global const uint *jump, __gl
     for (int k = 0; k < NK; k++) {
         __global const uint *s = state + (size_t)(base + k) * KS;
         for (int i = 0; i < 8; i++) { X[k].v[i] = s[i]; Y[k].v[i] = s[8 + i]; }
-        const uint prev = s[24], prev2 = s[25], ck = s[26], mn = s[27], esc = s[28];
-        KANG_TAGS_IN(k, prev, prev2, ck, mn);
+        const uint prev = s[24], prev2 = s[25], ck = s[26], mn = s[27], esc = s[28], ckprev = s[31];
+        KANG_TAGS_IN(k, prev, prev2, ck, mn, ckprev);
         LD[k] = (ulong)s[29] | ((ulong)s[30] << 32);
-        FL[k] = (s[22] & 1u) | ((s[23] & 1u) << 1) | ((esc & 1u) << 2) | (kang_jidx(&X[k], prev2, ck, mn, esc, R) << FL_JSHIFT);
+        const uint at = kang_key(X[k].v[4], prev2) == ck && prev == ckprev;
+        FL[k] = (s[22] & 1u) | ((s[23] & 1u) << 1) | ((esc & 1u) << 2) | kang_jflags(&X[k], prev2, at, mn, esc, R);
     }
     /* denominators of the first round and their prefix products */
     fe acc;
@@ -355,6 +373,5 @@ __kernel void pz_kang_step(__global uint *state, __global const uint *jump, __gl
         s[28] = (f >> 2) & 1u;
         s[29] = (uint)LD[k];
         s[30] = (uint)(LD[k] >> 32);
-        s[31] = 0;
     }
 }

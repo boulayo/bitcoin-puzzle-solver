@@ -217,17 +217,38 @@ of the negation map in the Pollard rho method*, 2010):
 * **Cycles of length 4, 6, …**: even after removing those of length 2 they remain, with probability `≈ (R−1)/(4R³) ≈ 1/(4R²)` per step,
   that is **one every ≈ 2.6·10⁵ steps** with `R = 256` (measured: 3·10⁵ in the model of `tools/research/ksim.c`, almost all of length 4).
   With `dp_bits = 45` (puzzle 140) a walker meets a DP every 3.5·10¹³ steps: without an exit every walker would be trapped after a few minutes.
-* **Detection and exit**: every `64` steps (the same step numbers for the whole herd) the walker stores the 32-bit tag of the current point
-  (*checkpoint*) and from then on keeps the minimum tag seen. If it returns to the checkpoint it is in a cycle, and
-  the minimum is that of the whole cycle; it keeps going until it reaches the point with the minimum tag and from there makes an **escape
-  jump**, taken from a separate table of 16 jumps (same distribution as the normal ones). The exit point depends only on the
-  cycle, not on where or when the walker entered it: two walkers that had merged leave in the same way and
-  stay merged, so the collision is seen at the next DP. The escape jump is not part of the normal table, so the walk cannot fall into the
-  same cycle again with a combination of normal jumps. If the cycle does not close within one period (length ≥ 32: negligible probability)
-  detection starts over. Cost: a few comparisons per step and on average ≈ 40 wasted steps per cycle (0.015%). Checks: in the model, with 16
-  jumps and no other defence, every search terminates (cost 2.0·√W, against 38% of the searches stuck without the exit); on the real curve the
-  self-test solves an interval of 2^30 keys with only 8 jumps (one cycle every ~250 steps), a DP every 128 steps and no restarts, which
-  without the exit does not terminate.
+* **Detection and exit**: every `64` steps (the same step numbers for the whole herd) the walker stores a *checkpoint*: its whole
+  state, not the point alone, that is the 32-bit tag of the current point, the tag of the point before it and whether the rule of the
+  cycles of 2 applies there (the next point depends on these three alone). From then on it keeps the minimum tag seen. If it returns to the
+  checkpoint it repeats the same points forever: it is in a cycle, and the minimum is that of the whole cycle; it keeps going until it
+  reaches the point with the minimum tag and from there makes an **escape jump**, taken from a separate table of 16 jumps (same
+  distribution as the normal ones) by that point. The exit point depends only on the cycle, not on where or when the walker entered it,
+  nor on the step number at which it noticed it: two walkers that had merged leave in the same way and stay merged, so the collision is
+  seen at the next DP. The escape jump is not part of the normal table, so the walk cannot fall into the same cycle again with a
+  combination of normal jumps. If the cycle does not close within one period (length ≥ 32: negligible probability) detection starts over.
+  Cost: a few comparisons per step and on average ≈ 40 wasted steps per cycle (0.015%). Checks: in the model, with 16 jumps and no other
+  defence, every search terminates (cost 2.0·√W, against 38% of the searches stuck without the exit); on the real curve the self-test
+  solves an interval of 2^30 keys with only 8 jumps (one cycle every ~250 steps), a DP every 128 steps and no restarts, which without the
+  exit does not terminate; and it runs two herds on the same trails, with step numbers 1, 17, 33 and 2^40 + 5 apart and 4 or 8 jumps (a
+  cycle every few dozen steps), and checks that every pair reaches the same distinguished points.
+* **Why the whole state (1.24.0).** Up to 1.23.4 the checkpoint was the tag of the point alone. A point is visited twice without a cycle
+  in the bounce of a cycle of 2 (`P → P' → P`, which the rule above leaves by `(j+1) mod R`): a walker whose checkpoint was the first `P`
+  took the second for a cycle and left it by an escape jump when `P` had the lower tag, while a walker of the same trail whose checkpoint
+  fell elsewhere took `(j+1) mod R`. There is a bounce every `2R` steps and two walkers that had met parted at about one in 64 of them
+  (`2 · 1/64 · 1/2`): about once in 33 000 steps, so that a meeting reached the next DP with probability `≈ 1 / (1 + 2^dp_bits / 33 000)`,
+  50% at 15 zero bits and nearly none at the 30 and more of the open puzzles. A false match of the 32-bit tag (another point with the same
+  tag after the checkpoint) parted them too, about once in 2^36 steps. With the whole state a return to the checkpoint is always a cycle,
+  and a false match needs 64 bits to agree.
+* **Cycles longer than a period.** The walk has no drift, so a walker can fall back on its own trail: from there it loops over the
+  points since its earlier visit. With a DP among them it meets its own DP again and is started again, as any walker whose DP is in the
+  table with its own kind; without one the cycle is longer than 64 steps and shorter than `2^dp_bits`, which the checkpoint does not
+  see, and only the last defence below ends it. A random walk with steps of mean `s` on multiples of 12 comes back to a given point
+  after `L` steps with probability `≈ 12 / (s·√(2πL))`, so a walker falls into such a cycle about `9·2^(dp_bits/2) / s` times per
+  step (fewer while it has walked less than `2^dp_bits` steps); with the jumps `W^¾/16` of section 8.10 and `√W` steps that is
+  `≈ 150·2^(dp_bits/2) / W^¼` walkers in a whole search: 0.07 on puzzle 135 at 45 zero bits, 3·10⁻⁵ in the network of puzzle 140 (25
+  zero bits). Up to 1.23.4 the false exits at the bounces released such a walker after about 65 000 steps, by chance. The abstract
+  models show it with few walkers and long walks (`kwalk bits=40 K=64 dp=15`: a quarter of the trials stall with every walker in a
+  cycle of 500 to 50 000 steps), a regime the program does not choose (`K ≈ √W/256`, up to 4096 per thread).
 * **Last defence**: a walker that has gone `24·2^dp_bits + 16` steps without a DP (a 64-bit counter, tested at the checkpoint steps) is
   started again at a random point.
 * **No drift to tune**: the walk on the classes is symmetric; only the length of the jumps matters (section 8.10).

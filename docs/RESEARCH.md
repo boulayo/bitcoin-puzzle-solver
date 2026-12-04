@@ -161,6 +161,23 @@ of the negation map in the Pollard rho method*, 2010):
   and the threshold disabled, every search terminates (cost 2.0·√W, against the 38% of searches stuck without the exit); on the real
   curve the self-test solves an interval of 2^30 keys with only 8 jumps (one cycle every ~250 steps), a DP every 128 steps and
   no restarts, which without the cycle exit does not terminate.
+* **The checkpoint as the whole state (1.24.0).** The exit of 1.5.1 depended on the cycle only, but its detection did not: a point
+  comes back without any cycle in the bounce of a cycle of 2 (`P → P' → P`, left by `(j+1) mod R`), and a walker whose checkpoint was
+  the first `P` took the second for a cycle and left it by an escape jump when `P` had the lower label, where a walker of the same trail
+  with its checkpoint elsewhere (another thread, GPU or computer, or one that arrived later) took `(j+1) mod R`. Two walkers that had
+  met parted about once in 33 000 steps (`1/(2R)` bounces per step, one in 64 of them), and a meeting reached the next DP with
+  probability `1 / (1 + 2^dp_bits / 33 000)`: 20 % at 17 zero bits, 0.1 % at the 25 of the network of puzzle 140. The checkpoint is now
+  the state of the walker, the tag of its point (top bit flipped where the 2-cycle rule applies) and the tag of the point before
+  (`kangaroo_priv.h`), and a return to it is a cycle. Measured: two herds on the same trails with step numbers 17 apart, `R = 256`,
+  1024 pairs, 30 000 rounds: 591 pairs parted before, none now (and none with `R = 2, 4, 8` and shifts from 1 to 10^6, where nearly
+  every pair parted before); the escapes fell from 671 to 177 (the false ones at the bounces are gone). On the real curve, `pzsolve
+  kstat 56 40 1 256 16` (4096 walkers, the same 40 keys and seeds): **2.115 ± 0.150 → 1.721 ± 0.095** √W, and with `net`
+  **2.196 ± 0.166 → 1.517 ± 0.109** (90th percentile 3.6 and 4.0 → 2.6). At `kstat 48 200 1 256 17` the walkers take about 20 000
+  steps each and part less: 4.959 ± 0.146 → 4.746 ± 0.131, `net` 5.233 ± 0.141 → 4.942 ± 0.128 (most of these costs is the delay of the
+  distinguished points of 4096 walkers). The model of `tools/research/kwalk.c`, which used the same rule, at `bits=48 K=4096 dp=17`:
+  5.23 ± 0.22 → 4.38 ± 0.22. One side effect: a walker that falls back on its own trail before its next DP loops in a cycle longer than a
+  period, which the false exits used to break by chance; the last defence ends it, and it concerns well under one walker per search
+  (ALGORITHMS.md 4.3).
 * **64-bit counter of steps without a DP** from 1.5.0: up to 1.4.0 it was 32-bit and the threshold stopped at 2^32, so with
   `dp_bits ≥ 33` almost every walker would have been restarted before reaching its distinguished point.
 * **No drift to tune**: the walk on the classes is symmetric; the mean jump length (`12·√W`) is

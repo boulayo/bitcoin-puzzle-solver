@@ -11,9 +11,97 @@
 #include <unistd.h>
 #endif
 
+/* Walkers that met stay together. Herd b starts on the points of herd a, with the same tags of the two points before, but a step number
+ * further on (as a walker of another thread, GPU or computer, or one that arrived later on the trail) and with no checkpoint: its
+ * checkpoints fall on other points of the trail. With R = 4 or 8 jumps the walks fall into fruitless cycles and come back by the 2-cycle
+ * rule every few steps; the distinguished points (dp_mask) mark the trail. Every distinguished point of a walker of b must be one that its
+ * walker of a reaches too, sooner or later (either can go round a cycle more times before it sees it, so a walks on at the end); a walker
+ * of b that reaches another one has parted. b runs the last step variant this CPU has, a the portable one. */
+typedef struct { u64 *v; int n, cap; } trail_set;
+
+static void trail_add(trail_set *s, u64 t)
+{
+    for (int k = 0; k < s->n; k++)
+        if (s->v[k] == t) return;
+    if (s->n == s->cap) s->cap = s->cap ? 2 * s->cap : 32, s->v = pz_xrealloc(s->v, sizeof(u64) * (size_t)s->cap);
+    s->v[s->n++] = t;
+}
+
+static void trail_round(kang_round_fn fn, kang_worker *w, trail_set *sets)
+{
+    fn(w);
+    for (int k = 0; k < w->ndp; k++) trail_add(&sets[w->dpidx[k]], w->dpbuf[k].tagk >> KANG_KSHIFT);
+    w->ndp = w->nrestart = 0;
+}
+
+/* The pairs of walkers of b that parted from their walker of a (-1: the test could not run); *escapes counts the escape jumps of a. */
+static int trail_parted(unsigned R, int K, int rounds, u64 shift, u64 dp_mask, u64 *escapes)
+{
+    kang_state *ks = kang_make_test_state(40, 1);
+    if (!ks) return -1;
+    ks->P.R = R;
+    ks->P.dp_mask = dp_mask;
+    ks->P.cap_since = ~0ULL;                               /* no restarts: a walker that stays in a cycle is a failure to see */
+    int nkr;
+    const kang_round_variant *kr = kang_round_variants(&nkr);
+    kang_round_fn fb = kr[0].fn;
+    for (int i = 1; i < nkr; i++)
+        if (kr[i].supported()) fb = kr[i].fn;
+    kang_worker *a = kang_worker_new(ks, K, 3), *b = kang_worker_new(ks, K, 4);
+    trail_set *sa = pz_xcalloc((size_t)K, sizeof *sa), *sb = pz_xcalloc((size_t)K, sizeof *sb);
+    kang_init_herd(ks, a);
+    for (int r = 0; r < 100; r++) trail_round(kr[0].fn, a, sa);
+    for (int i = 0; i < K; i++) {
+        b->x[i] = a->x[i], b->y[i] = a->y[i], b->d[i] = a->d[i], b->sigma[i] = a->sigma[i], b->kind[i] = a->kind[i];
+        b->prev[i] = a->prev[i], b->prev2[i] = a->prev2[i];
+        b->ck[i] = b->ckprev[i] = b->mn[i] = KANG_NOTAG, b->esc[i] = 0;
+        b->vstale[i] = 1;
+    }
+    b->round = a->round + shift;
+    for (int i = 0; i < K; i++) b->lastdp[i] = b->round;
+    for (int r = 0; r < rounds; r++) {
+        trail_round(kr[0].fn, a, sa);
+        for (int i = 0; i < K; i++) *escapes += a->jidx[i] >= R;
+        trail_round(fb, b, sb);
+    }
+    for (int r = 0; r < 2 * rounds; r++) trail_round(kr[0].fn, a, sa);   /* long cycles (R = 4 has some beyond 32 steps) can delay a a lot */
+    int parted = 0;
+    for (int i = 0; i < K; i++) {
+        bool on = true;
+        for (int k = 0; k < sb[i].n && on; k++) {
+            on = false;
+            for (int q = 0; q < sa[i].n && !on; q++) on = sa[i].v[q] == sb[i].v[k];
+        }
+        parted += !on;
+        free(sa[i].v), free(sb[i].v);
+    }
+    free(sa), free(sb);
+    kang_worker_free(a), kang_worker_free(b);
+    kang_free_test_state(ks);
+    return parted;
+}
+
+static int trail_selftest(void)
+{
+    u64 esc = 0;
+    int parted[4];
+    parted[0] = trail_parted(4, 128, 2000, 17, 63, &esc);
+    parted[1] = trail_parted(4, 128, 2000, 1, 63, &esc);
+    parted[2] = trail_parted(8, 128, 3000, 33, 63, &esc);
+    parted[3] = trail_parted(8, 128, 3000, (1ULL << 40) + 5, 127, &esc);
+    int bad = 0;
+    for (int k = 0; k < 4; k++) bad += parted[k] != 0;
+    if (bad || esc == 0)
+        pz_result_line("kangaroo, walkers that met stay together", "FAILED: %d, %d, %d, %d of 128 pairs parted, %llu escapes", parted[0], parted[1],
+                       parted[2], parted[3], (unsigned long long)esc);
+    else
+        pz_result_line("kangaroo, walkers that met stay together", "OK (%llu cycles left)", (unsigned long long)esc);
+    return bad || esc == 0;
+}
+
 int kang_round_selftest(void)
 {
-    int fails = 0, nkr;
+    int fails = trail_selftest(), nkr;
     const kang_round_variant *kr = kang_round_variants(&nkr);
     for (int i = 1; i < nkr; i++) {
         char lb[64];

@@ -104,7 +104,13 @@ _Static_assert(KV_X + PZ_FEV_NLIMB <= KV_STRIDE && KV_B + KV_BN <= KV_STRIDE && 
                "jump entry layout");
 
 /* sig, esc: 0 or all ones; tags in the low 32 bits; jb: the table offsets of this round's jumps, from the forward pass */
-typedef struct { pz_vl d0, d1, d2, prev, prev2, lastdp, sig, ck, mn, esc, jb; } kv_aux;
+typedef struct { pz_vl d0, d1, d2, prev, prev2, lastdp, sig, ck, ckprev, mn, esc, jb; } kv_aux;
+
+/* kang_key on all lanes: the tag t, its bit 31 flipped where the 2-cycle rule applies (t equal to the tag of two steps back) */
+static inline PZ_VABI pz_vl kv_key(pz_vl t, const kv_aux *a) { return t ^ ((pz_vl)(t == a->prev2) & pz_vl_set(1ULL << 31)); }
+
+/* all ones in the lanes whose state is their checkpoint (kang_jump_index, kang_cycle_update) */
+static inline PZ_VABI pz_vl kv_at_checkpoint(pz_vl t, const kv_aux *a) { return (pz_vl)(kv_key(t, a) == a->ck) & (pz_vl)(a->prev == a->ckprev); }
 
 /* table offsets of the jumps (kang_jump_index): low bits of x, moved to the next jump when the walk would close a
  * 2-cycle, or an escape jump at the point of least tag of a detected cycle */
@@ -112,20 +118,21 @@ static inline PZ_VABI pz_vl kv_jbase(const pz_fev *x, const kv_aux *a, u64 R)
 {
     const pz_vl t = pz_fev_word64(x, 2) & pz_vl_set(0xFFFFFFFFULL);
     const pz_vl two = (pz_vl)(t == a->prev2) & pz_vl_set(1);
-    const pz_vl out = (a->esc | (pz_vl)(t == a->ck)) & (pz_vl)(t == a->mn);
+    const pz_vl out = (a->esc | kv_at_checkpoint(t, a)) & (pz_vl)(t == a->mn);
     const pz_vl reg = (x->l[0] + two) & pz_vl_set(R - 1), ej = pz_vl_set(R) + ((x->l[0] >> 16) & pz_vl_set(KANG_NESC - 1));
     return ((ej & out) | (reg & ~out)) * pz_vl_set(KV_STRIDE);
 }
 
-/* kang_cycle_update on all lanes; bnd: all ones on a checkpoint step, else zero */
+/* kang_cycle_update on all lanes (before prev and prev2 move on); bnd: all ones on a checkpoint step, else zero */
 static inline PZ_VABI void kv_cycle_update(kv_aux *a, pz_vl t, pz_vl bnd)
 {
     const pz_vl notag = pz_vl_set(KANG_NOTAG);
-    const pz_vl in = a->esc | (pz_vl)(t == a->ck), eqm = (pz_vl)(t == a->mn);
+    const pz_vl in = a->esc | kv_at_checkpoint(t, a), eqm = (pz_vl)(t == a->mn);
     const pz_vl out = in & eqm, restart = a->esc & ~eqm & bnd, set = (~in & bnd) | restart;
     const pz_vl lt = (pz_vl)(t < a->mn) & ~in;
     a->esc = in & ~out & ~restart;
-    a->ck = (notag & out) | (t & set) | (a->ck & ~(out | set));
+    a->ck = (notag & out) | (kv_key(t, a) & set) | (a->ck & ~(out | set));
+    a->ckprev = (notag & out) | (a->prev & set) | (a->ckprev & ~(out | set));
     a->mn = (notag & out) | (t & (set | lt)) | (a->mn & ~(out | set | lt));
 }
 
@@ -251,6 +258,7 @@ static void CAT(kv_sync_, ISA)(kang_worker *w)
             w->lastdp[i] = A[c].lastdp[l];
             w->sigma[i] = A[c].sig[l] ? -1 : 1;
             w->ck[i] = (u32)A[c].ck[l];
+            w->ckprev[i] = (u32)A[c].ckprev[l];
             w->mn[i] = (u32)A[c].mn[l];
             w->esc[i] = A[c].esc[l] != 0;
         }
@@ -437,6 +445,7 @@ void CAT(kang_round_, ISA)(kang_worker *w)
             A[c].lastdp[l] = w->lastdp[i];
             A[c].sig[l] = w->sigma[i] < 0 ? ~0ULL : 0;
             A[c].ck[l] = w->ck[i];
+            A[c].ckprev[l] = w->ckprev[i];
             A[c].mn[l] = w->mn[i];
             A[c].esc[l] = w->esc[i] ? ~0ULL : 0;
             w->vstale[i] = 0;

@@ -35,7 +35,7 @@ static inline u64 mixh(u64 z, u64 salt)
 }
 static inline i64 uni(i64 lo, i64 hi) { return lo + (i64)(rnd() % (u64)(hi - lo + 1)); }   /* inclusive */
 
-typedef struct { i64 E, d; int coef, kind; u64 prev, prev2, ck, mn; uint32_t since; int esc; u64 age; } kang;   /* E = coef*x + d; kind 0 tame, 1 wild x, 2 wild 2x */
+typedef struct { i64 E, d; int coef, kind; u64 prev, prev2, ck, ckprev, mn; uint32_t since; int esc; u64 age; } kang;   /* E = coef*x + d; kind 0 tame, 1 wild x, 2 wild 2x */
 
 /* configuration */
 static int bits = 30, runs = 200, K = 256, dpbits = 4, R = 256, symmetric = 1, reseed_same = 1;
@@ -73,7 +73,7 @@ static u64 *tkey; static signed char *tkind; static i64 *stored_d;
 
 static void new_start(kang *k, int kind)
 {
-    k->kind = kind; k->since = 0; k->age = 0; k->prev = k->prev2 = ~0ULL; k->ck = k->mn = ~0ULL; k->esc = 0;
+    k->kind = kind; k->since = 0; k->age = 0; k->prev = k->prev2 = ~0ULL; k->ck = k->ckprev = k->mn = ~0ULL; k->esc = 0;
     if (ndes) {
         const species *sp = &des[kind];
         i64 lo = (i64)floor(sp->lo * (double)W), hi = (i64)ceil(sp->hi * (double)W);
@@ -135,19 +135,20 @@ static double one_run(unsigned long *dps_out, unsigned long *bad)
             unsigned j = (unsigned)(mixh(a, 2) % (u64)R);
             if (a == k->prev2) j = (j + 1) % (unsigned)R;
             if (cyc) {
-                /* checkpoint every CK_PERIOD steps; back on it = cycle; leave it from its point of least tag */
-                const u64 t = mixh(a, 5);
+                /* checkpoint every CK_PERIOD steps: the state of the walker (the point, the 2-cycle rule there, the point before; as
+                 * kangaroo_priv.h); back on it = cycle; leave it from its point of least tag */
+                const u64 t = mixh(a, 5), key = t ^ (u64)(a == k->prev2);
                 const int bnd = (k->since & (CK_PERIOD - 1)) == 0;
                 int out = 0;
                 if (k->esc) {
                     if (t == k->mn) out = 1;
-                    else if (bnd) { k->esc = 0; k->ck = k->mn = t; }
-                } else if (t == k->ck) {
+                    else if (bnd) { k->esc = 0; k->ck = key; k->ckprev = k->prev; k->mn = t; }
+                } else if (key == k->ck && k->prev == k->ckprev) {
                     k->esc = 1;
                     out = t == k->mn;
-                } else if (bnd) k->ck = k->mn = t;
+                } else if (bnd) k->ck = key, k->ckprev = k->prev, k->mn = t;
                 else if (t < k->mn) k->mn = t;
-                if (out) { j = (unsigned)R + (unsigned)(mixh(a, 6) % N_ESC); k->esc = 0; k->ck = k->mn = ~0ULL; n_escapes++; }
+                if (out) { j = (unsigned)R + (unsigned)(mixh(a, 6) % N_ESC); k->esc = 0; k->ck = k->ckprev = k->mn = ~0ULL; n_escapes++; }
             }
             i64 e = k->E + jumps[j];
             k->d += jumps[j];

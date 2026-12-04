@@ -67,7 +67,7 @@ static bool kang_round_compare(kang_round_fn fn, int K, int rounds, unsigned R, 
                 a->x[i] = b->x[i] = x;
                 a->y[i] = b->y[i] = y;
                 a->prev2[i] = b->prev2[i] = lo == j ? KANG_NOTAG : kang_tag(x.n[2]);   /* the 2-cycle escape moves lo to lo + 1 */
-                a->ck[i] = b->ck[i] = a->mn[i] = b->mn[i] = KANG_NOTAG;
+                a->ck[i] = b->ck[i] = a->ckprev[i] = b->ckprev[i] = a->mn[i] = b->mn[i] = KANG_NOTAG;
                 a->esc[i] = b->esc[i] = 0;
                 a->vstale[i] = b->vstale[i] = 1;
                 break;
@@ -93,7 +93,7 @@ static bool kang_round_compare(kang_round_fn fn, int K, int rounds, unsigned R, 
             pz_fe_normalize(&ax); pz_fe_normalize(&ay); pz_fe_normalize(&bx); pz_fe_normalize(&by);
             ok = pz_fe_eq(&ax, &bx) && pz_fe_eq(&ay, &by) && !memcmp(&a->d[i], &b->d[i], sizeof(i192)) && a->sigma[i] == b->sigma[i] &&
                  a->prev[i] == b->prev[i] && a->prev2[i] == b->prev2[i] && a->lastdp[i] == b->lastdp[i] && a->ck[i] == b->ck[i] &&
-                 a->mn[i] == b->mn[i] && a->esc[i] == b->esc[i];
+                 a->ckprev[i] == b->ckprev[i] && a->mn[i] == b->mn[i] && a->esc[i] == b->esc[i];
         }
     }
     kang_worker_free(a);
