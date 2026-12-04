@@ -720,14 +720,17 @@ rm -rf "$DIR/nfe"; mkdir -p "$DIR/nfe/FOUND.txt"
 OUT=$($BIN hunt -p 20 -a "$(field 0x9a3b1 addr)" -c nfe -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" 2>&1); RC=$?
 echo "$OUT" | grep -q "^PZENC1:" && echo "$OUT" | grep -q "NOT SAVED: .*FOUND.txt could not be written" && ! echo "$OUT" | grep -q "saved in" \
   && ok "encrypted key, FOUND.txt not written: the box carries the encrypted line and says so" || bad "encrypted key, FOUND.txt not written: rc=$RC $(echo "$OUT" | grep -E 'saved|SAVED|PZENC1' | cut -c1-80 | tr '\n' ' ')"
+# the report of an encrypting campaign, and info that prints it, do not show its seed (with the progress, the place of the key)
+rm -rf "$DIR/ens"; run_until 'running "$DIR/ens/ens"' $BIN hunt -p 71 -c ens -d "$DIR/ens" --ui log -q --no-gpu -t 1 --encrypt-pubkey "$EPUB" >/dev/null 2>&1
+CSEED=$(awk -F= '$1=="seed"{print $2}' "$DIR/ens/ens/campaign.conf")
+[ ${#CSEED} = 64 ] && grep -q '^Seed: *(encrypting campaign' "$DIR/ens/ens/report.txt" && ! grep -q "$CSEED" "$DIR/ens/ens/report.txt" \
+  && ! $BIN info -c ens -d "$DIR/ens" | grep -q "$CSEED" && ok "an encrypting campaign: its seed is not in report.txt, nor on the screen of info" \
+  || bad "the seed of an encrypting campaign in its report: $(grep '^Seed' "$DIR/ens/ens/report.txt" 2>&1)"
 # what cannot be deleted at the find is said (here a folder of the user's that is not empty, put in the campaign folder after its creation:
 # a new campaign is not made in a folder that holds files); the rest is deleted anyway
 K=$(rndkey 20 91); rm -rf "$DIR/encd"
 $BIN hunt -p 20 -a "$(field $K addr)" -c encd -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" --stop-with-input </dev/null >/dev/null 2>&1
 [ -f "$DIR/encd/campaign.conf" ] && [ ! -e "$DIR/encd/FOUND.txt" ] || bad "encd: the campaign was not made, or found its key before the stop"
-CSEED=$(awk -F= '$1=="seed"{print $2}' "$DIR/encd/campaign.conf")
-[ -n "$CSEED" ] && [ -f "$DIR/encd/report.txt" ] && ! grep -q "$CSEED" "$DIR/encd/report.txt" && ! $BIN info -c encd -d "$DIR" | grep -q "$CSEED" \
-  && ok "an encrypting campaign: its seed is not in report.txt, nor on the screen of info" || bad "the seed of an encrypting campaign in its report"
 mkdir -p "$DIR/encd/mine"; touch "$DIR/encd/mine/x"
 OUT=$($BIN hunt -p 20 -a "$(field $K addr)" -c encd -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" 2>&1); RC=$?
 [ $RC -eq 0 ] && echo "$OUT" | grep -q "cannot delete .*/encd/mine: .* (delete it: it may lead to the key)" && [ "$(ls -A "$DIR/encd" | tr '\n' ' ')" = "FOUND.txt campaign.conf mine " ] \
