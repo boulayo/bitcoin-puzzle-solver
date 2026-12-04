@@ -116,8 +116,11 @@ int run_kangaroo(run_ctx *r)
     }
     for (int i = 0; i < nth; i++) pthread_join(th[i], NULL);
     gpu_kangaroo_join(gpus, ngpu);
-    kang_checkpoint(r);
-    kang_herd_save(ks);
+    /* herd.bin only with every point its walkers passed on the disk: otherwise the last one stays, saved at a checkpoint that had them
+     * (a walker saved past a point that is in no file would not come to it again) */
+    if (kang_checkpoint(r) == 0 || run_key_saved(r)) kang_herd_save(ks);
+    else pz_log(PZ_LOG_WARN, "kangaroo: the distinguished points could not all be written: the walkers of this run are not saved, the next run "
+                "takes those of the last save");
     r->cleanup = kang_cleanup;
     return 0;
 }

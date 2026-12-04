@@ -837,7 +837,8 @@ void kang_herd_load(kang_state *ks)
         i192 m = r.d;
         if (i192_is_neg(&m)) i192_neg(&m);
         const u32 res = r.grp < ks->ngrp ? grp_res(ks, r.grp) : KANG_MOD, got = i192_mod_u32(&r.d, KANG_MOD);
-        if (res == KANG_MOD || m.w[2] >> 61 || (got != res && got != (KANG_MOD - res) % KANG_MOD)) continue;   /* no walker of this table */
+        /* |d| < 2^190: the walkers on 3Q start down to -3W, beyond 2^189 above W = 2^187.4 (KANG_MAX_W_LOG2 is 188) */
+        if (res == KANG_MOD || m.w[2] >> 62 || (got != res && got != (KANG_MOD - res) % KANG_MOD)) continue;   /* no walker of this table */
         if (ks->nhin == cap) ks->hin = pz_xrealloc(ks->hin, (cap = cap ? 2 * cap : 4096) * sizeof *ks->hin);
         ks->hin[ks->nhin++] = r;
     }

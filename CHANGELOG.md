@@ -169,6 +169,10 @@ two different routers, and a payout on the main chain, did not:
   16`: 2.12 → 1.72 √W, with `net` 2.20 → 1.52. The walk changes only where it leaves a cycle: campaigns and `herd.bin` of 1.23.4
   continue as they are, and a computer of the campaign that still runs 1.23.4 parts from the others about as often as before. A
   self-test runs two herds on the same trails at different step numbers and checks that they stay together (1.23.4 fails it).
+- Kangaroo, intervals above 2^187.4 keys: the walkers on 3Q that start more than 2^189 below zero, an eighth of the herd, were refused
+  when `herd.bin` was read back and started again elsewhere.
+- Kangaroo: when the distinguished points could not all be written at the end of a run (a full disk), `herd.bin` was replaced anyway,
+  with walkers past points that are in no file. The last `herd.bin` stays, and the run says so.
 - A key that could not be saved (`FOUND.txt` not written, or the key not encrypted) was reported as found: `report.txt`,
   `status.json`, `list` and `info` said `FOUND`, and a checkpoint taken at that moment could record its block as scanned, so
   that the next start skipped the key. They say `STOPPED`, and no state has that block as scanned. The kangaroo finds such a

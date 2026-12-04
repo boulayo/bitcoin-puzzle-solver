@@ -134,6 +134,20 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 
 ### pzsolve
 
+- **Small gaps on error paths** (found in a review of December 2026; none loses a key in a normal run):
+  - a collision whose first point cannot be read back from `dp.bin` (the file moved or cut while the program runs) is lost: the
+    insertion takes it for a duplicate, restarts the walker and does not write the new point to `dp.bin` (`entry_record` in
+    `kangaroo.c`). Closed by writing the new point and keeping the walker;
+  - a worker that puts its walkers into the open snapshot between the flush of `dp.bin` and the write of `herd.bin`
+    (`kang_checkpoint` in `run_kangaroo.c`) saves them past points that may be in no file: their meeting is seen one distinguished
+    point later. Closed by closing the snapshot before the flush;
+  - `sched_write` (`jobq.c`) moves `state.dat` to `state.dat.bak` before it writes the new one: a full disk right after a give-back of
+    the canary, then a crash before the next save, loads the `.bak`, where the keys given back count as scanned. Closed by writing the
+    new state before the rotation;
+  - a last save that fails still writes `COMPLETED` in `status.json` when the range was covered, and the next `hunt` stops there
+    although `state.dat` is not finished (the range was scanned: no key is missed);
+  - GPU: the walkers a device took from `herd.bin` are not put back when its first state write fails, and restarts beyond the 16 384
+    of the list of a launch are not counted (those walkers ask again after `cap` steps).
 - **The files an encrypting campaign deletes are not overwritten** ([USAGE.md](USAGE.md), section 11.5): a disk may keep them.
 - **Only addresses of a compressed public key** are searched (P2PKH and P2WPKH).
 - **The shares of a `--part` split are fixed**: a fast computer does not take over from a slow one. The shared linear search
