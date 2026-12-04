@@ -185,7 +185,9 @@ The folder belongs to its user alone (mode 0700; on Windows an access list of th
   its walkers since the last snapshot of them, at most about 30 minutes (section 9.2).
 * **Resuming**: the same command. The lines printed at the stop give it (`hunt -p N`, or `hunt -c NAME`, with `-d` and, for a
   kangaroo, `--node`). What defines the search cannot change: with a `-s`, `-r`, `--step`, `-a`, `-k`, `-m`, `--part`,
-  `--block-bits`, `--baby-steps` or `--encrypt-pubkey` other than the campaign's, the program **refuses** with an error. The
+  `--block-bits`, `--baby-steps` or `--encrypt-pubkey` other than the campaign's, the program **refuses** with an error; `-p N`
+  without `-r`, `-a` and `-k` names the whole range and the target of puzzle N, and a campaign of part of the range or of another
+  target is resumed with `-c NAME` instead. The
   threads, the GPUs, the memory and the display may change at every start. A restart loses at most the work of the blocks in
   progress (a few seconds per worker). In BSGS the table is built again (a few minutes) unless you use `--table`.
 * **The name of a campaign** (without `-c`): `pN` for a whole puzzle; `pN-xxxxxxxx` or `custom-xxxxxxxx` for your own range, step or

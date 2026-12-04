@@ -173,6 +173,10 @@ two different routers, and a payout on the main chain, did not:
   when `herd.bin` was read back and started again elsewhere.
 - Kangaroo: when the distinguished points could not all be written at the end of a run (a full disk), `herd.bin` was replaced anyway,
   with walkers past points that are in no file. The last `herd.bin` stays, and the run says so.
+- `hunt -p N` with `-a` or `-k` of another target took the name `pN` of the puzzle's campaign: a later `hunt -p N` resumed that other
+  search and, at its end, said that the whole range of puzzle N was searched without the key. Such a command now makes its own
+  campaign, `pN-xxxxxxxx`, as section 5 of `USAGE.md` says; `-p N` alone refuses a campaign of another target or of part of the range
+  (one named with `-c`, or a `pN` made by an earlier version) and says how to resume it.
 - A key that could not be saved (`FOUND.txt` not written, or the key not encrypted) was reported as found: `report.txt`,
   `status.json`, `list` and `info` said `FOUND`, and a checkpoint taken at that moment could record its block as scanned, so
   that the next start skipped the key. They say `STOPPED`, and no state has that block as scanned. The kangaroo finds such a

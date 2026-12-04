@@ -131,6 +131,32 @@ static bool range_parse(const char *text, pz_u256 *a, pz_u256 *b, const char **w
     return true;
 }
 
+/* The address of puzzle n in the database (1..160, or a withdrawn one 161..256); NULL for another n. */
+static const char *puzzle_address(int n)
+{
+    const puzzle_info *db = puzzle_find(n);
+    return db ? db->address : puzzle_withdrawn_address(n);
+}
+
+/* Whether the -a and -k of a command with -p N name the target of puzzle N in the database. The campaign pN is the search of that target: with
+ * another one the command is another search, named like one with a range of its own (derive_campaign_name), so that a test on another target
+ * never takes the name of the puzzle and the place of its campaign. An -a or -k that cannot be read is refused later, with its message. */
+static bool target_is_the_puzzles(const opts_t *o)
+{
+    const char *addr = puzzle_address(o->puzzle);
+    u8 want[20], h[20];
+    if (!addr || !pz_address_to_hash160(addr, want)) return false;
+    if (o->address[0] && (!pz_address_to_hash160(o->address, h) || memcmp(h, want, 20) != 0)) return false;
+    if (o->pubkey[0]) {
+        campaign_cfg t;
+        memset(&t, 0, sizeof t);
+        if (!parse_pubkey(o->pubkey, &t)) return false;
+        pz_hash160(t.pubkey33, 33, h);
+        if (memcmp(h, want, 20) != 0) return false;
+    }
+    return true;
+}
+
 /* Name used when -c is absent and the campaign is not the pN of a puzzle (parse_opts). It depends only on what identifies the search
  * (puzzle, range, step, target), so repeating the same command resumes the campaign instead of starting a new one. */
 static void derive_campaign_name(const opts_t *o, char *out, size_t n)
@@ -357,7 +383,7 @@ static void check_resume_consistency(const opts_t *o, const campaign_cfg *c, boo
         if (c->puzzle) pz_die("campaign '%s' is for puzzle %d, not %d", c->name, c->puzzle, o->puzzle);
         pz_die("campaign '%s' is not associated with a puzzle of the database (use -c %s without -p)", c->name, c->name);
     }
-    if (o->range[0] || o->step[0] || (o->puzzle && c->has_step)) {   /* the keys the options name, as a new campaign would take them */
+    if (o->range[0] || o->step[0] || o->puzzle) {   /* the keys the options name, as a new campaign would take them (-p alone: the puzzle's) */
         campaign_cfg t = {0};
         const char *why;
         if (o->range[0] && !range_parse(o->range, &t.range_start, &t.range_end, &why)) pz_die("%s", why);
@@ -370,9 +396,15 @@ static void check_resume_consistency(const opts_t *o, const campaign_cfg *c, boo
             if (!cfg_set_step(&t, &a, &b, &st, &why)) pz_die("%s", why);
         }
         if (t.has_step != c->has_step || pz_u256_cmp(&t.range_start, &c->range_start) || pz_u256_cmp(&t.range_end, &c->range_end) ||
-            (t.has_step && (pz_u256_cmp(&t.step, &c->step) || pz_u256_cmp(&t.step_base, &c->step_base))))
+            (t.has_step && (pz_u256_cmp(&t.step, &c->step) || pz_u256_cmp(&t.step_base, &c->step_base)))) {
+            /* -p N alone names the whole range of puzzle N: a campaign of another range or step that took its name, or that -c names, is not
+             * that search, and its end would be told as the end of the puzzle */
+            if (!o->range[0] && !o->step[0] && !c->has_step)
+                pz_die("campaign '%s' does not search the whole range of puzzle %d: resume it with -c %s and without -p, or with its -r",
+                       c->name, o->puzzle, c->name);
             pz_die("%s does not match the keys of the existing campaign (they cannot be changed; use another name with -c)",
                    o->range[0] && o->step[0] ? "--range with --step" : o->range[0] ? "--range" : o->step[0] ? "--step" : "-p without its --step");
+        }
     }
     if (o->address[0]) {
         u8 h[20];
@@ -383,6 +415,15 @@ static void check_resume_consistency(const opts_t *o, const campaign_cfg *c, boo
         memset(&tmp, 0, sizeof tmp);
         if (!parse_pubkey(o->pubkey, &tmp)) pz_die("invalid public key (expected 33 or 65 bytes in hex, a point on the curve)");
         if (!c->has_pubkey || memcmp(tmp.pubkey33, c->pubkey33, 33) != 0) pz_die("the given public key does not match the one of the existing campaign");
+    }
+    if (o->puzzle && !o->address[0] && !o->pubkey[0]) {
+        /* -p N alone names the target of puzzle N too: a campaign made with -a or -k of another target, under the name pN by a version before
+         * 1.24.0 or under a name given with -c, is another search */
+        const char *addr = puzzle_address(o->puzzle);
+        u8 h[20];
+        if (addr && pz_address_to_hash160(addr, h) && memcmp(h, c->target_h160, 20) != 0)
+            pz_die("campaign '%s' searches the address %s, not the one of puzzle %d (%s): resume it with the -a or -k it was made with, or with "
+                   "-c %s and without -p", c->name, c->address, o->puzzle, addr, c->name);
     }
     check_encrypt_resume(o, c);
     if (g_env.test_herd && g_env.test_herd != c->test_herd) pz_die("PZ_TEST_HERD: campaign '%s' was not made with this herd, and keeps its own", c->name);
@@ -682,6 +723,7 @@ void campaign_private(const char *dir)
 static bool open_or_create_campaign(opts_t *o, run_ctx *r, bool *locked)
 {
     char cdir[600], conf[700];
+    if (o->campaign_auto && (o->address[0] || o->pubkey[0]) && !target_is_the_puzzles(o)) o->campaign[0] = 0;   /* not the search of pN */
     if (!o->campaign[0]) derive_campaign_name(o, o->campaign, sizeof o->campaign);   /* stable name: re-running resumes */
     snprintf(cdir, sizeof cdir, "%s/%s", o->dir, o->campaign);
     snprintf(conf, sizeof conf, "%s/campaign.conf", cdir);

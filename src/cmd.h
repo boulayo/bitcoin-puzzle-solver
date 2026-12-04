@@ -24,6 +24,7 @@ typedef struct {
     int puzzle;
     char range[200], address[80], pubkey[160], campaign[96], dir[400], seed[200], mode[16], gpu[128];
     char step[80];                /* --step: only the keys START + i * STEP of the range */
+    bool campaign_auto;           /* the name pN was given by -p N, not by -c (hunt gives another one to a target that is not the puzzle's) */
     int threads, chunk_bits, dp_bits;
     double mem_gib;
     bool no_cpu, no_gpu, quiet, verbose, retune, keep_awake, near, stop_input;

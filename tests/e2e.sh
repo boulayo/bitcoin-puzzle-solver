@@ -519,6 +519,26 @@ OUT=$($BIN hunt -r 1:fff -c rg -d "$DIR/rg" -q --no-gpu 2>&1); RC=$?
 $BIN hunt -r 0001:FFFF -c rg -d "$DIR/rg" -q --no-gpu >/dev/null 2>&1 && ok "-r 0001:FFFF is the range 1:ffff (leading zeros and case do not matter)" || bad "-r 0001:FFFF refused on resume"
 [ ! -e "$DIR/rg/rgnew" ] && ok "the refused commands left no folder" || bad "a refused -r left a folder"
 
+echo "== -p N alone is the search of puzzle N: its whole range and its target"
+rm -rf "$DIR/pn" "$DIR/pn2"; A1=1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH
+$BIN hunt -p 20 -a $A1 -d "$DIR/pn" --ui log -q --no-gpu >/dev/null 2>&1
+[ ! -e "$DIR/pn/p20" ] && ls "$DIR/pn" | grep -q '^p20-[0-9a-f]\{8\}$' && ok "-p 20 -a ANOTHER: campaign p20-xxxxxxxx, not p20" || bad "-p 20 -a ANOTHER made: $(ls "$DIR/pn")"
+$BIN hunt -p 20 -d "$DIR/pn" --ui log -q --no-gpu >/dev/null 2>&1; RC=$?
+[ $RC -eq 0 ] && grep -q "0x$(dbfield 20 4)" "$DIR/pn/p20/FOUND.txt" 2>/dev/null && ok "-p 20 afterwards: campaign p20 finds the puzzle's key" || bad "-p 20 after -p 20 -a ANOTHER: rc=$RC"
+$BIN hunt -p 20 -k "$(dbfield 20 3)" -m bsgs -d "$DIR/pn2" --ui log -q --no-gpu >/dev/null 2>&1
+[ -e "$DIR/pn2/p20" ] && ok "-p 20 -k (the puzzle's own key): campaign p20" || bad "-p 20 -k PUZZLE'S KEY made: $(ls "$DIR/pn2")"
+rm -rf "$DIR/pn2"
+$BIN hunt -c p20 -p 20 -a $A1 -d "$DIR/pn2" --ui log -q --no-gpu >/dev/null 2>&1          # as a version before 1.24.0 named -p 20 -a ANOTHER
+OUT=$($BIN hunt -p 20 -d "$DIR/pn2" --ui log -q --no-gpu 2>&1); RC=$?
+[ $RC -eq 2 ] && echo "$OUT" | oneline | grep -q "searches the address $A1, not the one of puzzle 20" && ok "-p 20 on a campaign p20 of another target: refused" \
+  || bad "-p 20 on a p20 of another target: rc=$RC $OUT"
+$BIN hunt -c pnsub -p 20 -r 80000:8ffff -d "$DIR/pn" --ui log -q --no-gpu >/dev/null 2>&1
+OUT=$($BIN hunt -c pnsub -p 20 -d "$DIR/pn" --ui log -q --no-gpu 2>&1); RC=$?
+[ $RC -eq 2 ] && echo "$OUT" | oneline | grep -q "does not search the whole range of puzzle 20" && ok "-c NAME -p 20 on a campaign of part of the range: refused" \
+  || bad "-c NAME -p 20 on part of the range: rc=$RC $OUT"
+$BIN hunt -c pnsub -d "$DIR/pn" --ui log -q --no-gpu >/dev/null 2>&1; RC=$?
+[ $RC -eq 1 ] && ok "-c NAME alone resumes it (completed: exit status 1)" || bad "-c NAME alone on part of the range: rc=$RC"
+
 echo "== resume: options that conflict with the existing campaign"
 rm -rf "$DIR/rc"
 run_until 'running "$DIR/rc/p71"' $BIN hunt -p 71 -d "$DIR/rc" --ui log -q --no-gpu >/dev/null 2>&1

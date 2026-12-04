@@ -597,8 +597,11 @@ void parse_opts(int argc, char **argv, opts_t *o)
         pz_usage_error(g_cmd, "unexpected argument '%s' (options start with - or --)", a);
     }
     if (o->encrypt_pubkey[0] && o->encrypt_password) pz_die("--encrypt-pubkey and --encrypt-password cannot be used together: give the public key, or type a password");
-    /* the campaign of puzzle N is pN; with a range or a step it is another search, which hunt names itself */
-    if (!o->campaign[0] && o->puzzle && !o->range[0] && !o->step[0]) snprintf(o->campaign, sizeof o->campaign, "p%d", o->puzzle);
+    /* the campaign of puzzle N is pN; with a range, a step or a target of its own it is another search, which hunt names itself */
+    if (!o->campaign[0] && o->puzzle && !o->range[0] && !o->step[0]) {
+        snprintf(o->campaign, sizeof o->campaign, "p%d", o->puzzle);
+        o->campaign_auto = true;
+    }
 }
 
 int main(int argc, char **argv)
