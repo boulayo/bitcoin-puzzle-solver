@@ -11,7 +11,7 @@
 # before one of them finds the key alone. A home that does find it alone looks up the coins, sends nothing and shows the key, which is
 # checked too, and a new try starts, up to 3.
 # A puzzle this small is searched in seconds, and pzsolve finds its points faster than a home publishes them: the two meet early or
-# late by chance. A puzzle the machines search for an hour is the test of two real computers (docs/NETWORK.md 10).
+# late by chance. A puzzle the machines search for an hour is the test of two real computers (docs/PZPEER.md 3.2).
 # Usage: [PZ_RPC=H:P:USER:PASSWORD] [PZ_BIN=FOLDER] [PZ_E2E_PORT=BASE] tests/peer/try_solved.sh [N]
 #   PZ_BIN: where pzsolve, pzpeer and pzsign are (default build).
 #   PZ_CHAIN=regtest: the same puzzle on that chain, from a network file made here, for a machine that cannot reach the main chain;

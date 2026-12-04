@@ -7,7 +7,7 @@
  * GPU. The keys a worker marks as scanned go into windows of CANARY_WINDOW keys (64 near misses expected); at the end of each one the near
  * misses of the window and those of the whole session are set against what was expected, and a count whose probability is below
  * e^CANARY_LOG_P (1e-9, from the Chernoff bound, an upper bound of the probability: a correct worker trips it less often than that)
- * condemns the worker. Its keys go back to be scanned again: those of the window when the window failed, everything the campaign
+ * condemns the worker. Its keys are scanned again: those of the window when the window failed, everything the campaign
  * marked as scanned in this session when the session failed (a worker that misses a small share of the keys is seen only over many
  * windows, and the earlier ones cannot be told apart from those of the other workers), and every claim it completes after that. The
  * worker must then stop. A window takes 2^38 keys: about 90 s of a GPU at 3 G keys/s, 45 min of a CPU at 100 M keys/s; a session that
@@ -25,7 +25,7 @@ typedef struct {
     pthread_mutex_t mu;
     char name[160];                   /* the worker, as the log names it: "the CPU engine avx512i", "GPU[0] NVIDIA RTX A2000" */
     u64 keys, near;                   /* the session */
-    u64 wkeys, wnear;                 /* the window under way */
+    u64 wkeys, wnear;                 /* the current window */
     struct { u128 v; u64 n; } *claim; /* its claims: virtual position and keys */
     size_t nclaim, capclaim;
     _Atomic bool condemned;           /* read without the lock by those who would use the worker */

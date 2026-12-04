@@ -99,7 +99,7 @@ static bool cpu_try(int k, uint64_t *v)
 }
 
 /* The words the CPU gives, at most CPU_WORDS: of kind 0, and of kind 1 for those that kind 0 did not give (RDSEED runs dry under
- * load). Ten attempts a word is Intel's advice for RDRAND. */
+ * load). Ten attempts per word is Intel's advice for RDRAND. */
 static size_t cpu_fill(uint64_t w[CPU_WORDS])
 {
     size_t n = 0;

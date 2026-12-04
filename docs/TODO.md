@@ -1,7 +1,8 @@
 # What is still open
 
-The open items of pzsolve, pzpeer and pzsign, by kind: what, why it matters, what would close it. What pzpeer does not handle yet,
-layer by layer, is in [NETWORK.md](NETWORK.md); the facts below were last checked against the code in December 2026.
+The open items of pzsolve, pzpeer and pzsign, by kind: what, why it matters, what would close it. This is the one list:
+[NETWORK.md](NETWORK.md) has the technical reason of each item of pzpeer, next to its layer. The facts below were last checked
+against the code in December 2026.
 
 ## 1. Waiting for the owner
 
@@ -22,12 +23,12 @@ layer by layer, is in [NETWORK.md](NETWORK.md); the facts below were last checke
 
 ### Measurements on real hardware
 
-- **pzsolve on a current GPU (an RTX 4090).** Every time estimate of a network takes 5 to 10 G steps/s a card; the only card
+- **pzsolve on a current GPU (an RTX 4090).** Every time estimate of a network takes 5 to 10 G steps/s per card; the only card
   measured is a laptop RTX A2000, 0.92 G. `pzsolve bench` on the card closes it.
 - **What stays in the code until a real machine decides**: GPU launches of a fixed length (about 250 lines less), the L2 herds
   of the GPU kangaroo (an RTX 40), the CUDA windows of 128 and `NK` 256 (`pzsolve bench --variants`), and the CPU engine `shani`
   (`pzsolve bench` on a CPU with the SHA instructions).
-- **A CPU with AVX2 and without ADX (Haswell).** It runs the AVX2 lane engines since 1.24.0; the gain (2.3 to 2.6 times in the
+- **A CPU with AVX2 and without ADX (Haswell).** It runs the AVX2 lane engines; the gain (2.3 to 2.6 times in the
   linear search) was measured on the test machine, which is not such a CPU. `pzsolve bench` on one closes it.
 - **The PTX modules against the kernels.** `tools/gen_ptx.py --check` needs NVRTC, which neither the development machine nor CI
   has: the committed modules were not checked against the kernels as they are now, and a stale one would run old code on NVIDIA
@@ -38,9 +39,9 @@ layer by layer, is in [NETWORK.md](NETWORK.md); the facts below were last checke
 The machine of the tests reaches no public network: what needs one runs in the workflow `mainnet.yml`, each week and at each
 change of that code, and the rest ran only against stand-ins made for the tests.
 
-- **Two computers on two home networks.** No real router was asked to open the port, and no two homes on two networks
-  connected to each other and paid. What the workflow shows on the real table of BitTorrent (`tests/peer/meet_mainnet.sh`, a
-  node on Linux and one on macOS together): the table takes the announce of a node and gives each the address of the other.
+- **Two homes behind two different routers.** No real router was asked to open the port, and no two homes behind two different
+  routers connected to each other and paid. What the workflow shows on the real BitTorrent DHT (`tests/peer/meet_mainnet.sh`,
+  a node on Linux and one on macOS together): the DHT accepts the announce of a node and gives each the address of the other.
   Their machines accept no connection, so the two never dial each other. The test to make: two homes on a solved puzzle
   ([PZPEER.md](PZPEER.md), section 3.2), with `--verbose` for the lines `rendezvous:` and `router:`.
 - **Public Electrum servers.** The workflow runs `tests/peer/mainnet.sh` on Linux, macOS and Windows: the headers from block
@@ -55,10 +56,10 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 - **Encryption on a real Windows**: the password typed at a real console (the tests give it through a pipe), and a console
   closed at an encrypted find, which must wait for the deletion of the files.
 - **`pzpeer sweep --private` and the real pool.** MARA does not document the address the transaction goes to: it is the one its
-  page uses. One private transaction of a small coin of one's own closes it.
+  page uses. One private transaction of your own small coin closes it.
 - **The public test.** Two or three computers, a puzzle of 60 to 64 bits made for it with a small prize, `--debug FILE` on each
   (the files hold no secret). It is the first payout between real homes, and the first measure of what is an estimate today:
-  the disk and the traffic of a node, the points a home publishes a second.
+  the disk and the traffic of a node, the points a home publishes per second.
 - **Two paths that no test runs**, checked by reading the code: a session that prefers the partner's second transaction when it
   was signed again at a higher fee (`S_SECOND`), and a wait whose light chain shows nothing of a transaction (`-2`).
 - **`tests/peer/e2e_linear.sh` in CI** takes 8 to 34 minutes, by where the key falls in its block, and each home has 40: a slow
@@ -68,17 +69,23 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 
 ### pzpeer
 
-- **Sessions: what they do not handle yet is in [NETWORK.md](NETWORK.md#75-the-session-of-a-coincidence), section 7.5**: the
-  state of a session is in memory, a first transaction whose id a third party changes, two sessions on the same coins, and two
-  cases in which a home with a node reads a payout wrongly.
-- **A session proves before it asks the chain.** A home whose chain is not ready (headers still being fetched, a node that is
-  down) gets the proof of the partner, gives its own, and fails: one of the tries of the pair, and the next is 10 minutes later.
-- **The prize is watched by its named coins only** (the `prize=` lines of the network file, the table of the program for its
-  networks): a home of a network without them learns that the prize is gone in a session, as before, and a home of the
-  shared linear search, which has no chain, never does. A home that saw the prize gone searches again only after a restart.
-- **The light chain while its headers hold less than 2^95 hashes of work** (the first fetch). A forged chain with more work than
-  an honest server brings in its minute stays, as that server starts from the checkpoint at each operation; and a lying server
-  that answers alone and keeps giving cheap headers keeps `ready` in its loop, which does not return.
+- **Sessions** ([NETWORK.md](NETWORK.md#75-the-session-of-a-coincidence), section 7.5, has each case): the state of a session
+  is in memory, a first transaction whose id a third party changes, two sessions on the same coins, and two cases in which a
+  home with a bitcoind reads a payout wrongly. The counts of failed signings and of payouts are kept next to the seed, not
+  published in the network: they do not survive a restore of the seed alone.
+- **The network layer, for a public network** ([NETWORK.md](NETWORK.md#78-what-the-network-layer-still-lacks-for-a-public-network),
+  section 7.8, has the reason of each): IPv6 as a way out of NAT, Tor, a defence of the rendezvous key in the BitTorrent DHT,
+  spot checks of the walks, open connections instead of polls, more than one relay at a time, the cost of an identity, an
+  index that fits a home.
+- **A session proves before it asks the chain.** A home whose chain is not ready (headers still being fetched, a bitcoind that
+  is down) gets the proof of the partner, gives its own, and fails: one of the tries of the pair, and the next is 10 minutes
+  later.
+- **The prize is watched by its named coins only** (the `prize=` lines of the network file, the puzzle database for the
+  networks of the program): a home of a network without them learns that the prize is gone in a session, as before, and a home
+  of the shared linear search, which has no chain, never does. A home that saw the prize gone searches again only after a
+  restart.
+- **The light chain while its headers hold less than 2^95 hashes of work** (the first fetch). A forged chain with more work
+  than an honest server brings in its minute stays, as that server starts from the checkpoint at each operation.
 - **A slow Electrum server costs each operation its minute**: the servers are asked in turn. A sweep with hundreds of coins at
   the address can use up that minute and refuse (it never sweeps a part); `--rpc` has no such limit.
 - **The light chain keeps the spends of 2048 transactions** between two looks at an address. With more of them above a coin
@@ -93,9 +100,9 @@ change of that code, and the rest ran only against stand-ins made for the tests.
   noted: nodes that keep asking from addresses nobody reaches delay the entry of an honest one into that bucket.
 - **The table of alerts (1024).** When it is full, an alert that is done and still sends its proof again is the first to go: a
   partner that never got the proof hears of the pair at a later republish.
-- **Only a home that listens shows the line of the network** (its rate, the time to the key, the expected share): it comes from
-  the points the home keeps for others. Asking a few custodians for their counts would give it to every home.
-- **Points published a second.** About twenty thousand between two homes on the test machine; between two computers it
+- **Only a home that others can reach shows the line of the network** (its rate, the time to the key, the expected share): it
+  comes from the points the home keeps for others. Asking a few custodians for their counts would give it to every home.
+- **Points published per second.** About twenty thousand between two homes on the test machine; between two computers it
   depends on the link and is not measured. A home that finds more (one core on a solved puzzle of 58 bits) publishes late and
   says how many wait: it does not add zero bits by itself, and on a search of minutes the session comes late.
 - **A key that pzsolve encrypts** (`--encrypt-pubkey` after `--`) is not read by the home, which sends no coins: whoever
@@ -108,11 +115,23 @@ change of that code, and the rest ran only against stand-ins made for the tests.
   pzsign lives for seconds, leaves no core file, and on Linux no other process of the user can read it; locking its memory
   makes it fail on the large messages of the signing.
 - **The shared linear search has no spot checks** ([NETWORK.md](NETWORK.md#11-the-shared-linear-search), section 11, "Not
-  done"). And a home that reads the claims and publishes none wins a little more often than its share (about 1.1 times with
-  10 % of the power).
+  done"). A claim costs half a block of work, and the half that a false one skipped is scanned again only in the second pass,
+  which starts when 64 blocks picked in a row are all claimed: above about 95 % of the blocks, which puzzle 71 does not reach
+  in years. A home that scans half of each block with 10 % of the power wins 1.06 times its share and slows the others by
+  2 %; one that reads the claims and publishes none wins about 1.1 times its share.
+- **A partner that keeps the signatures of a first transaction** can send it and ask for the next: each takes a fee off the
+  prize, one a block at most, and is no try of the payout for the other home (counted, it would let that partner use up the
+  ten tries of a home at no cost).
 
 ### pzsolve
 
+- **Two kangaroo walkers that met can part again.** The cycle checkpoint is taken by step number (`kang_isa.inc`,
+  `kang_vec_impl.inc`, `pz_kang.cl`), so two walkers on one trail can leave a cycle by different jumps: they part about once in
+  33 000 steps, and a meeting reaches the next distinguished point with probability about 1 / (1 + 2^dp / 33 000): 89 % at 12
+  zero bits, 50 % at 15, 3 % at 20, nearly none at the 30 and more of the open puzzles. Measured with `pzsolve kstat net` on
+  2^48 keys, 256 walkers: 3.35 √W at 17 zero bits, 2.43 with the checkpoint taken by the 2-cycle rule first. Closed by a checkpoint that depends on the trail alone (the tag of the point, or the steps since the last
+  checkpoint), the same in the three steps, with the CUDA modules made again and a self-test that two walkers on one trail stay
+  together. The most important item of this list for a large puzzle.
 - **The files an encrypting campaign deletes are not overwritten** ([USAGE.md](USAGE.md), section 11.5): a disk may keep them.
 - **Only addresses of a compressed public key** are searched (P2PKH and P2WPKH).
 - **The shares of a `--part` split are fixed**: a fast computer does not take over from a slow one. The shared linear search
@@ -133,12 +152,20 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 
 ## 5. Ideas, with the expected gain
 
+- **A herd snapshot every 30 minutes.** The walkers are saved only by a clean stop: a crash, a power cut or a second Ctrl-C
+  loses K·2^dp steps, days of one large GPU on puzzle 135. About 70 lines.
+- **A smaller index of a home's own points** (`own_add` in `home.c`): 32 to 64 bytes a point, 4 to 9 GB for a large GPU home;
+  the 8-byte slot of `store.c` halves it, about 15 lines. A failed allocation there is silent today: the point is not indexed.
+- **A start of `pzpeer run` without recomputing `dp.bin`**: each point costs 16 to 23 µs, 35 to 52 minutes of a core for
+  1.3·10^8 points; checking the tag against `own.bin` makes it seconds, about 25 lines.
+
 - **Two CPU engines measured and not written**: the SHA-NI hash in the AVX2 lane engine, +9 %; the curve on 4 lanes of 52 bits
   with AVX-IFMA, +30 % (+45 % with the SHA-NI hash).
 - **A smaller table for the kangaroo**: entries of 8 bytes in place of 16, and a table of any size in place of a power of two
   within `--mem`, which leaves up to half of the limit unused. Twice the points in the same RAM, or more.
-- **Restart a walker on a path already walked.** A walker that meets a point of a home that left, or merges with a walker of the
-  same kind of another home, repeats work; today the home only reports the merge. pzpeer would tell pzsolve to start it anew.
+- **Restart a walker on a path already walked.** A walker that meets a point of a home that left, or merges with a walker of
+  the same kind of another home, repeats work; today the home only reports the merge. pzpeer would tell pzsolve to start it
+  again from a new point.
 - **The OpenCL kernels on 64-bit limbs for AMD cards** (they use 8 limbs of 32 bits): it needs a card to tune on; no gain
   measured.
 - **OpenCL without a core per card.** A CPU core is left to drive each OpenCL GPU; `clFlush`, a wait, then `clFinish` would give
@@ -150,5 +177,5 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 - **A canary that knows more**: its counts kept from one session to the next (in `state.dat`), a count for each CPU core (one
   for all the threads today), and for the kangaroo a distinguished point computed again now and then.
 - **The batch inversion in two chains for the other lane engines**: 0.4 % on AVX-512 without IFMA (measured).
-- **The claims of a linear search only for who published verified work lately**: it takes away the gain of reading without
+- **The claims of a linear search only for those who published verified work lately**: it takes away the gain of reading without
   publishing.

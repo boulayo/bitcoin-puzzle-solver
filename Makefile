@@ -232,7 +232,7 @@ $(BUILD):
 	@mkdir -p $(BUILD)
 
 # PZ_VERSION and PZ_BUILD_INFO reach the compiler as -D options, which make does not see: a new VERSION, a new commit or a new tag
-# changes no dependency, and an incremental build would go on reporting the old ones. So the objects whose sources use the macros depend on a stamp file
+# changes no dependency, and an incremental build would keep reporting the old ones. So the objects whose sources use the macros depend on a stamp file
 # named after the version, the commit and the target. When any of the three changes, the stamp is a new file (the old one is removed),
 # newer than those objects, and they are compiled again; while they stay the same nothing is compiled, and `make -n` is accurate.
 # A header that used the macros would need its includers listed here.

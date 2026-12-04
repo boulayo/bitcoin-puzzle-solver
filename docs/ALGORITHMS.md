@@ -70,7 +70,7 @@ For puzzle *n* the private key `k` lies in `[2^(n-1), 2^n − 1]` (an interval o
 
 SHA-256 (a single block: 33 bytes + padding) and RIPEMD-160 (a single block: 32 bytes + padding) are written once with GCC's
 *vector extensions* and instantiated with 4 lanes (SSE2, or NEON in the `baseline` engine of aarch64), 8 lanes (AVX2) and 16 lanes
-(AVX-512). The `neon` and `neon2` engines of aarch64 have an implementation of their own (`hash_lanes_neon.inc`): SHA-256 on the ARMv8
+(AVX-512). The `neon` and `neon2` engines of aarch64 have their own implementation (`hash_lanes_neon.inc`): SHA-256 on the ARMv8
 SHA2 instructions, four keys at a time in lock step, and RIPEMD-160 on NEON intrinsics, one or two vectors of 4 lanes advanced together; `shani`
 replaces only the SHA-256 stage of the 8-lane template (`hash_lanes_shani.inc`). The engine to use is
 chosen at runtime with a 0.25 s micro-benchmark (the environment variable `PZ_ISA` forces it). For each batch only **one word** of the digest is
@@ -89,21 +89,26 @@ scheduler knows the exact length of every block (the last one too, which is shor
 
 ### 2.4 The canary of silent misses
 
-A key is a near miss (bytes 8 to 11 of its hash160 are the target's) with probability 2^-32, independently of the others, and every engine
-and kernel reports every near miss to the host, which checks it on the CPU. The near misses of K keys scanned by a correct worker are
-therefore a sum of K independent trials of mean 2^-32: what a worker that skips keys cannot match (`src/canary.c`). The workers are the CPU
-engine, counted once for all its threads, and each GPU; a near miss counts for the claim it lies in, and the keys of the claims a worker
-marks as scanned go into windows of 2^38 keys, λ = 64 expected. At the end of each window the count n of the window, and that of the
-session, are each held against the Chernoff bound `P(X ≤ n) ≤ e^(−λ (1 − a + a ln a))`, `a = n/λ`: below 10^-9 the worker is condemned. The bound
-is above the true probability, so a correct worker trips one of the two tests less often than once in 10^8 windows. A window condemns a worker that misses
-all its keys (n = 0: e^-64) or more than two thirds of them (n ≤ 20 of 64); the session, one that misses less, given enough keys: λ > 135 (2^39.1
-keys) for half of them, λ > 2540 (2^43.3 keys) for one lane of eight. A condemned worker stops, and its keys are scanned again: those of
-its window (the claims are listed), or everything the campaign marked as scanned in the session when the session condemned it (its
-earlier windows passed and cannot be told apart from the others' work). A claim it completes afterwards is given back. The state is
-saved at once, and its copy with it, so that no checkpoint on disk still has those keys as scanned, and the progress shown is less by them. The log
-has a line only for a condemnation. A window is
-judged only once it is full: a session shorter than 2^38 keys of a worker judges nothing, and a stop forgets the window under way. The
-kangaroo and BSGS have no near misses and no canary.
+A key is a near miss (bytes 8 to 11 of its hash160 are the target's) with probability 2^-32, independently of the others, and every
+engine and kernel reports every near miss to the host, which checks it on the CPU. The near misses of K keys scanned by a correct worker
+are therefore a sum of K independent trials of mean 2^-32: what a worker that skips keys cannot match (`src/canary.c`). The workers are
+the CPU engine, counted once for all its threads, and each GPU; a near miss counts for the claim it lies in, and the keys of the claims
+a worker marks as scanned go into windows of 2^38 keys, λ = 64 expected (about 90 s of a GPU at 3 G keys/s, 45 min of a CPU at 100 M
+keys/s). At the end of each window the count n of the window, and that of the session, are each held against the Chernoff bound
+`P(X ≤ n) ≤ e^(−λ (1 − a + a ln a))`, `a = n/λ`: below 10^-9 the worker is condemned. The bound is above the true probability, so a
+correct worker trips one of the two tests less often than once in 10^8 windows. A window condemns a worker that misses all its keys
+(n = 0: e^-64) or more than two thirds of them (n ≤ 20 of 64); the session, one that misses less, given enough keys: λ > 135 (2^39.1
+keys) for half of them, λ > 2540 (2^43.3 keys) for one lane of eight. A condemned worker stops (the GPU is left out, the CPU threads stop), and
+its keys are scanned again: those of its window (the claims are listed), or everything the campaign marked as scanned in the session
+when the session condemned it (its earlier windows passed and cannot be told apart from the others' work). A claim it completes
+afterwards is given back. The state is saved at once, and its copy with it, so that no checkpoint on disk still has those keys as
+scanned, and the progress shown is less by them. The log has a line only for a condemnation. A window is judged only once it is full: a
+session shorter than 2^38 keys of a worker judges nothing, and a stop forgets the window in progress. The kangaroo and BSGS have no near
+misses and no canary.
+
+Before it is used, every CPU engine also passes a quick check: a known key planted in turn in every window of a step (every lane of the
+`*v` engines) and at the keys where the code takes its own branches (the edges of a window, its centre and the two next to it). An
+engine that gets one wrong is excluded.
 
 ## 3. Unique visiting order (seed)
 
@@ -246,7 +251,7 @@ The table must hold the DPs of `1.3·√W` steps at 80 % load when memory decide
 1.06·√W on average and goes beyond 1.3·√W about once in three. It starts with room for those points at 60 % load (within the limit) and
 doubles at 80 % load if the old and the new table fit in the limit together. When it cannot grow it is **thinned in place** at 93 % load:
 from then on only DPs whose tag has one more zero bit are kept, and the stored ones that do not have it are dropped in one sweep over the array,
-with no second table. The search goes on, and a collision is seen with the delay of `dp_bits + 1`, the one a margin twice as large would have had
+with no second table. The search continues, and a collision is seen with the delay of `dp_bits + 1`, the one a margin twice as large would have had
 from the start. Each bit less halves the delay of the distinguished points (about 1 to 2 `K·2^dp_bits/√W` steps, RESEARCH.md section 8.7).
 
 The table is a power of two of entries, and when memory decides `dp_bits` it gets at once the largest power of two that the limit holds.
@@ -270,9 +275,9 @@ collected under the lock of the table in a buffer of 32768 (1 MiB); a full buffe
 is released, under a lock of its own, so a slow disk does not stall the search threads. If the disk refuses a write the buffer grows (up to
 2^22 records) and the write is tried again; a record cut short at the end of the file is cut off at the next start.
 
-On resume the table is rebuilt from the file, and the walkers go on from where they stopped: when a run stops, every walker's distance `d`,
+On resume the table is rebuilt from the file, and the walkers continue from where they stopped: when a run stops, every walker's distance `d`,
 sign and group go to `herd.bin` (a header of 28 bytes: the magic `"PZHERD3\n"`, the jump table id, the number of groups and a tag of their
-coefficients and residues, the `--node` of the computer; then 26 bytes a walker), synced to the disk before it replaces the last one,
+coefficients and residues, the `--node` of the computer; then 26 bytes per walker), synced to the disk before it replaces the last one,
 and the next run puts each one back at its point `d·G + σ·c·Q'` (the GPU walkers are read back from the device, 65536 at a time). Without
 the file a stop would throw away every walker's steps since its last DP, `K·2^dp` steps on average: with millions of walkers and many zero
 bits that is most of the work. A walker goes back to a slot of its own group, so that every herd keeps the mix of species of a new one: the next run may have
@@ -281,9 +286,9 @@ holds walkers that nobody walks: the run that takes the first of them removes it
 stop well (a `kill -9`, a second Ctrl-C, a crash, the power) leaves no file, and its walkers, which walked on past it, never walk again where
 they walked; a run that ends before it takes them (no compute device, a GPU self-test or a kernel build interrupted, a `dp.bin` it cannot use)
 leaves the file as it was, and the next run takes it, whatever its session. It is taken only with the same jump table, groups and `--node`:
-a copy of the folder on another computer, which has a `--node` of its own, starts its walkers anew (with the same `--node` it would repeat
+a copy of the folder on another computer, which has its own `--node`, starts its walkers again (with the same `--node` it would repeat
 every start of the first computer anyway), and a run with another `--node` than the file's says so (a computer that forgot its `--node`).
-Those runs start their walkers anew from new points (a different random stream for each session and each `--node`), and the old trails remain
+Those runs start their walkers again from new points (a different random stream for each session and each `--node`), and the old trails remain
 useful because each of their later DPs is already in the table. So only a run that does not stop well loses work: each walker's steps
 since its last DP in `dp.bin`, about `K·2^dp` steps (the buffer is written at every checkpoint,
 every 60 s, so at most the DPs of the last minute are missing from the file). A walker whose distance is not of its group's residue, or
@@ -641,14 +646,14 @@ path, which is also triggered by every zero denominator in the batch inversion.
 * **The baby index is recomputed, not stored.** A tag that matches gives `b` back by a second, small BSGS over `[1, T]`
   (`bsgs_recover`): a table of `2·⌈√T⌉` entries in the format of 8-byte cells, which keep `b` (built at the first match: 23·√T bytes,
   3 MiB for `T = 2^34`), and `≈ √T/4` giant steps for each sign (`Q_a = b·G` or `Q_a = −b·G`). Measured, one thread: 2 ms for
-  `T = 2^34` and 25 ms for `T = 2^40` when `b` is there, 6 and 48 ms when nothing is. Then the keys `c + a·S ± b` are checked against `P`
-  as before. A tag matches by chance with probability `2^-32` per occupied cell compared, about 13 per lookup, i.e. `≈ 3·10^-9` per
+  `T = 2^34` and 25 ms for `T = 2^40` when `b` exists, 6 and 48 ms when it does not. Then the keys `c + a·S ± b` are checked against `P`
+  as above. A tag matches by chance with probability `2^-32` per occupied cell compared, about 13 per lookup, i.e. `≈ 3·10^-9` per
   giant step: about 0.02 ns per giant step at `T = 2^34` and 0.15 ns at `T = 2^40`, against ≈ 70 ns for the step itself (one thread);
   such a match is counted as a false positive in the statistics. Storing `b` would take 40 more bits per cell: without it a table holds
   twice as many baby steps in the same RAM, so a search whose table is limited by the RAM needs half the giant steps.
 * **Tables of 1.13.0 and earlier** (`PZBSGS01`, `PZBSGS02`: 8-byte cells that keep `b`, 11.4 bytes per baby step) are refused, and the
   message says to delete the file: such a table cannot be converted without computing the baby steps again, which is what building it
-  anew does, in half the RAM.
+  again does, in half the RAM.
 * **Parallel construction**: blocks of up to 2^22 baby steps taken from an atomic counter; each thread uses the same batch-inversion
   window. Measured on 4 cores (AVX-512): ≈ 40–50 M entries/s (smaller blocks on small tables, so every core works).
 * **SIMD lane windows**: 4 (AVX2) or 8 (AVX-512, IFMA) consecutive windows per instruction, with the arithmetic of
@@ -809,6 +814,6 @@ is not expected) the key is written nowhere and the file and the box say so: the
 the search code that found it until it is overwritten, and in memory during the encryption: that window is not removable, and USAGE.md 11.5 says so. The address, the puzzle and the campaign are written next to the line in `FOUND.txt` and handed to `--on-found`
 as information (they are public); the line does not depend on them.
 
-The public key to encrypt to is stored in `campaign.conf` as `encrypt_pubkey=HEX`, a line that is written only when it is used. A version before 1.21.0 that resumes
-a campaign that has the line ignores it and would write the key in plain: a campaign that encrypts must not be resumed with a version before 1.21.0. The line
-`requires=X.Y.Z` of `campaign.conf` (ARCHITECTURE.md section 4) cannot stop it: the versions before 1.21.0 do not read that line either.
+The public key to encrypt to is stored in `campaign.conf` as `encrypt_pubkey=HEX`, a line that is written only when it is used. What a version that does not know
+the line does with such a campaign is in the table of
+[`RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/RELEASING.md#compatibility-of-the-files-between-versions).

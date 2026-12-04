@@ -1,11 +1,11 @@
-# The main chain without a node of one's own (tests/peer/mainnet.sh): pzpeer on the public Electrum servers of the program, on Linux,
+# The main chain without a bitcoind (tests/peer/mainnet.sh): pzpeer on the public Electrum servers of the program, on Linux,
 # macOS and Windows. The block headers since block 338688 (some 640 000, minutes), the coins of the creator at puzzles 140 and 71 proven,
 # a sweep built and not sent, and two homes on a solved puzzle (tests/peer/try_solved.sh: pzsolve, pzpeer and pzsign; a session with
 # nothing to pay, the key from the two pieces): nothing is sent and nothing costs anything. Its result depends on servers that are not
 # run here, so it is apart from CI: once a week, to see in time when the servers or their answers change, by hand, and at every push
 # that changes the code of the light chain or of that test.
 # The job `meet` is the first contact of two computers that are given no address (tests/peer/meet_mainnet.sh): a node of puzzle 140 on
-# Linux and one on macOS at the same time, each of which announces itself in the real table of BitTorrent and looks for the other
+# Linux and one on macOS at the same time, each of which announces itself in the real BitTorrent DHT and looks for the other
 # there. Both start 10 minutes after the run began, so that each is there for the other's lookups.
 name: Main chain
 
@@ -74,7 +74,7 @@ jobs:
           left=$((at - $(date +%s)))
           echo "the run began at ${began:-an unknown time}: $left s to wait"
           [ "$left" -gt 0 ] && [ "$left" -le 600 ] && sleep "$left" || true
-      - name: Two nodes find each other through the table of BitTorrent
+      - name: Two nodes find each other through the BitTorrent DHT
         run: tests/peer/meet_mainnet.sh build/pzpeer 300
 
   windows-build:

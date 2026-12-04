@@ -79,7 +79,7 @@ void pz_log_terminal_line_break(void);   /* keeps the block on screen and moves 
  * line of the text that is not empty; the lines after it, and all of them with hang < 0, continue at the column where the description of an option or
  * command starts (the text after the first run of two or more spaces), or at the line's own indentation plus two. */
 void pz_fputs_wrap(FILE *fp, const char *text, int width, int hang);
-/* printf through pz_fputs_wrap at PZ_LINE_MAX columns: the texts of the commands (at most 2000 bytes a call). */
+/* printf through pz_fputs_wrap at PZ_LINE_MAX columns: the texts of the commands (at most 2000 bytes per call). */
 void pz_printf_wrap(FILE *fp, int hang, const char *fmt, ...) __attribute__((format(PZ_PRINTF, 3, 4)));
 
 /* Memory helpers that abort on failure. */
@@ -127,6 +127,7 @@ int pz_hex_decode(const char *hex, u8 *out, size_t maxlen);
 char *u128_to_dec(u128 v, char *buf);
 /* Human readable quantities: 1.23 G, etc. buf >= 32 bytes */
 char *pz_fmt_si(double v, char *buf, size_t n);
+char *pz_fmt_count(double v, char *buf, size_t n);            /* a count: whole below 1000 ("352"), then as pz_fmt_si */
 char *pz_group_digits(const char *in, char *out, size_t n);   /* "1234567" -> "1,234,567" */
 char *pz_fmt_duration(double secs, char *buf, size_t n);
 char *pz_fmt_u64(u64 v, char *buf, size_t n);                  /* 1234567 -> "1,234,567" */

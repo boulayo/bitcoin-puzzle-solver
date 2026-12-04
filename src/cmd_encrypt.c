@@ -45,7 +45,7 @@ int encrypt_keygen_main(int argc, char **argv)
         pz_hex_encode(kb, 32, sk);                                                         /* always 64 digits */
         printf("private key:  %s\npublic key:   %s\nkey id:       %s\n\n", sk, hx, id);
         pz_printf_wrap(stdout, 2, "Keep the private key secret, away from this screen and from the rented computer: it opens every key encrypted to "
-                       "this public key, and without it they are lost. 'pzsolve decrypt-key --raw-key' takes it.\n"
+                       "this public key, and without it they are lost. 'pzsolve decrypt-key --raw-key' asks for it.\n"
                        "Give the public key to 'pzsolve hunt --encrypt-pubkey'.\n");
         pz_secure_zero(sk, sizeof sk);
         pz_secure_zero(kb, sizeof kb);

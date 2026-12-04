@@ -16,8 +16,10 @@ typedef struct {
 
 /* Fills s; the CPUs come in the order of sysinfo_spread_order. */
 void sysinfo_detect(sysinfo_t *s);
-/* Pins the calling thread to the n-th allowed CPU (wraps around). A hint on Windows; does nothing on macOS, which has no affinity API. */
-void sysinfo_pin_thread(const sysinfo_t *s, int n);
+/* Pins the calling thread, the n-th of `threads`, to the n-th allowed CPU (wraps around), when they fill the CPUs or put two on a core.
+ * Fewer threads are left to the scheduler: pinned, two runs on one machine would take the same CPUs and leave the others idle. A hint
+ * on Windows; does nothing on macOS, which has no affinity API. */
+void sysinfo_pin_thread(const sysinfo_t *s, int n, int threads);
 /* Positions (in cpu_ids) of the CPUs of physical core c, at most `max`; returns how many. */
 int sysinfo_core_cpus(const sysinfo_t *s, int c, int *pos, int max);
 /* Reorders the CPUs so that the first of every physical core comes first, the SMT siblings after: the threads pinned to positions

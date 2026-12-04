@@ -188,7 +188,7 @@ static void test_files(const char *dir)
     char path[300], tmp[300], buf[32] = "";
     snprintf(path, sizeof path, "%s/secret", dir);
     snprintf(tmp, sizeof tmp, "%s/secret.tmp", dir);
-    CHECK(sys_private(dir) && sys_mkdir(dir) && !sys_private(path));
+    CHECK(sys_dir_is_private(dir) && sys_mkdir(dir) && !sys_dir_is_private(path));
     CHECK(sys_open_secret(path) == -1);                        /* none yet */
     int fd = sys_create_secret(path);
     CHECK(fd >= 0 && write(fd, "one\n", 4) == 4 && sys_sync(fd) && close(fd) == 0 && sys_create_secret(path) == -1);

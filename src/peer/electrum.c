@@ -75,7 +75,7 @@ bool electrum_call(electrum *e, const char *method, json_w *params, json_doc *do
     jw_free(&w);
     if (params) jw_free(params);
     bool answered = false;
-    while (ok) {                                               /* the answer to this call: notifications and stale answers are skipped */
+    while (ok && (ok = sys_now_ms() < deadline)) {             /* the answer to this call: notifications and stale answers are skipped */
         char *line;
         size_t len;
         uint64_t got;

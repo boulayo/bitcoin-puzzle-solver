@@ -7,7 +7,7 @@
 #include <pzcore/hash.h>
 #include <stdlib.h>
 
-#define RELAY_PER_BLOCK 2          /* relays (waiting or under way) of the homes of one address block */
+#define RELAY_PER_BLOCK 2          /* relays (waiting or running) of the homes of one address block */
 #define RELAY_IDLE_MS 180000       /* a relay with no byte for this long is closed: a session says it is alive every minute */
 #define RELAY_MS (4 * 3600 * 1000LL)   /* the life of one relay */
 
@@ -32,7 +32,7 @@ static void *relay_main(void *arg)
     return NULL;
 }
 
-/* the relays (waiting or under way) that count against a home at block blk (r_mu held) */
+/* the relays (waiting or running) that count against a home at block blk (r_mu held) */
 static int relay_count(dht *d, const uint8_t blk[16])
 {
     int n = 0;
@@ -43,7 +43,7 @@ static int relay_count(dht *d, const uint8_t blk[16])
 }
 
 /* the waits that are over, closed (r_mu held) */
-void relay_sweep(dht *d)
+void relay_expire(dht *d)
 {
     const int64_t now = sys_now_ms();
     for (int i = 0; i < RELAY_WAITING; i++)
@@ -67,7 +67,7 @@ bool relay_in(dht *d, net_conn *c, const uint8_t *m, size_t len)
     relay_slot *act = NULL;
     bool kept = false;
     pthread_mutex_lock(&d->r_mu);
-    relay_sweep(d);
+    relay_expire(d);
     int in_block = relay_count(d, blk);
     const bool room = !counted || in_block < RELAY_PER_BLOCK;  /* for the home that waits and for the one that joins it */
     for (int i = 0; i < RELAY_WAITING && !other && room; i++) {
@@ -156,7 +156,7 @@ static bool relay_of(dht *d, const uint8_t name[32], const uint8_t partner[32], 
     return false;
 }
 
-/* the partner's own connection, awaited for ms (wait is the daemon's; without one, only the time passes) */
+/* the partner's own connection, awaited for ms (wait is the home's; without one, only the time passes) */
 static net_conn *await(void *arg, dht_wait_fn wait, int64_t ms, bool *give_up)
 {
     if (wait) return wait(arg, (int)ms, give_up);

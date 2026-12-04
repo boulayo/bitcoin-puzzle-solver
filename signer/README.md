@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Leonardo Boulay -->
 # pzsign
 
-The two-party ECDSA signer of the shared kangaroo network ([NETWORK.md](../docs/NETWORK.md), section 7.6). When two homes find a
+The two-party ECDSA signer of the shared network ([NETWORK.md](../docs/NETWORK.md), section 7.6). When two homes find a
 coincidence, each holds an additive piece of the puzzle key, `k = x0 + x1`, and neither may learn the other's. For each signing pzpeer
 starts one `pzsign sign` on each side; the two run the two-party ECDSA of [cb-mpc](vendor/README.md) (Coinbase's library, after
 Lindell 2017) through pzpeer, and both get the same standard ECDSA signatures of the transaction digests, with `k` never assembled
@@ -40,8 +40,8 @@ stderr.
 | 0x84 | pzsign → pzpeer | the same, by P2 once it has given all its messages: the signatures of P1 did not come or do not verify. Nothing of P2's answers depends on that, so pzpeer does not count it as a failed signing |
 
 The job, binary: version (2), `i` (this party, 0 or 1), `p1` (the party that is P1 of the protocol: it gets the signatures, and gives
-them to the other, P2), the signing id (32 bytes), the own piece (32), the public pieces of party 0 and party 1 and the key (33 each,
-compressed), then 1 to 64 digests of 32 bytes. Then:
+them to the other, P2), the signing id (32 bytes), this party's piece (32), the public pieces of party 0 and party 1 and the key (33
+each, compressed), then 1 to 64 digests of 32 bytes. Then:
 
 1. **Checks.** The piece is a scalar in `[1, n-1]`, `piece·G = pub[i]` and `pub[0] + pub[1] = key`.
 2. **Import of the pieces**: the key generation of the library (`ecdsa2pc::dkg`) with the party's own piece in place of a random one.
@@ -59,9 +59,9 @@ transaction, the P1 of every signing (NETWORK.md 7.5, step 6). The library's sig
 P2 that cheats gets nothing and learns nothing; there is no presignature and no state kept between signings.
 
 Anything malformed (a frame, the job, a message, a frame of an unexpected type, the end of stdin) ends the signing with 0x83, and so
-does a message of the partner larger than its phase allows (64 KiB in the import of the pieces, 16 KiB and 4.5 KiB a digest in the
-signing, 64 bytes a digest for the signatures), before the library reads it. pzsign sends the partner nothing when it fails: pzpeer ends
-the partner's input instead (S_SIGNED with no signatures). pzsign has no timeout: pzpeer stops it when the signing is over. The
+does a message of the partner larger than its phase allows (64 KiB in the import of the pieces, 16 KiB and 4.5 KiB per digest in the
+signing, 64 bytes per digest for the signatures), before the library reads it. pzsign sends the partner nothing when it fails: pzpeer
+ends the partner's input instead (S_SIGNED with no signatures). pzsign has no timeout: pzpeer stops it when the signing is over. The
 process makes no core file and, on Linux, no other process of the user can attach to it or read its memory.
 
 ## The envelope

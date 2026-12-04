@@ -124,7 +124,7 @@ bool btc_rpc_init_arg(btc_rpc *c, const char *arg, const char *cookie_path)
     if (!*p) {                                                  /* HOST:PORT: the credentials are in the cookie file */
         if (!cookie_path) goto bad;
         if (btc_rpc_init_cookie(c, host, (unsigned)port, cookie_path)) return true;
-        return fail(c, BTC_RPC_ENET, 0, "cannot take the credentials of the cookie file %.200s (is the node running?)", cookie_path);
+        return fail(c, BTC_RPC_ENET, 0, "cannot read the credentials of the cookie file %.200s (is bitcoind running?)", cookie_path);
     }
     /* :USER:PASSWORD is the user:password of basic auth as it is: the user ends at the first ':' */
     if (*p != ':' || cookie_path || !init_common(c, host, (unsigned)port) || !set_auth(c, p + 1, strlen(p + 1))) goto bad;
@@ -153,13 +153,13 @@ static bool send_all(btc_rpc *c, int fd, const char *p, size_t n, int64_t deadli
 
 /* ---- HTTP ---- */
 
-/* A reply as it comes. It is read as it arrives, each byte once: the search for the end of the head goes on where it stopped, and a
+/* A reply as it comes. It is read as it arrives, each byte once: the search for the end of the head continues where it stopped, and a
  * chunked body is decoded in place, chunk by chunk, as each one is whole (the data moves back over the framing before it). */
 typedef struct {
     char *p;
     size_t len, cap;
     size_t head;      /* the length of the status line and the headers with the empty line, once they are all in; 0 before */
-    size_t at;        /* where the reading goes on: in the head, then at the next chunk */
+    size_t at;        /* where the reading continues: in the head, then at the next chunk */
     size_t body;      /* the length of the body (decoded) once it is complete; it starts at p + head */
     int status;
     bool chunked;
@@ -485,7 +485,7 @@ bool btc_rpc_scan(btc_rpc *c, const char *const *addrs, size_t n_addr, btc_utxo 
     const bool ok = rpc(c, "scantxoutset", &w, c->scan_timeout_ms, &d, &res);
     jw_free(&w);
     if (!ok) {
-        if (c->err.kind == BTC_RPC_ENET) {   /* the node goes on with a scan whose client has gone, and refuses the next one meanwhile */
+        if (c->err.kind == BTC_RPC_ENET) {   /* bitcoind continues a scan whose client has gone, and refuses the next one meanwhile */
             const btc_rpc_err e = c->err;
             jw_init(&w);
             jw_arr(&w);

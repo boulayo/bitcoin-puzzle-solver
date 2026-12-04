@@ -555,7 +555,7 @@ typedef struct { const cpu_engine *e; double secs; u64 keys; int slot; sysinfo_t
 static void *bench_thread(void *p)
 {
     bench_arg *a = p;
-    sysinfo_pin_thread(a->s, a->slot);
+    sysinfo_pin_thread(a->s, a->slot, a->s->ncpu);   /* a measurement: always pinned */
     u8 h[20] = {0};
     scan_job job; scan_job_init(&job, h);
     pz_u256 st = pz_u256_pow2(100);

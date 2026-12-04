@@ -2,8 +2,9 @@
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* record.h - the record of a distinguished point (docs/NETWORK.md 7.2): its type, the zero bits of the walk that found it, the point and
  * its owner; and the proof that the owner knows the distance of the point. The point is R = t*Q' + d*G with Q' = P - base*G, t in {0, +1,
- * -1}, R the representative with even y. A record carries no signature: a custodian takes a record only from its owner, over a channel
- * that authenticated it, and nothing comes of a record without the owner's proof of possession. */
+ * -1}, R the representative with even y. A record carries no signature: a custodian accepts a record only from its owner, over a channel
+ * that authenticated it, and nothing comes of a record without the owner's proof of possession. The names dp, dpbits (the dpbits= of a
+ * network file, the --dp-bits of pzsolve) and "zero bits" are one value: how many bits of x are 0 in a distinguished point. */
 #ifndef PZPEER_RECORD_H
 #define PZPEER_RECORD_H
 

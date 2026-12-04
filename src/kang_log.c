@@ -103,7 +103,7 @@ int kang_flush_log(kang_state *ks)
         if (ks->nlog) log_take_block(ks);
         pthread_mutex_unlock(&ks->mu);                                   /* the write itself needs only wmu */
         int wr = log_write_block(ks);                                    /* flushed there */
-        /* on the disk itself: the walkers saved at a stop (herd.bin, synced) go on past these points, which would not come again (a stream
+        /* on the disk itself: the walkers saved at a stop (herd.bin, synced) continue past these points, which would not come again (a stream
          * of the tests has no descriptor to sync) */
         const int fd = wr == 0 && ks->log ? fileno(ks->log) : -1;
         if (fd >= 0 && pz_fd_sync(fd) != 0) wr = -1;
@@ -305,7 +305,7 @@ int kang_load_log(kang_state *ks)
     u8 fp[32];
     kang_log_fp(ks, fp);
     if (!f) {
-        /* only a file that is not there is made anew: any other failure (permissions, I/O error, too many open files) may be passing,
+        /* only a missing file is created: any other failure (permissions, I/O error, too many open files) may be passing,
          * and creating the file would empty it */
         if (open_err != ENOENT) return log_unreadable(ks, open_err);
         return log_start(ks, fp);
@@ -360,7 +360,7 @@ int kang_load_log(kang_state *ks)
 /* Adds the distinguished points of another computer's log of the same campaign (same range and public key; the jump table must be the same
  * too, i.e. the same seed, or the walks of the two computers never meet). Returns what the header says (KANG_HDR_OK when the points were
  * read; KANG_HDR_OTHER_JUMPS puts the id of the file's jump table in st->jump_id), or KANG_HDR_READ_ERR when the file cannot be opened or
- * read. A log of version 4 has no jump table in its header: it is taken as it is. A collision between a tame and a wild point solves the key. */
+ * read. A log of version 4 has no jump table in its header: it is accepted as it is. A collision between a tame and a wild point solves the key. */
 int kang_merge_file(kang_state *ks, const char *path, kang_merge_stats *st)
 {
     FILE *f = fopen(path, "rb");

@@ -521,7 +521,7 @@ bool bsgs_table_contains(const bsgs_table *t, u64 xlo, u64 xhi, u64 *b_out)
 
 /* A 4 KiB header, then the cells in memory order (little-endian; nslots counts 8-byte words). PZBSGS03: 4-byte cells (a 32-bit tag) in
  * buckets of BS_BUCKET32, BS_LOAD_NUM / BS_LOAD_DEN of them in use. The 8-byte cells of 1.13.0 and earlier (PZBSGS01 and 02) are
- * refused: such a table cannot be converted without computing the baby steps again, which is what building it anew does. */
+ * refused: such a table cannot be converted without computing the baby steps again, which is what a new build does. */
 #define BS_MAGIC "PZBSGS03"
 #define BS_HDR_BYTES 4096
 

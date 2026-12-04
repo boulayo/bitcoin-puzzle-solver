@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* portmap.h - asking the router of the home to let the port in, so that a node behind it can be dialled and be a custodian
- * (docs/NETWORK.md 7.9). As Bitcoin Core does, by PCP (RFC 6887) or, for a router that only speaks that, by the NAT-PMP before it
- * (RFC 6886); then, for a router that only speaks that, by UPnP IGD. Asked unless the user says not to (--no-portmap). IPv4. */
+/* portmap.h - asking the router to open the port, so that a node behind it can be dialled and be a custodian (docs/NETWORK.md 7.9). As
+ * Bitcoin Core does, by PCP (RFC 6887), then by the older NAT-PMP (RFC 6886), then by UPnP IGD: a router may speak only one of them.
+ * Asked unless the user says not to (--no-portmap). IPv4. */
 #ifndef PZPEER_PORTMAP_H
 #define PZPEER_PORTMAP_H
 

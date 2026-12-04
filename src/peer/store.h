@@ -4,7 +4,7 @@
  *
  * Records live in an append-only file, a 40-byte header ("PZSTORE2" and the fingerprint F of the network) and 38-byte entries one after
  * the other: the type, the zero bits, x and the number of the owner, whose identity is the entry of that number in a second file beside it
- * (PATH.owners: "PZOWNER2", F, then 32 bytes an owner, in the order they came). In memory there is only an index by a keyed hash of x
+ * (PATH.owners: "PZOWNER2", F, then 32 bytes per owner, in the order they came). In memory there is only an index by a keyed hash of x
  * and the owners with their records held; both are rebuilt from the files when they are opened, and an entry cut by a crash at the end
  * of a file is dropped. A store refuses a second record with the same x from the same owner. Records with the same x
  * from different owners are a coincidence: store_put gives them to the caller. A custodian's store has limits (store_limit): records
@@ -26,7 +26,7 @@
 #define STORE_ENTRY 38             /* an entry of the file: type, zero bits, x, the number of the owner */
 #define STORE_CHECK_TAIL 1024      /* records at the end of the file checked again when it is opened */
 #define STORE_OWNER_RECORDS 256    /* records a store may hold for each owner it may hold: an identity costs little, and owners take memory
-                                    * and disk for ever, so a custodian counts a new one as this many records (dht_store.c) */
+                                    * and disk forever, so a custodian counts a new one as this many records (dht_store.c) */
 #define STORE_X_OWNERS 8           /* owners of one x a store keeps: more are no walk of the network, but someone's flood (or copies
                                     * planted to fill the x before its owner's record: that one comes in with its proof) */
 
@@ -34,7 +34,7 @@ typedef enum {
     STORE_OK,                      /* stored */
     STORE_DUP,                     /* this owner's record with this x is already there (kept as it was) */
     STORE_INVALID,                 /* record_check refuses it */
-    STORE_FAIL,                    /* the file could not be written */
+    STORE_FAILED,                    /* the file could not be written */
     STORE_FULL                     /* over a limit: records in all, owners in all, owners of its x */
 } store_status;
 
@@ -70,15 +70,15 @@ void store_key(const uint8_t x[32], uint8_t k[32]);
 bool store_pair_ok(const secp256k1_context *ctx, const record_net *net, const record *a, const record *b);
 /* The records of the pair (a, b) in the order of their owners, the smaller x-only identity first, as a pair is named, kept and carried
  * (MBOX): out[0] and out[1]. The place of a in it. */
-int pair_order(const record *a, const record *b, record out[2]);
+int store_pair_order(const record *a, const record *b, record out[2]);
 /* SHA256("pznet1/pair" || the names of the two records in that order): the name of a pair, whichever order it came in; also the nonce
  * of the proof an owner sends for a pair (docs/NETWORK.md 7.3). */
-void pair_hash(const record *a, const record *b, uint8_t h[32]);
+void store_pair_hash(const record *a, const record *b, uint8_t h[32]);
 
 /* The mailbox: alert pairs kept for their owners, in memory, at most cap in all and per_owner of one owner (of the owner that has
  * too many, else of all, the oldest pair at the x that has the most goes: a flood at one point pushes out its own). Two owners at one
  * point with the same types are one pair, whatever the zero bits of their records. A pair is kept in the order of its owners
- * (pair_order), whatever order it came in, with the proof of possession of each owner that sent one (docs/NETWORK.md 7.3: over the
+ * (store_pair_order), whatever order it came in, with the proof of possession of each owner that sent one (docs/NETWORK.md 7.3: over the
  * pair, for the other owner). The mailbox keeps what it is given: the caller checks pairs and proofs. */
 typedef struct mbox mbox;
 

@@ -1,20 +1,21 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* dht_claim.c - the claims of the blocks of a shared linear search (docs/NETWORK.md 11): a claim goes to the DHT_KSTORE custodians of
- * the key of its block, from its owner only (as a record), and anyone asks them for the claims of a block before it scans it. */
+ * the key of its block, from anyone (it proves itself, and a custodian passes on those it holds: the work of a home that left stays known),
+ * and anyone asks them for the claims of a block before it scans it. */
 #include "dht_priv.h"
 #include <stdlib.h>
 
 /* CLAIM(claim) and CLAIM_GET(index 8): the answer into ans, its length; 0 for a request to refuse (the connection is closed) */
-size_t claim_answer(dht *d, const net_conn *c, const uint8_t *m, size_t len, uint8_t *ans)
+size_t claim_answer(dht *d, const uint8_t *m, size_t len, uint8_t *ans)
 {
     block_claim cl[CLAIMS_PER_BLOCK];
     uint8_t k[32];
     if (!d->claims) return 0;
     if (m[0] == DHT_CLAIM) {
-        /* the owner's own, for a block whose key this node may be a custodian of; the checks that cost come last (a signature and a
-         * few tens of hashes). A claim is the one request of its connection, so the rate of the connections of a block bounds them */
-        if (len > 1 + BLOCK_CLAIM_MAX || !block_claim_decode(m + 1, len - 1, &cl[0]) || memcmp(cl[0].owner, c->remote, 32)) return 0;
+        /* for a block whose key this node may be a custodian of; the checks that cost come last (a signature and a few tens of
+         * hashes). A claim is the one request of its connection, so the rate of the connections of a block bounds them */
+        if (len > 1 + BLOCK_CLAIM_MAX || !block_claim_decode(m + 1, len - 1, &cl[0])) return 0;
         block_key(d->cfg.blocks, cl[0].index, k);
         ans[0] = DHT_CLAIMED;
         ans[1] = !responsible(d, k) ? CLAIM_FULL
@@ -80,7 +81,7 @@ int dht_claims_of(dht *d, uint64_t index, block_claim *out, int max)
                 n++, at += 2 + l;
             }
         }
-        for (int j = 0; j < n && got < max; j++) {             /* a custodian is not trusted: each claim checked, one an owner */
+        for (int j = 0; j < n && got < max; j++) {             /* a custodian is not trusted: each claim checked, one per owner */
             bool seen = cl[j].index != index;
             for (int h = 0; h < got && !seen; h++) seen = !memcmp(out[h].owner, cl[j].owner, 32);
             if (!seen && block_claim_check(d->cfg.ctx, d->cfg.blocks, &cl[j])) out[got++] = cl[j];

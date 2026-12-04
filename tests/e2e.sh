@@ -127,7 +127,7 @@ mv "$DIR/kherd.dp" "$DIR/kherd/dp.bin"
 [ $RC = 2 ] && grep -q "cannot use the distinguished-point file" <<<"$OUT" && [ -s "$DIR/kherd/herd.bin" ] \
   && ok "a start that fails before the walkers move leaves herd.bin" || bad "failed start: rc=$RC $(tail -2 <<<"$OUT")"
 OUT=$(run_until 'running "$DIR/kherd"' $BIN hunt "${KW[@]}" --node 2 2>&1)
-grep -q "4,096 walkers of the last run go on from where they stopped" <<<"$OUT" && ok "the start after it takes the walkers back" || bad "walkers after a failed start: $(grep -i walkers <<<"$OUT")"
+grep -q "4,096 walkers of the last run continue from where they stopped" <<<"$OUT" && ok "the start after it takes the walkers back" || bad "walkers after a failed start: $(grep -i walkers <<<"$OUT")"
 OUT=$(run_until 'running "$DIR/kherd"' $BIN hunt "${KW[@]}" 2>&1)
 grep -q "holds the walkers of --node 2, and this run is --node 0" <<<"$OUT" && ok "a resume that forgot its --node is told" || bad "--node forgotten: $(grep -i walkers <<<"$OUT")"
 
@@ -172,7 +172,7 @@ $BIN hunt -a $NA -r 1000000700000:10000007fffff -c nonear -d "$DIR" --ui log -q 
 # --near given for the first time to a campaign that has scanned keys: those have no near misses, and the log says so
 run_until 'running "$DIR/latenear"' $BIN hunt -p 71 -m linear -c latenear -d "$DIR" --ui log -q --no-gpu -t 1 >/dev/null 2>&1
 OUT=$(run_until 'running "$DIR/latenear"' $BIN hunt -c latenear -d "$DIR" --near --ui log -q --no-gpu -t 1 2>&1)
-grep -q "the keys scanned before this session left no near misses" <<<"$OUT" && ok "--near on a campaign under way: the keys scanned before are said to have none" || bad "late --near: $OUT"
+grep -q "the keys scanned before this session left no near misses" <<<"$OUT" && ok "--near on a campaign already started: the keys scanned before are said to have none" || bad "late --near: $OUT"
 # --stop-with-input: the end of the input stops the run as a Ctrl-C does, and the log says why
 OUT=$(timeout -k 30 -s INT 300 $BIN hunt -c latenear -d "$DIR" --near --ui log --no-gpu -t 1 --stop-with-input </dev/null 2>&1); RC=$?
 [ $RC = 130 ] && grep -q "standard input ended: stopping (--stop-with-input)" <<<"$OUT" && ok "--stop-with-input: the end of the input stops the run, the log says why" \
@@ -215,8 +215,9 @@ OUT=$($BIN hunt -p 20 -m bsgs --table "$DIR/old.tbl" -c bsold -d "$DIR" --ui log
 head -c 100000 "$DIR/t.tbl" > "$DIR/trunc.tbl"
 $BIN hunt -p 48 -m bsgs --table "$DIR/trunc.tbl" -c bst3 -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1 && bad "truncated table accepted" || ok "truncated table rejected"
 rm -rf "$DIR/bsr"
-# each run is stopped once the giant steps are under way (the first report); the state is written at the stop
-run_until 'running "$DIR/bsr"' $BIN hunt -p 60 -m bsgs --bsgs-entries 3000000 -c bsr -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
+# each run is stopped once the giant steps have started (the first report); the state is written at the stop. The public key is of
+# a key outside the range ($NK): the visit order is random, and the key of puzzle 60 would be found in the first seconds once in 150 runs
+run_until 'running "$DIR/bsr"' $BIN hunt -p 60 -k "$(field 0x$NK pub)" -m bsgs --bsgs-entries 3000000 -c bsr -d "$DIR" --ui log -q --no-gpu >/dev/null 2>&1
 [ -s "$DIR/bsr/state.dat" ] && ok "BSGS checkpoint written" || bad "BSGS checkpoint missing"
 run_until 'running "$DIR/bsr"' $BIN hunt -c bsr -d "$DIR" --ui log --no-gpu >"$DIR/bsr.out" 2>&1
 SES=$(awk -F= '$1=="sessions"{print $2}' "$DIR/bsr/session.txt")
@@ -387,7 +388,7 @@ PY
 OUT=$($BIN merge -c xk -d "$DIR/xm" -f "$DIR/xm2/seed.bin" 2>&1); RC=$?
 [ $RC -eq 2 ] && echo "$OUT" | grep -q "another jump table" && ok "merge of a log written with another jump table: refused, exit status 2" || bad "merge of a log of another seed: exit status $RC"
 OUT=$($BIN merge -c xk -d "$DIR/xm" -f "$DIR/xm2/v4.bin" 2>&1); RC=$?
-[ $RC -eq 0 ] && echo "$OUT" | grep -q "already known" && ok "merge of a log of version 4: taken as it is" || bad "merge of a log of version 4: exit status $RC"
+[ $RC -eq 0 ] && echo "$OUT" | grep -q "already known" && ok "merge of a log of version 4: accepted as it is" || bad "merge of a log of version 4: exit status $RC"
 
 echo "== campaign creation: simultaneous starts, and the seed recorded in the state"
 seedid() { python3 -c "import hashlib,sys; print(hashlib.sha256(b'PZID'+bytes.fromhex(sys.argv[1])).hexdigest()[:16])" "$1"; }
@@ -671,7 +672,7 @@ rm -rf "$DIR/nfe"; mkdir -p "$DIR/nfe/FOUND.txt"
 OUT=$($BIN hunt -p 20 -a "$(field 0x9a3b1 addr)" -c nfe -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" 2>&1); RC=$?
 echo "$OUT" | grep -q "^PZENC1:" && echo "$OUT" | grep -q "NOT SAVED: .*FOUND.txt could not be written" && ! echo "$OUT" | grep -q "saved in" \
   && ok "encrypted key, FOUND.txt not written: the box carries the encrypted line and says so" || bad "encrypted key, FOUND.txt not written: rc=$RC $(echo "$OUT" | grep -E 'saved|SAVED|PZENC1' | cut -c1-80 | tr '\n' ' ')"
-# what cannot be deleted at the find is said (here a folder of the user's that is not empty); the rest goes all the same
+# what cannot be deleted at the find is said (here a folder of the user's that is not empty); the rest is deleted anyway
 K=$(rndkey 20 91); rm -rf "$DIR/encd"; mkdir -p "$DIR/encd/mine"; touch "$DIR/encd/mine/x"
 OUT=$($BIN hunt -p 20 -a "$(field $K addr)" -c encd -d "$DIR" --ui log -q --no-gpu --encrypt-pubkey "$EPUB" 2>&1); RC=$?
 [ $RC -eq 0 ] && echo "$OUT" | grep -q "cannot delete .*/encd/mine: .* (delete it: it may lead to the key)" && [ "$(ls -A "$DIR/encd" | tr '\n' ' ')" = "FOUND.txt campaign.conf mine " ] \
@@ -834,13 +835,13 @@ echo "$(python3 -c "print('3d'*32)")" > "$DIR/net/sk2.txt"
 nchk "another start key" "${SW[@]}" --start-key "$DIR/net/sk2.txt" -c net-e2e
 nchk "resumes only with its --jump-seed" -c net-e2e
 nchk "go together" "${SW[@]}" -c net-e2e
-nchk "a kangaroo of their own" "${SW[@]}" --start-key "$DIR/net/sk.txt" -s abc -c x
+nchk "the kangaroo of the shared network" "${SW[@]}" --start-key "$DIR/net/sk.txt" -s abc -c x
 nchk "needs the public key" -r 8000000000:ffffffffff --dp-bits 8 --jump-seed "$NJ" --start-key "$DIR/net/sk.txt" -a 1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH
 nchk "expected 64 hex digits" -r 8000000000:ffffffffff -k "$NPUB" --dp-bits 8 --jump-seed 12 --start-key "$DIR/net/sk.txt"
 OUT=$($BIN kstat net 30 4 2>&1); echo "$OUT" | grep -q "walk of the network" && ok "kstat net" || bad "kstat net: $OUT"
 
 
-echo "== PZ_TEST_HERD: a kangaroo of the tame species only, or of the wild ones only, finds no key alone; their points together do"
+echo "== PZ_TEST_HERD: a kangaroo of tame walkers only, or of wild ones only, finds no key alone; their points together do"
 K=$(rndkey 40 4040); PUB=$(field $K pub)
 HW=(-r 8000000000:ffffffffff -k "$PUB" -m kangaroo -s herd --dp-bits 6 -d "$DIR/herd" --ui log -q --no-gpu)
 for h in tame wild; do

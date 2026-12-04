@@ -88,7 +88,7 @@ int main(void)
     char t[600];
     CHECK(netfile_parse(LIN, &a, err, sizeof err) && a.linear && a.blockbits == 36);
     snprintf(t, sizeof t, "%sdpbits=20\n", LIN);
-    CHECK(!netfile_parse(t, &b, err, sizeof err) && strstr(err, "does not take"));
+    CHECK(!netfile_parse(t, &b, err, sizeof err) && strstr(err, "cannot have the line"));
     CHECK(!netfile_parse("net=lin\npuzzle=0\naddress=mmF9pY4RGQVXonKpcvvYPxkEgs42C3iSRz\nrange=1000:ffff\nblockbits=40\nchain=regtest\n", &b, err, sizeof err));
     CHECK(!netfile_parse("net=lin\npuzzle=0\naddress=mmF9pY4RGQVXonKpcvvYPxkEgs42C3iSRz\nrange=1000:ffff\nblockbits=36\nchain=main\n", &b, err, sizeof err));
     CHECK(!netfile_parse("net=lin\npuzzle=0\naddress=mmF9pY4RGQVXonKpcvvYPxkEgs42C3iSRz\nrange=1000:ffff\nchain=regtest\n", &b, err, sizeof err));

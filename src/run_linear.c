@@ -26,7 +26,7 @@ static void *cpu_worker(void *p)
 {
     cpu_arg *a = p;
     run_ctx *r = a->r;
-    sysinfo_pin_thread(&r->sys, a->slot);
+    sysinfo_pin_thread(&r->sys, a->slot, r->nthreads);
     scan_job job;
     scan_job_init(&job, r->cfg.target_h160);
     _Atomic int *flag = r->worker_stop ? &r->worker_stop[a->slot] : &r->stop;   /* bench: idles and interrupts this worker alone */

@@ -18,12 +18,13 @@ bool pieces_public(const secp256k1_context *ctx, const record_net *net, const ui
 /* The secret piece of party `me` from its distance d (d mod n, big-endian, of its record of the pair), checked against its public piece. */
 bool pieces_secret(const secp256k1_context *ctx, const record_net *net, const uint8_t base32[32], const record pair[2], int me,
                    const uint8_t d[32], uint8_t piece[32]);
-/* The id of the session of a pair: SHA256("pznet1/eid" || F || record 0 || record 1), their zero bits set to 0. */
+/* eid, the id of a pair: SHA256("pznet1/eid" || F || record 0 || record 1), their zero bits set to 0. Its first 8 hex digits are the
+ * pair tag that the terminal shows ("pair 1a2b3c4d") and that a published piece carries. */
 void pieces_eid(const record_net *net, const record pair[2], uint8_t eid[32]);
 /* F, the party whose tiny coin goes into the second transaction: the last bit of SHA256("pznet1/first" || F || x || the two types, the
  * smaller first) picks the record of the smaller type (0) or of the larger (1). The point and the types come from the walks, so neither
  * home can choose its part: a new identity changes the order of the parties and the id of the session, not this. */
-int pieces_first(const record_net *net, const record pair[2]);
+int pieces_party_f(const record_net *net, const record pair[2]);
 
 /* ---- a piece published (pzpeer piece), and the key from the two pieces of a pair (pzpeer key) ---- */
 

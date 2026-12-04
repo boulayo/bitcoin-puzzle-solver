@@ -23,7 +23,7 @@ double ui_rates(const run_ctx *r, double *cpu, double *gpu, int *ncpu)
 
 const char *ui_state_name(const run_ctx *r, bool final)
 {
-    if (run_key_saved(r)) return "FOUND";          /* a key that FOUND.txt could not take is not: the campaign finds it again */
+    if (run_key_saved(r)) return "FOUND";          /* a key that could not be written to FOUND.txt is not: the campaign finds it again */
     if (r->sched && sched_finished(r->sched)) return "COMPLETED";
     return final ? "STOPPED" : "RUNNING";
 }
@@ -38,7 +38,7 @@ static char *ui_target_tag(const run_ctx *r, char *buf, size_t n)
 
 char *ui_fmt_count(long double v, char *buf, size_t n)
 {
-    if (v < 1e15L) return pz_fmt_si((double)v, buf, n);
+    if (v < 1e15L) return pz_fmt_count((double)v, buf, n);
     snprintf(buf, n, "%.3Le", v);
     return buf;
 }

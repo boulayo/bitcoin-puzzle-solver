@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* bt.c - a client of the Mainline DHT (see bt.h): get_peers towards the key, wave after wave, then announce_peer to the closest nodes that
- * answered. It asks and never answers: it is a guest of that table, for a few packets every quarter of an hour. Every packet that comes is from
+ * answered. It asks and never answers: it is a guest of that DHT, for a few packets every quarter of an hour. Every packet that comes is from
  * a stranger: it counts only when it comes from the address asked, with the transaction number given, and is read within its bounds. */
 #include "bt.h"
 #include "sys.h"
 #include <string.h>
 
-#define NODES_MAX 256              /* nodes of that table kept in a round */
+#define NODES_MAX 256              /* nodes of that DHT kept in a round */
 #define WAVE 8                     /* questions at a time, and the nodes announced to */
 #define ASK_MAX 96                 /* questions of a round */
 #define TOKEN_MAX 64
@@ -124,7 +124,7 @@ static void add_node(bt_round *r, const struct sockaddr_in *a, const uint8_t *id
     memcpy(r->n[at].id, nid, 20);
 }
 
-/* an address as that table packs it: 4 bytes of IPv4 and the port */
+/* an address as that DHT packs it: 4 bytes of IPv4 and the port */
 static net_addr packed_addr(const uint8_t *p)
 {
     return (net_addr){.ip = {[10] = 0xff, [11] = 0xff, [12] = p[0], [13] = p[1], [14] = p[2], [15] = p[3]}, .port = (uint16_t)(p[4] << 8 | p[5])};

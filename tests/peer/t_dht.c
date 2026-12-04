@@ -48,7 +48,7 @@ typedef struct {
 
 typedef struct {
     int idx;
-    home_identity id;
+    node_identity id;
     dht *d;
     char dir[64], boot[32];
     const char *bootv[1];
@@ -206,11 +206,11 @@ static int alerts_of(node *n, record *mine, record *theirs, bool *merge)
     return a;
 }
 
-/* the relays of node d: those waiting for their second home, and those under way */
+/* the relays of node d: those waiting for their second home, and those running */
 static void relays(dht *d, int *waiting, int *active)
 {
     pthread_mutex_lock(&d->r_mu);
-    relay_sweep(d);
+    relay_expire(d);
     *waiting = 0;
     for (int i = 0; i < RELAY_WAITING; i++) *waiting += d->waiting[i].used;
     *active = d->nactive;
@@ -339,9 +339,9 @@ static void test_estimate(void)
 {
     double nodes_sum = 0, recs_sum = 0;
     for (int i = 0; i < 20; i++) {
-        const double est = dht_nodes(nodes[(i * 7) % N].d);
+        const double est = dht_nodes_estimate(nodes[(i * 7) % N].d);
         nodes_sum += est;
-        recs_sum += (double)dht_local_count(nodes[(i * 7) % N].d) * est / DHT_KSTORE;
+        recs_sum += (double)dht_records_held(nodes[(i * 7) % N].d) * est / DHT_KSTORE;
     }
     printf("t_dht: about %.1f nodes (%d), about %.0f records (%d)\n", nodes_sum / 20, N, recs_sum / 20, RECS);
     CHECK(nodes_sum / 20 > 0.75 * N && nodes_sum / 20 < 1.33 * N);
@@ -435,7 +435,7 @@ static void test_coincidences(void)
     }
 }
 
-static void make_id(const char *label, home_identity *id)
+static void make_id(const char *label, node_identity *id)
 {
     uint8_t seed[32];
     hashed(label, seed);
@@ -457,7 +457,7 @@ static void test_copied_point(void)
     nap(3000);
     CHECK(in_mailboxes(P->id.xonly, &rP, &rQ) == 0 && in_mailboxes(Q->id.xonly, &rP, &rQ) == 0);
     CHECK(alerts_of(P, NULL, NULL, NULL) == 0);
-    home_identity cid;
+    node_identity cid;
     make_id("prover", &cid);
     net_cfg cli;
     net_cfg_init(&cli, ctx, &cid, FP, BITS, 0, 2000);
@@ -504,7 +504,7 @@ static void test_copied_point(void)
     /* the owner that proved tells R, with its proof for R over the pair: R, which holds its point, gets its alert */
     a.port = dht_port(R->d);
     record_encode(&mine, al + 1), record_encode(&rR, al + 1 + RECORD_LEN);
-    pair_hash(&mine, &rR, h);
+    store_pair_hash(&mine, &rR, h);
     CHECK(record_prove(ctx, &net, &mine, d2, R->id.xonly, h, al + 1 + 2 * RECORD_LEN));
     CHECK(net_exchange(&cli, &a, R->id.xonly, al, sizeof al, ans, sizeof ans, &n, NULL) && n == 1 && ans[0] == DHT_OK);
     const int64_t t0 = ms();
@@ -516,7 +516,7 @@ static void test_copied_point(void)
 
 static void test_malformed(void)
 {
-    home_identity cid;
+    node_identity cid;
     uint8_t seed[32];
     hashed("a client", seed);
     CHECK(keys_identity(ctx, seed, FP, BITS, &cid));
@@ -582,7 +582,7 @@ static void test_malformed(void)
     for (int i = 0; i < 3; i++) record_short_encode(&mk[i], big + 2 + i * RECORD_SHORT);
     CHECK(net_exchange(&cli, &a, NULL, big, 2 + 3 * RECORD_SHORT, ans, sizeof ans, &n, NULL) && n == 5 && ans[0] == DHT_STORED && ans[1] == 3 &&
           ans[2] == DHT_ST_INVALID && ans[3] == DHT_ST_FAR && ans[4] == DHT_ST_STORED);
-    home_identity nob;
+    node_identity nob;
     for (int i = 0;; i++) {
         char label[32];
         snprintf(label, sizeof label, "no bits %d", i);
@@ -599,7 +599,7 @@ static void test_malformed(void)
 static void test_restart(void)
 {
     node *n = &nodes[7];
-    const uint64_t count = dht_local_count(n->d);
+    const uint64_t count = dht_records_held(n->d);
     const int port = dht_port(n->d);
     dht_contact cs[256];
     CHECK(count > 0);
@@ -607,7 +607,7 @@ static void test_restart(void)
     n->d = NULL;
     const int64_t t0 = ms();
     CHECK(start_node(n, port, -1));                             /* no bootstrap address: peers.txt alone */
-    CHECK(dht_local_count(n->d) == count);
+    CHECK(dht_records_held(n->d) == count);
     const int nc = dht_contacts(n->d, cs, 256);
     CHECK(nc >= 10);
     uint8_t t[32];
@@ -660,7 +660,7 @@ static void test_republish(void)
     CHECK(start_node(r, DHT_ANY_PORT, 0));
     if (!r->d) return;
     refresh(r->d, true);
-    const uint64_t joined = dht_republish(o->d, false), held = dht_local_count(r->d);
+    const uint64_t joined = dht_republish(o->d, false), held = dht_records_held(r->d);
     printf("t_dht: republish: %llu copies, then %llu, then %llu after a node joined, which holds %llu records\n", (unsigned long long)first,
            (unsigned long long)next, (unsigned long long)joined, (unsigned long long)held);
     CHECK(joined > 0 && joined == held);
@@ -698,7 +698,7 @@ static void test_eviction(void)
     for (int i = 0, k = 0; k < DHT_K + 1; i++) {                /* identities in that bucket, at an address where nobody listens */
         char label[32];
         uint8_t seed[32];
-        home_identity id;
+        node_identity id;
         snprintf(label, sizeof label, "fake %d", i);
         hashed(label, seed);
         CHECK(keys_identity(ctx, seed, FP, BITS, &id));
@@ -735,7 +735,7 @@ static void test_eviction(void)
 /* ---- the limits ---- */
 
 /* a node of its own, with no callbacks: a public network's (allow_private false) or a test network's; started when port is not 0 */
-static dht *scratch(const char *name, bool allow_private, int port, int boot, home_identity *id)
+static dht *scratch(const char *name, bool allow_private, int port, int boot, node_identity *id)
 {
     char err[200], dir[64];
     static char bootv[8][32];
@@ -773,7 +773,7 @@ static void scratch_end(dht *d, const char *name)
 }
 
 /* a NODES answer of n contacts, the identities ids at the addresses addrs */
-static size_t nodes_msg(uint8_t *m, const home_identity *ids, const char *const *addrs, int n)
+static size_t nodes_msg(uint8_t *m, const node_identity *ids, const char *const *addrs, int n)
 {
     m[0] = DHT_NODES, m[1] = (uint8_t)n;
     for (int i = 0; i < n; i++) {
@@ -786,7 +786,7 @@ static size_t nodes_msg(uint8_t *m, const home_identity *ids, const char *const 
     return 2 + 82 * (size_t)n;
 }
 
-static void seen_at(dht *d, const home_identity *id, const char *addr)
+static void seen_at(dht *d, const node_identity *id, const char *addr)
 {
     dht_contact c;
     memcpy(c.id, id->id, 32), memcpy(c.xonly, id->xonly, 32);
@@ -795,7 +795,7 @@ static void seen_at(dht *d, const home_identity *id, const char *addr)
 }
 
 /* the node with identity id, listening at port on 127.0.0.1, becomes a contact of d */
-static void seen_port(dht *d, const home_identity *id, uint16_t port)
+static void seen_port(dht *d, const node_identity *id, uint16_t port)
 {
     char addr[32];
     snprintf(addr, sizeof addr, "127.0.0.1:%u", port);
@@ -807,7 +807,7 @@ static void seen_port(dht *d, const home_identity *id, uint16_t port)
  * whose address stopped answering moves. */
 static void test_moved_contact(void)
 {
-    home_identity id;
+    node_identity id;
     dht *d = scratch("s-moved", true, DHT_ANY_PORT, -1, &id);
     if (!d) return;
     dht_contact cs[64], out[DHT_K];
@@ -831,7 +831,7 @@ static void test_moved_contact(void)
  * anyone could fill the 5 GB store of a node of a linear search, which has no use for records). */
 enum { LINEAR = 6 };
 
-static void linear_checks(dht *const ln[LINEAR], const home_identity ids[LINEAR], const char *dir0)
+static void linear_checks(dht *const ln[LINEAR], const node_identity ids[LINEAR], const char *dir0)
 {
     dht *A = ln[1], *B = ln[5];
     uint8_t key[2][32] = {{0}};
@@ -846,9 +846,9 @@ static void linear_checks(dht *const ln[LINEAR], const home_identity ids[LINEAR]
     CHECK(dht_claims_of(B, 0, got, 4) == 1);
     CHECK(block_claim_make(ctx, &bnet, &ids[2].kp, 0, (const uint8_t(*)[32])key, 2, &copy) && block_claim_check(ctx, &bnet, &copy));
     CHECK(dht_claim_publish(ln[2], &copy) >= 4 && dht_claims_of(B, 0, got, 4) == 1);   /* held already: not a second claim */
-    /* the same claim sent by another identity: a custodian takes a claim from its owner only */
-    home_identity cid;
-    make_id("claim thief", &cid);
+    /* the same claim sent by another identity: a claim proves itself, and a custodian takes it from anyone */
+    node_identity cid;
+    make_id("claim carrier", &cid);
     net_cfg cli;
     net_cfg_init(&cli, ctx, &cid, FP, BITS, 0, 2000);
     uint8_t k[32], req[1 + BLOCK_CLAIM_MAX], ans[8];
@@ -861,7 +861,9 @@ static void linear_checks(dht *const ln[LINEAR], const home_identity ids[LINEAR]
     a.port = dht_port(ln[who]);
     req[0] = DHT_CLAIM;
     const size_t len = 1 + block_claim_encode(&c, req + 1);
-    CHECK(!net_exchange(&cli, &a, ids[who].xonly, req, len, ans, sizeof ans, &n, NULL));   /* not the owner */
+    CHECK(net_exchange(&cli, &a, ids[who].xonly, req, len, ans, sizeof ans, &n, NULL) && n == 2 && ans[0] == DHT_CLAIMED && ans[1] <= CLAIM_COPY);
+    req[len - 1] ^= 1;                                          /* a claim with a wrong signature is not */
+    CHECK(net_exchange(&cli, &a, ids[who].xonly, req, len, ans, sizeof ans, &n, NULL) && n == 2 && ans[1] == CLAIM_FAILED);
     /* no records: a STORE that a node of the records takes, an ALERT, a PROVE */
     record r = recs[0], r2 = recs[0];
     memcpy(r.owner, cid.xonly, 32), memcpy(r2.owner, ids[1].xonly, 32);
@@ -876,7 +878,7 @@ static void linear_checks(dht *const ln[LINEAR], const home_identity ids[LINEAR]
     CHECK(!net_exchange(&cli, &a, ids[0].xonly, m, 1 + 2 * RECORD_LEN, ans, sizeof ans, &n, NULL));
     m[0] = DHT_PROVE, m[1] = 1, record_short_encode(&r, m + 2), memset(m + 2 + RECORD_SHORT, 1, 64);
     CHECK(!net_exchange(&cli, &a, ids[0].xonly, m, 2 + RECORD_SHORT + 64, ans, sizeof ans, &n, NULL));
-    CHECK(dht_local_count(ln[0]) == 0 && file_size(dir0, "store.bin") < 0 && file_size(dir0, "claims.bin") > 0);
+    CHECK(dht_records_held(ln[0]) == 0 && file_size(dir0, "store.bin") < 0 && file_size(dir0, "claims.bin") > 0);
     /* nor a relay: that search has no sessions */
     uint8_t rq[65] = {DHT_RELAY};
     int waiting, active;
@@ -892,7 +894,7 @@ static void linear_checks(dht *const ln[LINEAR], const home_identity ids[LINEAR]
 
 static void test_linear(void)
 {
-    home_identity ids[LINEAR];
+    node_identity ids[LINEAR];
     dht *ln[LINEAR];
     char names[LINEAR][32], dir0[64];
     bool up = true;
@@ -906,11 +908,11 @@ static void test_linear(void)
     for (int i = 1; up && i < LINEAR; i++) seen_port(ln[i], &ids[0], dht_port(ln[0]));
     for (const int64_t t0 = ms(); up && ms() - t0 < 10000; nap(50)) {
         int full = 0;
-        for (int i = 0; i < LINEAR; i++) full += dht_count(ln[i]) == LINEAR - 1;
+        for (int i = 0; i < LINEAR; i++) full += dht_contact_count(ln[i]) == LINEAR - 1;
         if (full == LINEAR) break;
         for (int i = 1; i < LINEAR; i++) refresh(ln[i], true);
     }
-    for (int i = 0; up && i < LINEAR; i++) CHECK(dht_count(ln[i]) == LINEAR - 1);
+    for (int i = 0; up && i < LINEAR; i++) CHECK(dht_contact_count(ln[i]) == LINEAR - 1);
     snprintf(dir0, sizeof dir0, ROOT "/%s", names[0]);
     if (up) linear_checks(ln, ids, dir0);
     for (int i = 0; i < LINEAR; i++)
@@ -923,7 +925,7 @@ static void test_linear(void)
  * network on 127.0.0.1 bootstraps from node 0 and keeps nothing: every answer points at loopback. */
 static void test_policy(void)
 {
-    home_identity pid, tid, ids[24];
+    node_identity pid, tid, ids[24];
     dht *pub = scratch("s-pub", false, 0, -1, &pid), *tst = scratch("s-test", true, 0, -1, &tid);
     CHECK(pub && tst);
     if (!pub || !tst) return;
@@ -991,7 +993,7 @@ static void test_policy(void)
     scratch_end(pub, "s-pub");
     scratch_end(tst, "s-test");
     /* a public network's node on loopback: node 0 answers its PING (an address given by hand is dialled), but keeps none of it */
-    home_identity bid;
+    node_identity bid;
     dht *b = scratch("s-boot", false, DHT_ANY_PORT, 0, &bid);
     CHECK(b && dht_contacts(b, cs, 64) == 0);
     if (b) scratch_end(b, "s-boot");
@@ -1002,7 +1004,7 @@ static void test_policy(void)
  * failure of this node. */
 static void test_nodes_answer(void)
 {
-    home_identity sid, cid, ids[3];
+    node_identity sid, cid, ids[3];
     dht *sd = scratch("s-nodes", true, DHT_ANY_PORT, -1, &sid);
     CHECK(sd != NULL);
     if (!sd) return;
@@ -1030,7 +1032,7 @@ static void test_nodes_answer(void)
  * to the key beside the hostile ones, after a few timeouts (with all its queries spent on those names it would return the hostile
  * nodes alone: one address block could become the custodian of every record). */
 typedef struct {
-    home_identity id;
+    node_identity id;
     net_cfg cfg;
     int lfd, delay_ms;             /* delay_ms: before it answers FIND_NODE */
     uint16_t port;
@@ -1059,7 +1061,7 @@ static void *hostile_main(void *arg)
 }
 
 /* h, named name, listening on 127.0.0.1 and answering FIND_NODE with the NODES of the n identities ids at the addresses addrs */
-static bool hostile_start(hostile *h, pthread_t *th, const char *name, const home_identity *ids, const char *const *addrs, int n)
+static bool hostile_start(hostile *h, pthread_t *th, const char *name, const node_identity *ids, const char *const *addrs, int n)
 {
     make_id(name, &h->id);
     h->len = nodes_msg(h->ans, ids, addrs, n);
@@ -1145,7 +1147,7 @@ static void test_named_elsewhere(void)
 {
     static hostile hs[2];
     pthread_t th[2];
-    home_identity sid;
+    node_identity sid;
     const node *B = &nodes[6];
     char real[32];
     snprintf(real, sizeof real, "127.0.0.1:%u", dht_port(B->d));
@@ -1175,7 +1177,7 @@ static void test_named_dead(void)
 {
     static hostile hs[2];
     pthread_t th[2];
-    home_identity sid, bid;
+    node_identity sid, bid;
     dht_contact cs[8], out[DHT_K];
     make_id("named dead", &bid);
     dht *S = scratch("s-dead", true, 0, -1, &sid);
@@ -1220,7 +1222,7 @@ static bool closed_within(int fd, int msec)
  * one. */
 static void test_slowloris(void)
 {
-    home_identity sid, cid;
+    node_identity sid, cid;
     timeout_ms = 8000;
     dht *sv = scratch("s-slow", false, DHT_ANY_PORT, -1, &sid);
     timeout_ms = 2000;
@@ -1268,7 +1270,7 @@ static void test_slowloris(void)
  * to its own name) only while connections come in: this one doubts its port after a second without any, until node 0 dials it back. */
 static void test_asker(void)
 {
-    home_identity sid, cid;
+    node_identity sid, cid;
     dht_contact cs[DHT_K * 8], me;
     probe_s = 1;
     dht *sv = scratch("s-ask", true, DHT_ANY_PORT, -1, &sid);
@@ -1319,7 +1321,7 @@ static void test_partner_back(void)
  * go at its first contact, not at the republish of the next day: a node that joins holds them within a few seconds. */
 static void test_first_contact(void)
 {
-    home_identity aid, bid;
+    node_identity aid, bid;
     probe_s = 1;
     dht *a = scratch("s-first-a", true, DHT_ANY_PORT, -1, &aid);
     probe_s = 0;
@@ -1343,13 +1345,13 @@ static void test_first_contact(void)
     cb.addr.port = dht_port(b);
     const int64_t t0 = ms();
     rt_seen(a, &cb);                                             /* b answered a: its first contact */
-    while (ms() - t0 < 10000 && dht_local_count(b) < 20) nap(50);
-    CHECK(dht_local_count(b) == 20);
+    while (ms() - t0 < 10000 && dht_records_held(b) < 20) nap(50);
+    CHECK(dht_records_held(b) == 20);
     printf("t_dht: the points of a home that was alone held by the first node it met in %.1f s\n", (double)(ms() - t0) / 1000);
     /* and it tells its first contact its port, though its probe is over: b dials it back, and it knows its port open now, not an hour
      * later */
-    while (ms() - t0 < 10000 && !dialled(a)) nap(50);
-    CHECK(dialled(a));
+    while (ms() - t0 < 10000 && !was_dialled(a)) nap(50);
+    CHECK(was_dialled(a));
     scratch_end(a, "s-first-a");
     scratch_end(b, "s-first-b");
 }
@@ -1366,7 +1368,7 @@ static void test_alert_flood(void)
     hashed("flooded", dA);
     even_point(dA, xf);
     CHECK(publish_one(A2, 0, xf, &rF));                         /* no give_point: A2 does not know its distance */
-    home_identity cid;
+    node_identity cid;
     make_id("flooder", &cid);
     net_cfg cli;
     net_cfg_init(&cli, ctx, &cid, FP, BITS, 0, 2000);
@@ -1377,7 +1379,7 @@ static void test_alert_flood(void)
     const int64_t t0 = ms();
     for (int i = 0; i < 1100; i++) {
         char label[32];
-        home_identity sy;
+        node_identity sy;
         snprintf(label, sizeof label, "sybil %d", i);
         make_id(label, &sy);
         record r = {.t = 0, .dp = net.dpbits};
@@ -1386,7 +1388,7 @@ static void test_alert_flood(void)
         size_t n;
         req[0] = DHT_ALERT;
         record_encode(&r, req + 1), record_encode(&rF, req + 1 + RECORD_LEN);
-        pair_hash(&r, &rF, h);
+        store_pair_hash(&r, &rF, h);
         CHECK(record_prove(ctx, &net, &r, dA, A2->id.xonly, h, req + 1 + 2 * RECORD_LEN));
         sent += net_exchange(&cli, &a, A2->id.xonly, req, sizeof req, ans, sizeof ans, &n, NULL) && n == 1 && ans[0] == DHT_OK;
     }
@@ -1449,7 +1451,7 @@ static void *stand_in_main(void *arg)
     return NULL;
 }
 
-/* the relays under way at the nodes: all of them, also E and LATE, which listen and may be the relay of a slot */
+/* the relays running at the nodes: all of them, also E and LATE, which listen and may be the relay of a slot */
 static int relaying(void)
 {
     int sum = 0;
@@ -1517,7 +1519,7 @@ static void test_relay_session(void)
 /* a home that joins node r's relay by hand */
 typedef struct {
     node *r;
-    home_identity id;
+    node_identity id;
     uint8_t name[32], partner[32];
     int wait_ms;
     net_conn *c;
@@ -1678,7 +1680,7 @@ static record rec_of(int t, const uint8_t x[32], const uint8_t owner[32])
 /* Copies of a point planted at all its custodians before its owner's record, under as many identities as a custodian keeps owners of
  * one x (a custodian that saw the owner's STORE can plant them at the others before the owner's republish reaches them): the owner's
  * record, refused for a full x, is kept once it is proved, and a real coincidence with that point is still alerted to both owners.
- * Custodians that told only the first owners of an x would keep the pair from the other owner for ever, and eight copies would keep
+ * Custodians that told only the first owners of an x would keep the pair from the other owner forever, and eight copies would keep
  * the owner's record out. */
 static void test_planted_copies(void)
 {
@@ -1699,7 +1701,7 @@ static void test_planted_copies(void)
     if (!known) return;
     for (int c = 0; c < STORE_X_OWNERS; c++) {
         char label[32];
-        home_identity pid;
+        node_identity pid;
         net_cfg cli;
         snprintf(label, sizeof label, "planter %d", c);
         make_id(label, &pid);
@@ -1738,7 +1740,7 @@ static void test_starved_coincidence(void)
     record batch[COPIES + 1], rB, mine, theirs;
     dht_contact cs[DHT_K], cc[DHT_K];                           /* the custodians as a publish finds them: the closest of a lookup of 20 */
     bool merge;
-    home_identity pid;
+    node_identity pid;
     net_cfg cli;
     make_id("starver", &pid);
     net_cfg_init(&cli, ctx, &pid, FP, BITS, 0, 2000);
@@ -1821,7 +1823,7 @@ static void test_late_distance(void)
  * another node opens it again. */
 static void test_shut_port(void)
 {
-    home_identity aid, cid;
+    node_identity aid, cid;
     hostile h;
     pthread_t th;
     probe_s = 1;
@@ -1832,7 +1834,7 @@ static void test_shut_port(void)
     seen_port(a, &h.id, h.port);
     int64_t t0 = ms();
     while (ms() - t0 < 20000 && !atomic_load(&a->shut)) nap(100);
-    CHECK(atomic_load(&a->shut) && ms() - t0 > 5000 && dht_count(a) == 1);
+    CHECK(atomic_load(&a->shut) && ms() - t0 > 5000 && dht_contact_count(a) == 1);
     make_id("dials in", &cid);
     net_cfg cli;
     net_cfg_init(&cli, ctx, &cid, FP, BITS, 0, 2000);
@@ -1858,7 +1860,7 @@ static void test_shut_port(void)
 enum { LIAR_OK, LIAR_PAIRS, LIAR_SILENT, LIAR_SLOW };
 
 typedef struct {
-    home_identity id;
+    node_identity id;
     net_cfg cfg;
     int lfd;
     uint16_t port;
@@ -1968,7 +1970,7 @@ static mbox_pair pair_of(const record *a, const record *b)
 {
     mbox_pair p;
     memset(&p, 0, sizeof p);
-    pair_order(a, b, p.r);
+    store_pair_order(a, b, p.r);
     return p;
 }
 
@@ -2095,7 +2097,7 @@ static void lying_checks(node *O, node *P, liar *l)
     }
     for (int i = 0; i <= STORE_X_OWNERS; i++) {
         char label[32];
-        home_identity sy;
+        node_identity sy;
         snprintf(label, sizeof label, "each owner %d", i);
         make_id(label, &sy);
         const record mineO = rec_of(0, two[0].x, O->id.xonly), q = rec_of(1, two[0].x, sy.xonly);
@@ -2135,8 +2137,8 @@ static void test_lying_custodian(void)
             a.port = dht_port(tiny[i].d);
             CHECK(net_exchange(&l.cfg, &a, tiny[i].id.xonly, (const uint8_t[]){DHT_PING}, 1, ans, 1, &len, NULL));
         }
-        for (const int64_t t0 = ms(); ms() - t0 < 5000 && (dht_count(O->d) < 2 || dht_count(P->d) < 2); nap(20)) {}
-        CHECK(dht_count(O->d) == 2 && dht_count(P->d) == 2);
+        for (const int64_t t0 = ms(); ms() - t0 < 5000 && (dht_contact_count(O->d) < 2 || dht_contact_count(P->d) < 2); nap(20)) {}
+        CHECK(dht_contact_count(O->d) == 2 && dht_contact_count(P->d) == 2);
         lying_checks(O, P, &l);
     }
     liar_end(&l);
@@ -2204,12 +2206,12 @@ static bool alert_from(const char *src, const net_cfg *cli, const node *V, const
 {
     uint8_t req[1 + 2 * RECORD_LEN + 64], ans[4], h[32];
     size_t n;
-    home_identity id;
+    node_identity id;
     make_id(who, &id);
     const record a = rec_of(t, rV->x, id.xonly);
     if (out) *out = a;
     req[0] = DHT_ALERT, record_encode(&a, req + 1), record_encode(rV, req + 1 + RECORD_LEN);
-    pair_hash(&a, rV, h);
+    store_pair_hash(&a, rV, h);
     CHECK(record_prove(ctx, &net, &a, d, V->id.xonly, h, req + 1 + 2 * RECORD_LEN));
     return exchange_from(src, cli, dht_port(V->d), V->id.xonly, req, sizeof req, ans, sizeof ans, &n) && n == 1 && ans[0] == DHT_OK;
 }
@@ -2217,7 +2219,7 @@ static bool alert_from(const char *src, const net_cfg *cli, const node *V, const
 /* Alerts of a point that a node does not hold, in a record with its name, under 64 identities that prove it (who holds a point signs
  * for any name), from one address block: they hold ALERT_JOBS_BLOCK (8) places of the queue of jobs, also when tried again, so a real
  * alert from another block is checked after a few of them (150 ms each here), not after the 64 that one address sends at once (10 s;
- * for ever while a flood goes on). */
+ * forever while a flood lasts). */
 static void test_alert_blocks(void)
 {
     static node V;
@@ -2230,7 +2232,7 @@ static void test_alert_blocks(void)
     uint8_t dW[32];
     record rB;
     wild_of(dV, dW);
-    home_identity cid;
+    node_identity cid;
     make_id("blocks client", &cid);
     net_cfg cli;
     net_cfg_init(&cli, ctx, &cid, FP, BITS, 0, 2000);
@@ -2270,7 +2272,7 @@ static void test_alert_queue(void)
     uint8_t dW[32];
     record rB;
     wild_of(dV, dW);
-    home_identity cid;
+    node_identity cid;
     make_id("queue client", &cid);
     net_cfg cli;
     net_cfg_init(&cli, ctx, &cid, FP, BITS, 0, 2000);
@@ -2319,8 +2321,8 @@ static bool store_to(const net_cfg *cli, const node *V, const record *r, int n, 
     return ok;
 }
 
-/* The owners of a custodian. A store has room for one owner in 256 records, keeps an owner for ever, and an identity costs little: so an
- * owner it takes costs its address block 256 of its record tokens (100 000 at once, 50 a second). A record whose owner it does not take
+/* The owners of a custodian. A store has room for one owner in 256 records, keeps an owner forever, and an identity costs little: so an
+ * owner it takes costs its address block 256 of its record tokens (100 000 at once, 50 per second). A record whose owner it does not take
  * costs one, as any record: a refused one, and every record of a new home at a full store, which still tells their coincidences and
  * answers their PROVE. At 256 each, a block's second STORE of 255 refused records would end in FULL, and a new home would get 390
  * coincidences of a full custodian at once and then one in five seconds, with its PROVE after them refused. */
@@ -2333,7 +2335,7 @@ static void test_owner_cost(void)
     const bool up = victim(&V, "s-owners", 0);
     store_max = 0;
     if (!up) return;
-    home_identity kid, xid, yid;
+    node_identity kid, xid, yid;
     net_cfg known, burner, fresh;
     uint8_t st[DHT_STORE_MAX], d[HELD][32];
     make_id("owner known", &kid), make_id("owner burner", &xid), make_id("owner new", &yid);
@@ -2368,7 +2370,7 @@ static void test_owner_cost(void)
     CHECK(net_parse_addr("127.0.0.1:1", &a));
     a.port = dht_port(V.d);
     CHECK(net_exchange(&fresh, &a, V.id.xonly, req, sizeof req, ans, sizeof ans, &n, NULL) && ans[0] == DHT_MBOX && ans[1] == DHT_PROVE_MAX);
-    CHECK(dht_local_count(V.d) == HELD);
+    CHECK(dht_records_held(V.d) == HELD);
     victim_end(&V);
 }
 
@@ -2386,7 +2388,7 @@ static void test_alert_expiry(void)
     uint8_t dV[32], dP[32], x[32], st[1];
     hashed("expiry", dV), even_point(dV, x), wild_of(dV, dP);
     give_point(&V, 0, x, dV);
-    home_identity pid;
+    node_identity pid;
     net_cfg pc;
     make_id("expiry partner", &pid);
     net_cfg_init(&pc, ctx, &pid, FP, BITS, 0, 2000);
@@ -2407,14 +2409,14 @@ static void test_alert_expiry(void)
 /* A home that does not listen gets the other owner's proof from its mailbox, and its own proof reaches nobody at first: its one mailbox
  * node, the liar, leaves the first ALERT unanswered. The home sends it again until a node takes it, and only then is the alert done.
  * Done, it still posts its proof for the rest of the alert's life (4 s here, a day on a real network), for a mailbox that lost it, and
- * then no more; the daemon is told once. An alert that was done after the one post that nobody took would never send its proof
+ * then no more; the home is told once. An alert that was done after the one post that nobody took would never send its proof
  * again: the other owner, if it does not listen either, would never hear of the pair. */
 static void test_post_again(void)
 {
     static node V;
     static liar l;
     uint8_t dV[32], dP[32], x[32], h[32];
-    home_identity pid;
+    node_identity pid;
     memset(&V, 0, sizeof V);
     pthread_mutex_init(&V.mu, NULL);
     make_id("again home", &V.id);
@@ -2426,7 +2428,7 @@ static void test_post_again(void)
     const record rV = rec_of(0, x, V.id.xonly), rP = rec_of(1, x, pid.xonly);
     mbox_pair p = pair_of(&rV, &rP);
     const int at = same(&p.r[0], &rP) ? 0 : 1;                  /* the partner's proof for V, in the mailbox */
-    pair_hash(&rV, &rP, h);
+    store_pair_hash(&rV, &rP, h);
     p.has[at] = true;
     CHECK(record_prove(ctx, &net, &rP, dP, V.id.xonly, h, p.proof[at]));
     alert_s = 4;                                                /* a post every 4 / 24 s: at every turn of the maintenance thread */

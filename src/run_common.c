@@ -223,7 +223,7 @@ bool run_submit_key(run_ctx *r, const pz_u256 *index, const char *source)
         atomic_store(&r->found, 1);
         atomic_store(&r->stop, 1);
         run_write_found(r);
-        /* FOUND.txt could not take the key: its block, which its worker completes after this, stays unscanned in every state saved */
+        /* the key is not in FOUND.txt: its block, which its worker completes after this, stays unscanned in every state saved */
         if (r->sched && !run_key_saved(r)) sched_freeze(r->sched);
         if (r->cfg.has_encrypt) {
             pz_secure_zero(&r->found_key, sizeof r->found_key);   /* the plain key stays only in the copies that the callers of the search hold */
@@ -231,8 +231,8 @@ bool run_submit_key(run_ctx *r, const pz_u256 *index, const char *source)
             enc_key_id(&r->cfg.encrypt_pubkey, id);
             if (r->found_seal_failed) pz_log(PZ_LOG_ERR, "KEY FOUND by %s, but it could NOT be encrypted: it is saved nowhere", source);
             else pz_log(PZ_LOG_INFO, "KEY FOUND by %s, encrypted to the key id %s: %s", source, id, r->found_sealed);
-        } else
-            pz_log(PZ_LOG_INFO, "KEY FOUND by %s (the log does not have the key)", source);   /* the box at the end gives the file */
+        } else                                                  /* the box at the end gives the path of the file */
+            pz_log(PZ_LOG_INFO, "KEY FOUND by %s (it is %snot in the log)", source, r->found_write_failed ? "" : "in FOUND.txt, ");
     }
     pthread_mutex_unlock(&r->found_mu);
     if (r->cfg.has_encrypt) pz_secure_zero(&key_of, sizeof key_of);   /* the plain key: only in the encrypted line */

@@ -471,6 +471,13 @@ char *pz_fmt_si(double v, char *buf, size_t n)
     return buf;
 }
 
+char *pz_fmt_count(double v, char *buf, size_t n)
+{
+    if (v >= 1000.0) return pz_fmt_si(v, buf, n);
+    snprintf(buf, n, "%.0f", v);
+    return buf;
+}
+
 char *pz_fmt_bytes(double v, char *buf, size_t n)
 {
     static const char *suf[] = {" B", " KiB", " MiB", " GiB", " TiB", " PiB"};

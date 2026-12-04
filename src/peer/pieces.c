@@ -2,6 +2,7 @@
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* pieces.c - the pieces of the key of a coincidence (see pieces.h). The secret arithmetic is that of libsecp256k1 (constant time). */
 #include "pieces.h"
+#include "store.h"
 #include <pzcore/hash.h>
 #include <pzcore/seal.h>
 #include <string.h>
@@ -21,11 +22,8 @@ static void inv_d(int D, uint8_t out[32])
 
 bool pieces_order(const record *a, const record *b, record pair[2])
 {
-    if (memcmp(a->x, b->x, 32) != 0 || a->t == b->t) return false;
-    const int c = memcmp(a->owner, b->owner, 32);
-    if (c == 0) return false;
-    pair[0] = c < 0 ? *a : *b;
-    pair[1] = c < 0 ? *b : *a;
+    if (memcmp(a->x, b->x, 32) != 0 || a->t == b->t || !memcmp(a->owner, b->owner, 32)) return false;
+    store_pair_order(a, b, pair);
     return true;
 }
 
@@ -66,7 +64,7 @@ void pieces_eid(const record_net *net, const record pair[2], uint8_t eid[32])
     pz_sha256(m, sizeof m, eid);
 }
 
-int pieces_first(const record_net *net, const record pair[2])
+int pieces_party_f(const record_net *net, const record pair[2])
 {
     uint8_t m[12 + 32 + 32 + 2], h[32];
     const int lo = pair[0].t < pair[1].t ? 0 : 1;

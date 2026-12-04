@@ -20,11 +20,11 @@ static int fails;
 
 static secp256k1_context *ctx;
 static const uint8_t FP[32] = {0x5e, 0x70};
-static home_identity ida, idb, idc, nobits;   /* nobits: an identity whose node ID lacks the BITS zero bits */
+static node_identity ida, idb, idc, nobits;   /* nobits: an identity whose node ID lacks the BITS zero bits */
 
 static int64_t ms(void) { return sys_now_ms(); }
 
-static void identity(const char *label, unsigned bits, home_identity *out)
+static void identity(const char *label, unsigned bits, node_identity *out)
 {
     uint8_t seed[32];
     pz_sha256((const uint8_t *)label, strlen(label), seed);
@@ -69,7 +69,7 @@ static void *serve(void *arg)
     return NULL;
 }
 
-static void start(server *s, pthread_t *th, const home_identity *id, const uint8_t fp[32], unsigned bits, net_addr *addr)
+static void start(server *s, pthread_t *th, const node_identity *id, const uint8_t fp[32], unsigned bits, net_addr *addr)
 {
     uint16_t port = 0;
     memset(s, 0, sizeof *s);
@@ -185,7 +185,7 @@ static void test_exchange(void)
 
 /* an exchange that must fail, refused by the side that checks (the initiator sees the responder's key first: when the responder refuses,
  * the initiator learns it when the connection closes); neither side may wait long */
-static void refused(const home_identity *srv_id, const uint8_t *srv_fp, const home_identity *cli_id, const uint8_t *expect, int line)
+static void refused(const node_identity *srv_id, const uint8_t *srv_fp, const node_identity *cli_id, const uint8_t *expect, int line)
 {
     server s;
     pthread_t th;
@@ -353,7 +353,7 @@ static void *relay_main(void *arg)
 }
 
 typedef struct {
-    const home_identity *id;
+    const node_identity *id;
     const uint8_t *expect;          /* the partner it must find at the other end */
     bool initiator, hs_ok;
     net_addr r;

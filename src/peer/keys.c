@@ -59,7 +59,7 @@ bool keys_id_ok(const uint8_t id[32], unsigned zero_bits)
     return zero_bits % 8 == 0 || id[zero_bits / 8] >> (8 - zero_bits % 8) == 0;
 }
 
-bool keys_identity(const secp256k1_context *ctx, const uint8_t seed[32], const uint8_t fp[32], unsigned zero_bits, home_identity *out)
+bool keys_identity(const secp256k1_context *ctx, const uint8_t seed[32], const uint8_t fp[32], unsigned zero_bits, node_identity *out)
 {
     memset(out, 0, sizeof *out);
     if (zero_bits > 32) return false;
@@ -83,7 +83,7 @@ bool keys_identity(const secp256k1_context *ctx, const uint8_t seed[32], const u
     return false;
 }
 
-void keys_starts(const uint8_t seed[32], const uint8_t fp[32], uint8_t out[32]) { derive(seed, "starts", fp, false, 0, out); }
+void keys_start_key(const uint8_t seed[32], const uint8_t fp[32], uint8_t out[32]) { derive(seed, "starts", fp, false, 0, out); }
 
 bool keys_coin(const secp256k1_context *ctx, const uint8_t seed[32], const uint8_t fp[32], uint32_t n, uint8_t out[32])
 {
@@ -104,7 +104,7 @@ int keys_file_read(const char *path, uint8_t out[32], char *err, size_t errlen)
     hex[strcspn(hex, " \t\r\n")] = 0;
     const bool ok = strlen(hex) == 64 && pz_unhex(hex, 64, out);
     pz_secure_zero(hex, sizeof hex);
-    return ok ? 1 : (snprintf(err, errlen, "%.300s: not a secret of 64 hex digits (left as it is)", path), -1);
+    return ok ? 1 : (snprintf(err, errlen, "%.300s: not a secret of 64 hex digits (the file was not changed)", path), -1);
 }
 
 /* through a new file, synced, that takes the place of the old one: a crash leaves either */

@@ -17,7 +17,7 @@ typedef struct {
     int n;                 /* puzzle number: the key lies in [2^(n-1), 2^n - 1] */
     const char *address;   /* P2PKH mainnet address (compressed key) */
     const char *pubkey;    /* compressed public key in hex; "" when never revealed */
-    const char *privkey;   /* private key in hex; "" when the puzzle is still unsolved */
+    const char *privkey;   /* private key in hex; "" when the puzzle is open */
 } puzzle_info;
 
 /* A coin the creator put at the address of an open puzzle, an output of his transactions of 2015, 2017 and 2023: history, which never

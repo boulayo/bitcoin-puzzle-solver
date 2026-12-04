@@ -185,7 +185,7 @@ static void table_thin(kang_state *ks)
     atomic_store_explicit(&ks->count_mirror, kept, memory_order_relaxed);
     atomic_store_explicit(&ks->thin_mirror, ks->thin_level, memory_order_relaxed);
     /* by design where memory sets dp_bits (KANG_DP_MEM_MARGIN, docs/ALGORITHMS.md 4.4): not a warning */
-    pz_log(PZ_LOG_INFO, "distinguished-point table full (RAM limit): halving the density of stored points (level %u); the search goes on",
+    pz_log(PZ_LOG_INFO, "distinguished-point table full (RAM limit): halving the density of stored points (level %u); the search continues",
            ks->thin_level);
 }
 
@@ -538,8 +538,8 @@ int kang_configure(kang_state *ks, int k_gpu_total)
     if (k_gpu_total) snprintf(gpu, sizeof gpu, "%sGPU %s", nthr ? ", " : "", pz_fmt_u64((u64)k_gpu_total, kg, sizeof kg));
     pz_log(PZ_LOG_INFO, "kangaroo: %s walkers (%s%s), dp-bits %d, table %s (max %s)", pz_fmt_u64((u64)ks->K_total, kt, sizeof kt), cpu, gpu, dp,
            pz_fmt_bytes((double)ks->cap * sizeof(dp_ent), table_text, sizeof table_text), pz_fmt_bytes((double)r->mem_limit, limit_text, sizeof limit_text));
-    pz_log(PZ_LOG_INFO, "kangaroo: expected ~%s steps, ~%s distinguished points", pz_fmt_si((double)ks->expected_steps, steps_text, sizeof steps_text),
-           pz_fmt_si((double)(ks->expected_steps / ldexpl(1.0L, dp)), dps_text, sizeof dps_text));
+    pz_log(PZ_LOG_INFO, "kangaroo: expected ~%s steps, ~%s distinguished points", pz_fmt_count((double)ks->expected_steps, steps_text, sizeof steps_text),
+           pz_fmt_count((double)(ks->expected_steps / ldexpl(1.0L, dp)), dps_text, sizeof dps_text));
     pz_log(PZ_LOG_DEBUG, "kangaroo: W = 2^%.1Lf, mean jump %.3Le, expected effort %.2Lf x sqrt(W)", log2l(pz_u256_to_ld(&ks->W)), mean, ks->expected_steps / ks->sqrtW);
     /* every computer of a shared campaign compares it, node 0 (the one that usually receives the merges) too; log.txt always has it */
     pz_hex_encode(ks->jump_tag, 4, jid);
@@ -844,13 +844,13 @@ void kang_herd_load(kang_state *ks)
     fclose(f);
     pz_secure_zero(e, sizeof e);
     char n[32];
-    if (ks->nhin) pz_log(PZ_LOG_INFO, "kangaroo: %s walkers of the last run go on from where they stopped (%s)", pz_fmt_u64(ks->nhin, n, sizeof n), path);
+    if (ks->nhin) pz_log(PZ_LOG_INFO, "kangaroo: %s walkers of the last run continue from where they stopped (%s)", pz_fmt_u64(ks->nhin, n, sizeof n), path);
     else if (other_node) {                                        /* a forgotten --node: this run repeats the starts of another computer */
         unsigned long long node = 0;
         for (int b = 0; b < 8; b++) node |= (unsigned long long)h[20 + b] << (8 * b);
-        pz_log(PZ_LOG_WARN, "kangaroo: %s holds the walkers of --node %llu, and this run is --node %u: they start anew (if this computer is "
+        pz_log(PZ_LOG_WARN, "kangaroo: %s holds the walkers of --node %llu, and this run is --node %u: they start again from new points (if this computer is "
                "node %llu, stop and resume with --node %llu)", path, node, ks->r->node, node, node);
-    } else if (!ok) pz_log(PZ_LOG_INFO, "kangaroo: %s is of another walk (another jump table or other species): its walkers start anew", path);
+    } else if (!ok) pz_log(PZ_LOG_INFO, "kangaroo: %s belongs to another walk (another jump table or other kinds of walkers): its walkers start again from new points", path);
     /* by group: a counting sort */
     kang_hrec *by = ks->nhin ? pz_xmalloc(ks->nhin * sizeof *by) : NULL;
     size_t at = 0;
@@ -876,7 +876,7 @@ static bool herd_point(const kang_state *ks, const kang_hrec *h, pz_gej *p)
 
 typedef struct { kang_state *ks; kang_worker *w; const kang_hrec *slot; const u8 *has; int from, to; u64 rng[4]; } herd_task;
 
-/* the saved walkers of slots idx[0..n), with one inversion; one that cannot be used starts anew */
+/* the saved walkers of slots idx[0..n), with one inversion; one that cannot be used starts from a new point */
 static void herd_batch(herd_task *t, const int *idx, int n)
 {
     pz_gej pj[KANG_START_BATCH];
@@ -895,7 +895,7 @@ static void herd_batch(herd_task *t, const int *idx, int n)
     }
 }
 
-/* slots [from, to): the saved walkers back, KANG_START_BATCH at a time, and the runs of the others started anew as kang_start_range does */
+/* slots [from, to): the saved walkers back, KANG_START_BATCH at a time, and the runs of the others started from new points, as kang_start_range does */
 static void *herd_thread(void *p)
 {
     herd_task *t = p;
@@ -980,7 +980,7 @@ void kang_herd_save(kang_state *ks)
     char path[640], tmp[660];
     const run_ctx *r = ks->r;
     herd_path(ks, path, sizeof path);
-    if (run_key_saved(r)) {   /* solved: nothing to go on with */
+    if (run_key_saved(r)) {   /* solved: nothing to continue */
         remove(path);
         return;
     }
@@ -997,7 +997,7 @@ void kang_herd_save(kang_state *ks)
     if (f) ok = fflush(f) == 0 && pz_fd_sync(fileno(f)) == 0 && ok, ok = fclose(f) == 0 && ok;
     if (!ok || pz_rename_replace(tmp, path) != 0) {
         remove(tmp), remove(path);
-        pz_log(PZ_LOG_WARN, "kangaroo: the walkers could not be saved to %s: the next run starts them anew", path);
+        pz_log(PZ_LOG_WARN, "kangaroo: the walkers could not be saved to %s: the next run starts new walkers", path);
     }
     pthread_mutex_unlock(&ks->hmu);
 }

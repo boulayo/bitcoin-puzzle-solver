@@ -6,7 +6,7 @@
  * A record goes to the DHT_KSTORE nodes closest to K = SHA256("pznet1/key" || x). A custodian that sees the same x from two owners tells
  * the one that stores (COINCIDENCE), and nobody else: that owner proves its record to the custodian (PROVE), gets the other owners of the
  * x in the answer, and sends ALERT(record, record, proof) with its own proof of possession to each of them and to the DHT_KSTORE mailbox
- * nodes of each (closest to SHA256("pznet1/mbox" || owner)). An alert for this node is handed to the daemon (on_alert) only after both
+ * nodes of each (closest to SHA256("pznet1/mbox" || owner)). An alert for this node is handed to the home (on_alert) only after both
  * proofs of possession check out: this node's own (from own_distance) and the other owner's, which its ALERT carries or POSSESS asks for
  * (so two homes that do not listen prove to each other through their mailboxes), and once the other owner or a mailbox of it took this
  * node's proof. A node that does not listen (listen_port 0) only dials out: it gets its alerts by polling its mailboxes.
@@ -18,8 +18,8 @@
  *
  * Threads: one accepts, a bounded pool handles the connections (one request and its answer, or a session handed to on_session), one runs
  * the jobs that take time (the proofs of an alert, the ping of the oldest contact of a full bucket: each kind in turn), one keeps the
- * node fresh (bucket refresh, republish of the own records, mailbox polls, the alerts that wait for a proof, peers.txt), one per relay
- * under way; a publish stores to 16 custodians at a time, each on a thread, and a lookup asks DHT_ALPHA nodes
+ * node fresh (bucket refresh, republish of this node's records, mailbox polls, the alerts that wait for a proof, peers.txt), one per relay
+ * that is running; a publish stores to 16 custodians at a time, each on a thread, and a lookup asks DHT_ALPHA nodes
  * at a time. The callbacks run on those threads: they must be thread-safe and must not call dht_stop. Every other function may be
  * called from any thread. */
 #ifndef PZPEER_DHT_H
@@ -53,7 +53,7 @@ enum { DHT_ST_STORED, DHT_ST_DUP, DHT_ST_INVALID, DHT_ST_COINCIDENCE, DHT_ST_FAI
 typedef struct {
     const secp256k1_context *ctx;
     const record_net *net;         /* F, the zero bits of a distinguished point, Q' */
-    const home_identity *self;
+    const node_identity *self;
     unsigned id_bits;              /* leading zero bits of a node ID: NODE_ID_ZERO_BITS on a real network */
     const char *listen_host;       /* numeric; NULL: every address */
     int listen_port;               /* 0: no listening (the node dials out and polls its mailboxes); DHT_ANY_PORT: a free one */
@@ -87,10 +87,10 @@ typedef struct {
     int relay_max;                 /* relays at once (a node that listens is a relay); 0: 32 */
     uint64_t relay_bytes;          /* bytes of one relay, both ways together; 0: 32 MiB */
     unsigned relay_slot_s;         /* the slot of time that picks the relay of a pair (docs/NETWORK.md 7.7); 0: 60 */
-    const char *const *bt_routers; /* "host:port" of nodes of the table of BitTorrent: the node announces itself there and looks for the others
+    const char *const *bt_routers; /* "host:port" of nodes of the BitTorrent DHT: the node announces itself there and looks for the others
                                     * (bt.h), with no server of this network. They must stay valid while the node runs. NULL: not used */
     int nbt_routers;
-    bool portmap;                  /* ask the router of the LAN to let the listening port in (portmap.h) */
+    bool portmap;                  /* ask the router of the LAN to open the listening port (portmap.h) */
     bool verbose;                  /* what the node does, on stderr */
     void (*say)(const char *fmt, ...);   /* a line for the user (the notice of a port the others do not reach); NULL: on stderr */
     const block_net *blocks;       /* a linear search: the claims of its blocks are kept (claims.bin) and answered, and no records (any x
@@ -103,7 +103,7 @@ typedef struct dht dht;
 
 /* Opens the stores of the data folder (made if missing). NULL, with the reason in err, when they cannot be opened. */
 dht *dht_create(const dht_config *cfg, char *err, size_t errlen);
-/* Listens, starts the threads and bootstraps (the bootstrap list, then peers.txt; then a lookup of the own ID): the contacts in the routing
+/* Listens, starts the threads and bootstraps (the bootstrap list, then peers.txt; then a lookup of this node's ID): the contacts in the routing
  * table when it returns, -1, with the reason in err, when the port cannot be listened on or a thread cannot start. A node with no contact
  * keeps trying in the background. */
 int dht_start(dht *d, char *err, size_t errlen);
@@ -115,18 +115,18 @@ uint16_t dht_port(const dht *d);    /* 0 when the node does not listen */
  * closest to their K, found with a lookup of the last hour near K when one shows them, else with a new one, and are kept in own.bin for
  * the republish, 16 custodians at a time (a slow one holds one thread). After a restart the caller may give its records again from the
  * first: those own.bin has in the same order are not sent again (nor counted). The records sent now that at least one custodian holds.
- * It does not wait for a republish under way. */
+ * It does not wait for a republish that is running. */
 int dht_publish(dht *d, record *recs, int n);
 
 /* A claim of a block of this node: to the DHT_KSTORE custodians of the key of its block (block_key). The custodians that took it. */
 int dht_claim_publish(dht *d, const block_claim *c);
-/* The claims of a block the custodians of its key hold, checked, one an owner, at most max; -1 when no custodian answered. */
+/* The claims of a block the custodians of its key hold, checked, one per owner, at most max; -1 when no custodian answered. */
 int dht_claims_of(dht *d, uint64_t index, block_claim *out, int max);
 /* The claims this node keeps as a custodian. */
 uint64_t dht_claims_held(dht *d);
 
-/* The daemon's side of a channel: waits up to ms (0: only a look) for the connection the partner opened to this node, the one on_session
- * got; NULL when none came. *give_up: set when the daemon stops waiting (it is stopping). */
+/* The home's side of a channel: waits up to ms (0: only a look) for the connection the partner opened to this node, the one on_session
+ * got; NULL when none came. *give_up: set when the home stops waiting (it is stopping). */
 typedef net_conn *(*dht_wait_fn)(void *arg, int ms, bool *give_up);
 
 /* A channel with the home partner (x-only identity) for the pair named name (a session's eid), within wait_ms (docs/NETWORK.md 7.7):
@@ -135,11 +135,11 @@ typedef net_conn *(*dht_wait_fn)(void *arg, int ms, bool *give_up);
  * made in time, or when wait gives up. wait may be NULL. Close the channel with net_close. */
 net_conn *dht_channel(dht *d, const uint8_t partner[32], const uint8_t name[32], int wait_ms, dht_wait_fn wait, void *arg);
 
-int dht_count(dht *d);              /* how many contacts the routing table has */
+int dht_contact_count(dht *d);              /* how many contacts the routing table has */
 /* An estimate of the nodes that listen (the custodians), from one lookup of a random point: about a fifth of it off, so worth averaging. */
-double dht_nodes(dht *d);
+double dht_nodes_estimate(dht *d);
 /* The records this node holds as a custodian, and the jumps they stand for: the sum of 2^(their zero bits). */
-uint64_t dht_local_count(dht *d);
-double dht_local_weight(dht *d);
+uint64_t dht_records_held(dht *d);
+double dht_weight_held(dht *d);
 
 #endif

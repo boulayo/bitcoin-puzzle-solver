@@ -8,9 +8,9 @@
 
 /* ---- custody ---- */
 
-/* Whether this node takes a record of another node, at the address from, as STORED tells it: one it may be a custodian of (else FAR),
+/* Whether this node accepts a record of another node, at the address from, as STORED tells it: one it may be a custodian of (else FAR),
  * within the rate of the sender's block (else FULL). An owner the store does not know counts as STORE_OWNER_RECORDS records when the
- * store takes it (owner_back): a store holds an owner for ever and has room for one in that many records, so a block fills the owners
+ * store accepts it (owner_back): a store holds an owner forever and has room for one in that many records, so a block fills the owners
  * no sooner than the store. */
 static int admit(dht *d, const record *r, const net_addr *from)
 {
@@ -20,7 +20,7 @@ static int admit(dht *d, const record *r, const net_addr *from)
     return lim_take(d, from, LIM_REC, store_owner(d->custody, r->owner) ? 1 : STORE_OWNER_RECORDS) ? DHT_ST_STORED : DHT_ST_FULL;
 }
 
-/* After the store had r: an owner it did not take (it is full, or it refused r) costs one token, as any record, and the block gets the
+/* After the store had r: an owner it did not accept (it is full, or it refused r) costs one token, as any record, and the block gets the
  * others back: a full custodian still tells the coincidences of a new home at the rate of every home. */
 static void owner_back(dht *d, const record *r, const net_addr *from)
 {
@@ -58,7 +58,7 @@ int custody_put(dht *d, const record *r, const net_addr *from)
  * planted under other identities before it cannot keep it out). The other owners of its x go into pairs (at most STORE_X_OWNERS, the
  * newest first: the owner's proofs and POSSESS tell the copies apart), for the answer: the owner hears of them from a custodian of its
  * point, and not only from its mailboxes, which nodes placed near their key could keep from it. A pair with a record of this node is an
- * alert of this node. The number of pairs; -1 for a record this node does not take, or a wrong proof. */
+ * alert of this node. The number of pairs; -1 for a record this node does not accept, or a wrong proof. */
 int custody_proved(dht *d, const record *r, const uint8_t sig[64], const net_addr *from, mbox_pair *pairs)
 {
     record others[STORE_X_OWNERS];
@@ -68,7 +68,7 @@ int custody_proved(dht *d, const record *r, const uint8_t sig[64], const net_add
     owner_back(d, r, from);
     for (int i = 0; i < no; i++) {
         memset(&pairs[i], 0, sizeof *pairs);
-        pair_order(r, &others[i], pairs[i].r);
+        store_pair_order(r, &others[i], pairs[i].r);
         if (is_mine(d, &others[i])) (void)alert_in(d, r, &others[i], NULL, from);
     }
     return no;
@@ -76,12 +76,12 @@ int custody_proved(dht *d, const record *r, const uint8_t sig[64], const net_add
 
 /* ---- the custodians of a key ---- */
 
-#define CC_MAX 8192                /* lookups kept */
-#define CC_TTL_MS (3600 * 1000LL)  /* for an hour, as the buckets are refreshed */
+#define LOOKUPS_MAX 8192                /* lookups kept */
+#define LOOKUP_TTL_MS (3600 * 1000LL)  /* for an hour, as the buckets are refreshed */
 #define REPUBLISH_FULL_S (7 * 86400) /* a republish to every custodian, once a week */
 
 /* the place of k in the order of the targets: the first entry whose target is not below k */
-static int cc_at(const cc_list *l, const uint8_t k[32])
+static int lookups_at(const lookup_list *l, const uint8_t k[32])
 {
     int lo = 0, hi = l->n;
     while (lo < hi) {
@@ -93,16 +93,16 @@ static int cc_at(const cc_list *l, const uint8_t k[32])
 }
 
 /* e, in place of an entry with its target, or added (the oldest goes when the list is full) */
-static void cc_put(cc_list *l, const cc_entry *e)
+static void lookups_put(lookup_list *l, const lookup_entry *e)
 {
-    int at = cc_at(l, e->t);
+    int at = lookups_at(l, e->t);
     if (at < l->n && !memcmp(l->e[at].t, e->t, 32)) {
         l->e[at] = *e;
         return;
     }
     if (l->n == l->cap) {
         const int cap = l->cap ? l->cap * 2 : 64;
-        cc_entry *m = cap <= CC_MAX ? realloc(l->e, (size_t)cap * sizeof *m) : NULL;
+        lookup_entry *m = cap <= LOOKUPS_MAX ? realloc(l->e, (size_t)cap * sizeof *m) : NULL;
         if (m) l->e = m, l->cap = cap;
         else if (l->n) {                                       /* full: the oldest goes */
             int old = 0;
@@ -119,7 +119,7 @@ static void cc_put(cc_list *l, const cc_entry *e)
 /* The DHT_KSTORE nodes of e closest to k, when e shows they are the closest of all (else 0). A node not in e is at least D from its
  * target t, D the distance of the farthest in e; a XOR with d(t, k) < 2^b changes only the bits of a distance below b, so that node is at
  * least D with those bits cleared from k. A lookup that found fewer than DHT_K knows every node. */
-static int cc_cover(const cc_entry *e, const uint8_t k[32], dht_contact out[DHT_KSTORE])
+static int lookup_cover(const lookup_entry *e, const uint8_t k[32], dht_contact out[DHT_KSTORE])
 {
     int idx[DHT_K], last = 0;
     const int m = e->n < DHT_KSTORE ? e->n : DHT_KSTORE;
@@ -142,12 +142,12 @@ static int cc_cover(const cc_entry *e, const uint8_t k[32], dht_contact out[DHT_
     return m;
 }
 
-enum { CC_FRESH, CC_ANY, CC_CLEAN };   /* which entries cc_find takes: of the last hour, all, the clean ones */
+enum { LOOKUP_FRESH, LOOKUP_ANY, LOOKUP_CLEAN };   /* which entries lookups_find takes: of the last hour, all, the clean ones */
 
 /* what a republish keeps for own.cust: the lookups it used, and the keys of the records that no lookup may show as held: those that
  * not all their custodians took, and those whose custodians came from a lookup cut short */
 typedef struct {
-    cc_list used;
+    lookup_list used;
     uint8_t (*miss)[32];
     size_t nmiss, cap;
 } repub;
@@ -166,18 +166,18 @@ static void repub_miss(repub *rp, const uint8_t k[32])
 }
 
 /* The custodians of k from one of the two entries around k in the order of the targets (the nearest: they share the longest prefix
- * with k) that shows them, among those cc_find takes (an entry it does not take is skipped, also as a neighbour); 0 when neither does. */
-static int cc_find(const cc_list *l, const uint8_t k[32], int how, dht_contact out[DHT_KSTORE], cc_entry **e)
+ * with k) that shows them, among those lookups_find accepts (an entry it does not accept is skipped, also as a neighbour); 0 when neither does. */
+static int lookups_find(const lookup_list *l, const uint8_t k[32], int how, dht_contact out[DHT_KSTORE], lookup_entry **e)
 {
-    const int at = cc_at(l, k);
+    const int at = lookups_at(l, k);
     int side[2] = {at - 1, at};
     for (int s = 0; s < 2; s++)
         for (; side[s] >= 0 && side[s] < l->n; side[s] += s ? 1 : -1) {
-            const cc_entry *x = &l->e[side[s]];
-            if (how == CC_ANY || (how == CC_FRESH ? sys_now_ms() - x->at < CC_TTL_MS : x->clean)) break;
+            const lookup_entry *x = &l->e[side[s]];
+            if (how == LOOKUP_ANY || (how == LOOKUP_FRESH ? sys_now_ms() - x->at < LOOKUP_TTL_MS : x->clean)) break;
         }
     for (int s = 0; s < 2; s++) {
-        const int n = side[s] >= 0 && side[s] < l->n ? cc_cover(&l->e[side[s]], k, out) : 0;
+        const int n = side[s] >= 0 && side[s] < l->n ? lookup_cover(&l->e[side[s]], k, out) : 0;
         if (n) return *e = &l->e[side[s]], n;
     }
     return 0;
@@ -188,37 +188,37 @@ static int cc_find(const cc_list *l, const uint8_t k[32], int how, dht_contact o
  * is a miss: its record may not be at the closest nodes, where a lookup of a key nearby would show it. */
 static int custodians(dht *d, const uint8_t k[32], dht_contact out[DHT_KSTORE], uint8_t t[32], repub *rp)
 {
-    cc_entry *e, f;
+    lookup_entry *e, f;
     bool whole = true;
     pthread_mutex_lock(&d->p_mu);
-    int n = cc_find(&d->cc, k, CC_FRESH, out, &e);
+    int n = lookups_find(&d->lookups, k, LOOKUP_FRESH, out, &e);
     if (n) f = *e;
     pthread_mutex_unlock(&d->p_mu);
     if (!n) {
         memcpy(f.t, k, 32), f.at = sys_now_ms(), f.clean = true;
         if ((f.n = lookup_whole(d, k, f.c, DHT_K, &whole)) <= 0) return 0;
         pthread_mutex_lock(&d->p_mu);
-        if (whole) cc_put(&d->cc, &f);
+        if (whole) lookups_put(&d->lookups, &f);
         pthread_mutex_unlock(&d->p_mu);
-        n = cc_cover(&f, k, out);
+        n = lookup_cover(&f, k, out);
     }
     memcpy(t, f.t, 32);
-    const int at = rp && whole ? cc_at(&rp->used, f.t) : 0;
+    const int at = rp && whole ? lookups_at(&rp->used, f.t) : 0;
     if (rp && !whole) repub_miss(rp, k);
-    else if (rp && (at == rp->used.n || memcmp(rp->used.e[at].t, f.t, 32))) cc_put(&rp->used, &f);
+    else if (rp && (at == rp->used.n || memcmp(rp->used.e[at].t, f.t, 32))) lookups_put(&rp->used, &f);
     return n;
 }
 
 /* the lookup with target t is out of date (a custodian it gave is not one, or does not answer): l keeps it no more */
-static void cc_stale(cc_list *l, const uint8_t t[32], bool drop)
+static void lookups_stale(lookup_list *l, const uint8_t t[32], bool drop)
 {
-    const int at = cc_at(l, t);
+    const int at = lookups_at(l, t);
     if (at == l->n || memcmp(l->e[at].t, t, 32)) return;
     if (drop) l->e[at].at = INT64_MIN / 2;
     l->e[at].clean = false;
 }
 
-/* ---- own.bin: the records this node published, in order ("PZOWN002", F, then RECORD_SHORT bytes a record: the owner is this node) ---- */
+/* ---- own.bin: the records this node published, in order ("PZOWN002", F, then RECORD_SHORT bytes per record: the owner is this node) ---- */
 
 bool own_open(dht *d, char *err, size_t errlen)
 {
@@ -303,9 +303,9 @@ static void *store_main(void *arg)
 
 /* At most DHT_STORE_MAX records: the custodians of each, then one STORE per custodian with all its records, PARALLEL_MAX custodians at a
  * time. A record with old set goes only to custodians that are not those prev shows (the last republish). A lookup that gave a custodian
- * that did not take a record is no clean one for rp: the next republish sends the records it covers to all their custodians. The
+ * that did not accept a record is no clean one for rp: the next republish sends the records it covers to all their custodians. The
  * records that at least one custodian holds. */
-static int send_batch(dht *d, const record *recs, const bool *old, int n, cc_list *prev, repub *rp, uint64_t *copies)
+static int send_batch(dht *d, const record *recs, const bool *old, int n, lookup_list *prev, repub *rp, uint64_t *copies)
 {
     batch_run b = {.d = d, .recs = recs, .n = n};
     dht_contact (*cs)[DHT_KSTORE] = malloc((size_t)n * sizeof *cs);   /* the custodians of each record */
@@ -318,10 +318,10 @@ static int send_batch(dht *d, const record *recs, const bool *old, int n, cc_lis
     for (int i = 0; ok && i < n && !stopping(d); i++) {
         uint8_t k[32];
         dht_contact had[DHT_KSTORE];
-        cc_entry *e;
+        lookup_entry *e;
         store_key(recs[i].x, k);
         ncs[i] = custodians(d, k, cs[i], ts[i], rp);
-        const int nh = old && old[i] ? cc_find(prev, k, CC_ANY, had, &e) : 0;
+        const int nh = old && old[i] ? lookups_find(prev, k, LOOKUP_ANY, had, &e) : 0;
         for (int j = 0; j < ncs[i]; j++) {
             int h = 0, g = 0;
             while (h < nh && memcmp(cs[i][j].id, had[h].id, 32)) h++;
@@ -348,14 +348,14 @@ static int send_batch(dht *d, const record *recs, const bool *old, int n, cc_lis
             held |= has ? (me ? 1 : 3) : 0;
             all &= has && !(st == DHT_ST_COINCIDENCE && b.failed[g]);   /* its PROVE failed: it goes there again */
             if (copies && g >= 0 && !me && st != ST_NONE) (*copies)++;
-            if (g >= 0 && (b.failed[g] || st == DHT_ST_FAR)) cc_stale(&d->cc, ts[i], true);   /* dead, or not a custodian: a new lookup */
+            if (g >= 0 && (b.failed[g] || st == DHT_ST_FAR)) lookups_stale(&d->lookups, ts[i], true);   /* dead, or not a custodian: a new lookup */
         }
         done += held != 0;
         if (!(held & 2)) atomic_store(&d->unplaced, true);     /* on this node alone, or nowhere */
         if (rp && !all) {                                      /* the next republish sends it to all its custodians */
             uint8_t k[32];
             store_key(recs[i].x, k);
-            cc_stale(&rp->used, ts[i], false);
+            lookups_stale(&rp->used, ts[i], false);
             repub_miss(rp, k);
         }
     }
@@ -395,11 +395,11 @@ int dht_publish(dht *d, record *recs, int n)
  * byte), their IDs. */
 static void cust_path(const dht *d, char *out, size_t cap) { path_of(d, "own.cust", out, cap); }
 
-static void cust_load(dht *d, cc_list *l, uint64_t *n, uint64_t *full)
+static void cust_load(dht *d, lookup_list *l, uint64_t *n, uint64_t *full)
 {
     char path[4200];
     uint8_t h[56];
-    cc_entry e = {0};
+    lookup_entry e = {0};
     int c;
     cust_path(d, path, sizeof path);
     FILE *f = sys_fopen(path, "rb");
@@ -413,13 +413,13 @@ static void cust_load(dht *d, cc_list *l, uint64_t *n, uint64_t *full)
         for (int j = 0; j < c; j++)
             if (fread(e.c[j].id, 1, 32, f) != 32) e.n = 0;
         if (!e.n) break;
-        cc_put(l, &e);
+        lookups_put(l, &e);
     }
     for (int i = 0; i < 8; i++) *n |= (uint64_t)h[40 + i] << (8 * i), *full |= (uint64_t)h[48 + i] << (8 * i);
     fclose(f);
 }
 
-static void cust_save(dht *d, const cc_list *l, uint64_t n, uint64_t full)
+static void cust_save(dht *d, const lookup_list *l, uint64_t n, uint64_t full)
 {
     char path[4200];
     uint8_t h[56] = "PZCUST02";
@@ -466,17 +466,17 @@ static int by_key(const void *a, const void *b) { return memcmp(((const keyed *)
  * dropped. The copies sent. */
 uint64_t dht_republish(dht *d, bool all)
 {
-    cc_list prev = {0};
+    lookup_list prev = {0};
     repub rp = {0};
     uint64_t before = 0, full = 0, copies = 0;
     const uint64_t now = wall_us() / 1000000;
-    if (!dht_count(d)) return atomic_store(&d->unplaced, true), 0;   /* nobody to send them to: at the first contacts */
+    if (!dht_contact_count(d)) return atomic_store(&d->unplaced, true), 0;   /* nobody to send them to: at the first contacts */
     record *batch = malloc(DHT_STORE_MAX * sizeof *batch);
     bool old[DHT_STORE_MAX];
     cust_load(d, &prev, &before, &full);
     pthread_mutex_lock(&d->p_mu);
     const uint64_t total = d->nown, cuts = d->ncut;
-    d->cc.n = 0;
+    d->lookups.n = 0;
     pthread_mutex_unlock(&d->p_mu);
     const int wn = total < REPUB_WINDOW ? (int)total + 1 : REPUB_WINDOW;
     keyed *win = malloc((size_t)wn * sizeof *win);
@@ -493,10 +493,10 @@ uint64_t dht_republish(dht *d, bool all)
         }
     }
     /* a record that not all its custodians took goes to all of them next time: no lookup kept may show it held, whichever covers it */
-    cc_entry *e;
+    lookup_entry *e;
     dht_contact tmp[DHT_KSTORE];
     for (size_t k = 0; k < rp.nmiss && k < rp.cap; k++)
-        while (cc_find(&rp.used, rp.miss[k], CC_CLEAN, tmp, &e)) e->clean = false;
+        while (lookups_find(&rp.used, rp.miss[k], LOOKUP_CLEAN, tmp, &e)) e->clean = false;
     pthread_mutex_lock(&d->p_mu);
     const bool same = d->ncut == cuts;                          /* own.bin was not cut meanwhile (dht_publish after a restart) */
     pthread_mutex_unlock(&d->p_mu);
@@ -512,7 +512,7 @@ uint64_t dht_republish(dht *d, bool all)
 }
 
 /* a node of a linear search has no store */
-uint64_t dht_local_count(dht *d) { return d->custody ? store_count(d->custody) : 0; }
+uint64_t dht_records_held(dht *d) { return d->custody ? store_count(d->custody) : 0; }
 
-double dht_local_weight(dht *d) { return d->custody ? (double)store_weight(d->custody) : 0; }
+double dht_weight_held(dht *d) { return d->custody ? (double)store_weight(d->custody) : 0; }
 

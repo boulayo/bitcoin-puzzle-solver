@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* t_bt.c - the rendezvous in the table of BitTorrent, against a table of 40 nodes that run here (UDP on the loopback): each knows the
+/* t_bt.c - the rendezvous in the BitTorrent DHT, against a table of 40 nodes that run here (UDP on the loopback): each knows the
  * others, answers get_peers with the 8 closest to the key, a token and the peers it holds, and takes announce_peer with the right token.
  * Two clients find each other through it; then with nodes that lie close to the key (random bytes, answers under another number, nodes
  * that do not exist, peers without end), where the clients still meet through the honest nodes that answer; then with no table at all;

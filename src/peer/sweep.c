@@ -20,20 +20,20 @@
 #define SWEEP_MAX_RATE 1000000
 #define FEERATE_MAX 10000          /* --feerate, in satoshis per virtual byte: a slip of the hand does not give the coins to the miners */
 
-const char *sweep_tx(const session_chain *ch, const uint8_t sec[32], const payout_coin *named, int nnamed, const uint8_t *to, size_t to_len,
-                     const payout_terms *author, sweep_info *info)
+const char *sweep_tx(const session_chain *ch, const uint8_t sec[32], const payout_coin *prize_coins, int nprize_coins, const uint8_t *to,
+                     size_t to_len, const payout_terms *author, sweep_info *info)
 {
     uint8_t spk[BTC_P2PKH_LEN], op[SWEEP_MAX_IN * 36];
-    payout_coin coins[SWEEP_MAX_IN + 1 + SESSION_NAMED_MAX];   /* one more than it takes: it knows when it leaves some */
+    payout_coin coins[SWEEP_MAX_IN + 1 + SESSION_PRIZE_MAX];   /* one more than it takes: it knows when it leaves some */
     btc_tx outs;
     int unseen;
     btc_tx_init(&outs);
     info->total = info->fee = info->cut = 0, info->listed = info->taken = 0, info->raw = NULL, info->len = 0, info->nothing = false;
     if (!btc_key_script(sec, spk)) return "not a key";
-    int n = info->listed = session_coins(ch, spk, named, nnamed, coins, (int)(sizeof coins / sizeof *coins), &unseen);
+    int n = info->listed = session_coins(ch, spk, prize_coins, nprize_coins, coins, (int)(sizeof coins / sizeof *coins), &unseen);
     if (unseen)
-        return "the chain did not answer about every coin of the address: a sweep of some of them would show the public key and leave the"
-               " others to whoever is first. Try again";
+        return "the chain did not answer about every coin of the address. A sweep of only some would show the public key and leave the"
+               " rest to whoever comes first. Try again";
     info->nothing = true;                                       /* until a transaction is made: the chain answered */
     if (!n) return "the address has no confirmed coin";
     /* Twice the estimate, 50 to 1000 sat/vB: no server sets the fee of a prize. The floor is above the 20 sat/vB of a pair (home.c): a
@@ -53,22 +53,22 @@ const char *sweep_tx(const session_chain *ch, const uint8_t sec[32], const payou
     info->fee = ok ? btc_fee(btc_vsize_p2pkh((size_t)n, outs.out, outs.n_out), info->rate) : 0;
     const uint64_t left = info->total > info->fee ? info->total - info->fee : 0;
     info->cut = author ? left * author->author_pct / 100 : 0;
-    if (!ok || left - info->cut < BTC_DUST || (author && info->cut < BTC_DUST)) return "its coins do not pay the fee";
+    if (!ok || left - info->cut < BTC_DUST || (author && info->cut < BTC_DUST)) return "the coins at the address do not cover the fee";
     outs.out[0].value = left - info->cut;
     if (author) outs.out[1].value = info->cut;
     info->taken = n, info->nothing = false;
     return (info->raw = btc_sign_all(&outs, op, (size_t)n, sec, &info->len)) ? NULL : "out of memory";
 }
 
-/* the named coins of the address of a key, from the table of the program (data/prizes.csv): those of the open puzzle it is the key of */
-static int named_coins(const uint8_t spk[BTC_P2PKH_LEN], payout_coin out[SESSION_NAMED_MAX])
+/* the prize coins of the address of a key, from the puzzle database (data/prizes.csv): those of the open puzzle it is the key of */
+static int prize_coins_of(const uint8_t spk[BTC_P2PKH_LEN], payout_coin out[SESSION_PRIZE_MAX])
 {
     uint8_t h160[20], a[20];
     int n = 0;
     (void)btc_script_is_p2pkh(spk, BTC_P2PKH_LEN, h160);
     for (int i = 0; i < PZ_NUM_PUZZLES; i++)
         if (pz_address_to_hash160(PZ_PUZZLES[i].address, a) && !memcmp(a, h160, 20))
-            for (const puzzle_prize *z = PZ_PRIZES; z->n && n < SESSION_NAMED_MAX; z++)
+            for (const puzzle_prize *z = PZ_PRIZES; z->n && n < SESSION_PRIZE_MAX; z++)
                 if (z->n == PZ_PUZZLES[i].n && btc_hash_from_hex(z->txid, out[n].txid)) out[n++].vout = z->vout;
     return n;
 }
@@ -88,25 +88,29 @@ static void out(const char *fmt, ...)
 }
 
 static const char USAGE[] =
-    "usage: pzpeer sweep --to ADDRESS [options]\n"
-    "  The coins of a found key to ADDRESS, all of them in one transaction. The\n"
-    "  key, 64 hex digits, is read from the standard input. The transaction is\n"
-    "  signed and printed, and sent nowhere unless --private or --pool is given.\n"
-    "options:\n"
-    "  --chain NAME    main (the default), test, signet or regtest\n"
+    "pzpeer sweep - move the coins of a found key to ADDRESS in one transaction\n"
+    "\n"
+    "USAGE\n"
+    "  pzpeer sweep --to ADDRESS [options]\n"
+    "\n"
+    "The key, 64 hex digits, is read from standard input. The transaction is\n"
+    "signed and printed; it is sent only with --private or --pool.\n"
+    "\n"
+    "OPTIONS\n"
+    "  --chain NAME    main, test, signet or regtest [main]\n"
     "  --rpc H:P:USER:PASSWORD\n"
-    "                  the chain from a bitcoind of one's own; or --rpc H:P with\n"
+    "                  read the chain from your own bitcoind; or --rpc H:P with\n"
     "  --rpc-cookie FILE\n"
     "                  the .cookie file of its data directory\n"
     "  --electrum H:P  without --rpc: an Electrum server (plain TCP) to read the\n"
-    "                  chain from, at most 8; every answer is proven. With none,\n"
-    "                  on the main chain, a built-in list\n"
-    "  --dir DIR       without --rpc: where the block headers are kept (default\n"
-    "                  " SWEEP_DIR "), fetched once, then only the new ones\n"
-    "  --feerate N     satoshis per virtual byte, 1 to 10000 (default: twice\n"
-    "                  what the chain estimates, 50 to 1000)\n"
-    "  --private       give the transaction to the Slipstream pool of MARA,\n"
-    "                  which mines it without showing it\n"
+    "                  chain from, at most 8; every answer is verified. With\n"
+    "                  none, on the main chain, a built-in list is used\n"
+    "  --dir DIR       without --rpc: the folder of the block headers\n"
+    "                  [" HEADERS_DIR "]; they are fetched once, then only the new ones\n"
+    "  --feerate N     satoshis per virtual byte, 1 to 10000 [twice what the\n"
+    "                  chain estimates, kept within 50 to 1000]\n"
+    "  --private       give the transaction to MARA's Slipstream pool, which\n"
+    "                  mines it without showing it\n"
     "  --pool URL      give it to another pool that does the same\n";
 
 /* a wrong command line: what is wrong, status 2 */
@@ -118,7 +122,7 @@ static int bad(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(what, sizeof what, fmt, ap);
     va_end(ap);
-    home_err("pzpeer sweep: %s (see 'pzpeer sweep --help')", what);
+    home_err("pzpeer sweep: %s\nSee 'pzpeer sweep --help'.", what);
     return 2;
 }
 
@@ -140,7 +144,8 @@ static bool send_private(const char *url, const char *hex)
     int st = -1;
     (void)sys_proc_ended(p, true, &st);
     const bool ok = sent && st == 0 && strstr(ans, "\nHTTP 2") != NULL;
-    out(ok ? "The pool at %s took the transaction: wait for its block. Its answer:" : "The pool at %s did NOT take the transaction. Its answer:", url);
+    out(ok ? "The pool at %s accepted the transaction: wait for its block. Its answer:" : "The pool at %s did NOT accept the transaction. Its answer:",
+        url);
     for (char *line = ans, *end; *line; line = end + (*end != 0)) {   /* a line each, and nothing that would act on a terminal */
         end = line + strcspn(line, "\n");
         for (char *c = line; c < end; c++)
@@ -204,11 +209,11 @@ static int parse(int argc, char **argv, options *o)
 static int sweep(const options *o, const session_chain *ch, const chain_spv *light, const uint8_t sec[32], const uint8_t spk[BTC_P2PKH_LEN])
 {
     sweep_info si = {.rate = o->rate};
-    payout_coin named[SESSION_NAMED_MAX];
-    const char *no = sweep_tx(ch, sec, named, o->chain == BTC_MAIN ? named_coins(spk, named) : 0, o->to_spk, o->to_len, NULL, &si);
+    payout_coin prize_coins[SESSION_PRIZE_MAX];
+    const char *no = sweep_tx(ch, sec, prize_coins, o->chain == BTC_MAIN ? prize_coins_of(spk, prize_coins) : 0, o->to_spk, o->to_len, NULL, &si);
     if (no && light && light->unproven[0])
-        return home_err("no transaction: %s. Left behind, that coin would go to whoever reads the public key in the transaction. Leave that"
-                        " server out (--electrum gives the others), or use a node of your own (--rpc)", light->unproven), 1;
+        return home_err("no transaction: %s. A coin left behind would go to whoever reads the public key in the transaction. Leave that"
+                        " server out (name the others with --electrum), or use your own bitcoind (--rpc)", light->unproven), 1;
     if (no) return home_err("no transaction: %s", no), 1;
     char id[65], a[32], *hex = malloc(2 * si.len + 1);
     uint8_t txid[32];
@@ -221,14 +226,15 @@ static int sweep(const options *o, const session_chain *ch, const chain_spv *lig
     printf("txid:   %s\n\n%s\n\n", id, hex);
     static const char FIRST[] = "once this transaction shows the public key, whoever is first takes them";
     const int left = si.listed - si.taken;
-    if (left && si.taken == SWEEP_MAX_IN) out("The address holds more coins than a standard transaction takes: the smallest stay there, and %s.", FIRST);
+    if (left && si.taken == SWEEP_MAX_IN)
+        out("The address holds more coins than one standard transaction can spend: the smallest stay there, and %s.", FIRST);
     else if (left == 1) out("1 coin worth less than its input at this rate is left where it is: %s.", FIRST);
     else if (left) out("%d coins worth less than their input at this rate are left where they are: %s.", left, FIRST);
     if (!o->pool)
-        out("NOT SENT. Give this transaction to a mining pool that takes private transactions, and wait for its block: pzpeer sweep"
-            " --private does it, with the same options. Do not give it to a wallet, a block explorer or a node: in the public mempool it"
-            " shows the public key, and with a key this short a program finds the private key from it in seconds and takes the coins"
-            " with a transaction of its own.");
+        out("NOT SENT. Give this transaction to a mining pool that accepts private transactions, and wait for its block: 'pzpeer sweep"
+            " --private' does it, with the same options. Do not give it to a wallet, a block explorer or a Bitcoin node: in the public"
+            " mempool it shows the public key, and with a key this short a program finds the private key from it in seconds and takes"
+            " the coins with its own transaction.");
     const bool ok = !o->pool || send_private(o->pool, hex);
     free(hex), free(si.raw);
     return ok ? 0 : 1;
@@ -236,7 +242,7 @@ static int sweep(const options *o, const session_chain *ch, const chain_spv *lig
 
 int sweep_main(int argc, char **argv)
 {
-    options o = {.dir = SWEEP_DIR};
+    options o = {.dir = HEADERS_DIR};
     const int status = parse(argc, argv, &o);
     if (status >= 0) return status;
     uint8_t sec[32], spk[BTC_P2PKH_LEN];
@@ -255,10 +261,10 @@ int sweep_main(int argc, char **argv)
     const bool key_ok = strlen(hex) == 64 && pz_unhex(hex, 64, sec) && btc_key_script(sec, spk);
     pz_secure_zero(hex, sizeof hex);
     if (!key_ok) {
-        home_err("the key must be 64 hex digits on the standard input");
+        home_err("give the key, 64 hex digits, on standard input");
         goto done;
     }
-    /* the chain: the node of the user, or Electrum servers whose answers are proven */
+    /* the chain: the bitcoind of the user, or Electrum servers whose answers are proven */
     if (o.rpc[0]) {
         if (!btc_rpc_init_arg(&rpc, o.rpc, o.cookie)) {
             home_err("--rpc: %s", rpc.err.msg);
@@ -266,15 +272,15 @@ int sweep_main(int argc, char **argv)
         }
         ch = chain_rpc_iface(&node);
     } else {
-        if (!home_own_dir(o.dir)) goto done;
+        if (!home_lock_dir(o.dir)) goto done;
         snprintf(headers, sizeof headers, "%s/headers.bin", o.dir);
         if (!(have_light = chain_spv_init(&light, o.chain, 0, NULL, o.servers, o.nservers, headers))) {
-            home_err("no chain: give --rpc (a bitcoind of your own) or --electrum HOST:PORT");
+            home_err("no chain: give --rpc (your own bitcoind) or --electrum HOST:PORT (a public server; its answers are verified)");
             goto done;
         }
         light.must_prove = btc_fee(BTC_P2PKH_IN_SIZE, o.rate ? o.rate : SWEEP_MIN_RATE) + 1;   /* what the sweep takes */
         if (!spv_tip(&light.headers, &tip))
-            home_err("the block headers since block %llu are fetched from the servers into %s (the first time: minutes)",
+            home_err("fetching the block headers since block %llu from the servers into %s (the first time takes minutes)",
                      (unsigned long long)light.headers.base, headers);
         ch = chain_spv_iface(&light);
     }

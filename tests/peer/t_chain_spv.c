@@ -163,7 +163,7 @@ typedef struct {
     bool blind_mempool;            /* does not show the mempool */
     int slow_ms;                   /* answers every call this late */
     int slow_scan_ms;              /* answers its histories and proofs this late: each in time, and as many as it is asked */
-    int chunk;                     /* gives at most this many headers a call, as a server may (0: what is asked) */
+    int chunk;                     /* gives at most this many headers per call, as a server may (0: what is asked) */
     uint64_t fee;                  /* its estimate, satoshis per 1000 bytes */
     const uint8_t (*chain)[80];    /* the headers it serves in place of those of the world (NULL: the world's), nchain of them */
     int nchain;
@@ -408,9 +408,9 @@ static void stop(server *s)
     sys_close(s->lfd);
 }
 
-/* a node whose scan fails: it gives a named coin, of 1 BTC */
+/* a node whose scan fails: it gives a prize coin, of 1 BTC */
 static int scan_fails(void *node, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out, int max) { return -1; }
-static int named_there(void *node, const uint8_t txid[32], uint32_t vout, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out)
+static int prize_there(void *node, const uint8_t txid[32], uint32_t vout, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out)
 {
     memcpy(out->txid, txid, 32), out->vout = vout, out->value = 100000000;
     return 1;
@@ -522,7 +522,7 @@ int main(void)
         c.min_work = 11;
         CHECK(chain_spv_ready(&c, why, sizeof why) == 1 && spv_tip(&c.headers, &tip) && tip == REAL - 1 && !memcmp(spv_header(&c.headers, 1), real[1], 80));
         chain_spv_free(&c);
-        /* a first sync under way, the real chain still below the work: the liar's own, with less, does not take its place, and the liar
+        /* a first sync in progress, the real chain still below the work: the liar's own, with less, does not take its place, and the liar
          * is left alone; a server that is merely behind, its last block one of ours, is asked for no header */
         view(&c, &ch, &truth, &liar, &behind);
         c.min_work = 12;
@@ -547,36 +547,36 @@ int main(void)
         c.timeout_ms = 3000, ch = chain_spv_iface(&c);
         CHECK(ch.scan(ch.ctx, pspk, coins, 8) == 0 && ch.coin(ch.ctx, fid, 0, pspk, &pc) == 1 && pc.value == 100000000 && !memcmp(pc.txid, fid, 32));
         CHECK(ch.coin(ch.ctx, fid, 0, aspk, &pc) == 0 && ch.coin(ch.ctx, f2id, 0, pspk, &pc) == 0 && ch.coin(ch.ctx, other, 0, pspk, &pc) == -1);
-        /* A sweep of the key of the address (a key found alone: pzpeer sweep, the solo payout of a home). With the coins of the address
-         * named it takes the prize, which no scan proves, and finds the other one spent. A named coin no server gives, and it refuses: the
+        /* A sweep of the key of the address (a key found alone: pzpeer sweep, the solo payout of a home). Given the prize coins of the
+         * address, it takes the prize, which no scan proves, and finds the other one spent. A prize coin no server gives, and it refuses: the
          * transaction would show the public key and leave the rest of the coins to whoever is first. So does a sweep that takes a coin
-         * only with its proof (must_prove, pzpeer sweep) when a server lists one that none proves, here the prize below the checkpoint, named
+         * only with its proof (must_prove, pzpeer sweep) when a server lists one that none proves, here the prize below the checkpoint, given
          * or not: it names that server, as a coin left behind would go to whoever reads the public key */
-        payout_coin named[3] = {{.vout = 0}, {.vout = 0}, {.vout = 0}};
-        memcpy(named[0].txid, fid, 32), memcpy(named[1].txid, f2id, 32), memcpy(named[2].txid, other, 32);
+        payout_coin prize_coins[3] = {{.vout = 0}, {.vout = 0}, {.vout = 0}};
+        memcpy(prize_coins[0].txid, fid, 32), memcpy(prize_coins[1].txid, f2id, 32), memcpy(prize_coins[2].txid, other, 32);
         sweep_info si = {.rate = 50000};
         btc_tx sw;
-        const char *no = sweep_tx(&ch, psec, named, 2, aspk, BTC_P2PKH_LEN, NULL, &si);
+        const char *no = sweep_tx(&ch, psec, prize_coins, 2, aspk, BTC_P2PKH_LEN, NULL, &si);
         CHECK(!no && si.listed == 1 && si.taken == 1 && btc_tx_parse(&sw, si.raw, si.len) && !memcmp(sw.in[0].prev_txid, fid, 32) &&
               sw.n_out == 1 && sw.out[0].value > 99980000 && btc_verify_p2pkh(&sw, 0, pspk, BTC_P2PKH_LEN));
         free(si.raw);
-        no = sweep_tx(&ch, psec, named, 3, aspk, BTC_P2PKH_LEN, NULL, &si);
+        no = sweep_tx(&ch, psec, prize_coins, 3, aspk, BTC_P2PKH_LEN, NULL, &si);
         CHECK(no && strstr(no, "did not answer") && !si.raw);
         c.must_prove = 1;
-        no = sweep_tx(&ch, psec, named, 2, aspk, BTC_P2PKH_LEN, NULL, &si);
+        no = sweep_tx(&ch, psec, prize_coins, 2, aspk, BTC_P2PKH_LEN, NULL, &si);
         CHECK(no && !si.raw && strstr(c.unproven, honest.addr) && strstr(c.unproven, "block 1)"));
         chain_spv_free(&c);
-        /* a server that lists no coin hides no named one: its transaction is asked for by its id */
+        /* a server that lists no coin hides no prize coin: its transaction is asked for by its id */
         const char *hides[1] = {hider.addr};
         CHECK(chain_spv_init(&c, BTC_REGTEST, 2, cp2, hides, 1, NULL));
         c.timeout_ms = 3000, ch = chain_spv_iface(&c);
-        CHECK(!sweep_tx(&ch, psec, named, 2, aspk, BTC_P2PKH_LEN, NULL, &si) && btc_tx_parse(&sw, si.raw, si.len) && sw.n_in == 1 &&
+        CHECK(!sweep_tx(&ch, psec, prize_coins, 2, aspk, BTC_P2PKH_LEN, NULL, &si) && btc_tx_parse(&sw, si.raw, si.len) && sw.n_in == 1 &&
               !memcmp(sw.in[0].prev_txid, fid, 32));
         free(si.raw);
         chain_spv_free(&c);
-        /* From the checkpoint of the chain every coin is proven: a sweep needs no coin named. A
+        /* From the checkpoint of the chain every coin is proven: a sweep needs no prize coin. A
          * server whose proofs prove nothing is asked in vain, and the sweep refuses; next to an honest one, which proves what it lists,
-         * the sweep goes on, whichever comes first */
+         * the sweep continues, whichever comes first */
         view(&c, &ch, &honest, NULL, NULL);
         c.must_prove = 1;
         CHECK(!sweep_tx(&ch, psec, NULL, 0, aspk, BTC_P2PKH_LEN, NULL, &si) && si.taken == 1 && btc_tx_parse(&sw, si.raw, si.len) &&
@@ -594,9 +594,9 @@ int main(void)
         CHECK(!sweep_tx(&ch, psec, NULL, 0, aspk, BTC_P2PKH_LEN, NULL, &si) && si.taken == 1 && !c.unproven[0]);
         free(si.raw);
         chain_spv_free(&c);
-        /* a node whose scan fails: no sweep, as the named coins alone would leave the rest */
-        session_chain node = {.scan = scan_fails, .coin = named_there, .feerate = a_rate};
-        CHECK((no = sweep_tx(&node, psec, named, 1, aspk, BTC_P2PKH_LEN, NULL, &si)) && strstr(no, "did not answer") && !si.raw);
+        /* a node whose scan fails: no sweep, as the prize coins alone would leave the rest */
+        session_chain node = {.scan = scan_fails, .coin = prize_there, .feerate = a_rate};
+        CHECK((no = sweep_tx(&node, psec, prize_coins, 1, aspk, BTC_P2PKH_LEN, NULL, &si)) && strstr(no, "did not answer") && !si.raw);
     }
 
     /* a server that hides the coins: alone it gives none (a delay); next to an honest one the prize is there */
@@ -788,7 +788,7 @@ int main(void)
     chain_spv_free(&c);
 
     /* The first sync, from the checkpoint to the tip, takes several operations (on the main chain some 640 000 headers, a minute of each
-     * server an operation): ready goes on while they bring headers, so that no session waits for them */
+     * server an operation): ready continues while they bring headers, so that no session waits for them */
     server drip;
     start(&drip, (lies){.chunk = 1, .slow_ms = 100});          /* some 9 headers an operation: 17 take two at least (wide margins for slow CI) */
     view(&c, &ch, &drip, NULL, NULL);

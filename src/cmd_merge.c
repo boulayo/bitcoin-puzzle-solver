@@ -46,7 +46,7 @@ int cmd_merge(int argc, char **argv)
         free(r);
         return st;
     }
-    printf(rc == 0 ? "\nNo collision between the points yet: go on with 'hunt' on this campaign.\n"
+    printf(rc == 0 ? "\nNo collision between the points yet: continue with 'hunt' on this campaign.\n"
                    : "\nSome of the files could not be merged (see above).\n");
     free(r);
     return rc ? PZ_EXIT_ERROR : 0;                  /* a file that could not be merged is an error, as for every command but hunt */

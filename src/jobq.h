@@ -65,7 +65,7 @@ typedef struct sched {
     pz_u256 range_size;
     vival *start; size_t nstart;   /* the done set as the session found it (sched_load), for sched_revert */
     u128 start_keys;
-    u128 given_back;       /* keys of this session that went back to be scanned again (sched_reopen, sched_revert) */
+    u128 given_back;       /* keys of this session given back to be scanned again (sched_reopen, sched_revert) */
     u128 snap_back;        /* given_back at the last snapshot */
     u128 saved_back;       /* given_back at the last snapshot that reached the disk: while they differ, the disk still has those keys as scanned */
     bool frozen;           /* sched_freeze */
@@ -90,7 +90,7 @@ void sched_revert(sched_t *s);
 /* The keys of this session given back by those two; *unsaved (optional): whether some were since the last state that reached the disk, so
  * that the state on disk still records them as scanned and must be written again at once. */
 u128 sched_given_back(sched_t *s, bool *unsaved);
-/* From now on no claim that ends is recorded as scanned (a key found that FOUND.txt could not take: its block stays to be scanned again). */
+/* From now on no claim that ends is recorded as scanned (a key found that could not be written to FOUND.txt: its block stays to be scanned again). */
 void sched_freeze(sched_t *s);
 
 /* Persistence (text, with checksum). sched_save writes the state as it is now to path (the one before kept as path.bak); sched_snapshot

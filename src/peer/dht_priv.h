@@ -2,17 +2,17 @@
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* dht_priv.h - inside the node of dht.h: its state, and what its files share.
  *   dht.c        the node's life (create, start, stop), its threads (accept, handlers, jobs, maintenance, and the one that meets the
- *                others in the table of BitTorrent and keeps the port open on the router), the answers to requests, the limits by
+ *                others in the BitTorrent DHT and keeps the port open on the router), the answers to requests, the limits by
  *                address block
  *   dht_table.c  the routing table, the exchanges with a contact, NODES, the lookups, the bootstrap, the refresh, peers.txt
- *   dht_store.c  the records: what a custodian takes, what this node publishes (own.bin, own.cust)
+ *   dht_store.c  the records: what a custodian accepts, what this node publishes (own.bin, own.cust)
  *   dht_alert.c  the alerts of a coincidence, the proofs of possession, the mailboxes
  *   dht_relay.c  the relay, and the channel of a session (docs/NETWORK.md 7.7)
  *   dht_claim.c  the claims of the blocks of a linear search (docs/NETWORK.md 11): those a custodian keeps (claims.c, claims.bin),
  *                CLAIM and CLAIM_GET
  * Each shared structure has its own mutex, and no lock is held across a connection: the routing table, the limits by address block, the
  * queue of accepted connections, the jobs, the alerts, the relays, own.bin and the lookups kept for publishing, the addresses found in the
- * table of BitTorrent. The stores, the claims and the mailbox lock themselves. */
+ * BitTorrent DHT. The stores, the claims and the mailbox lock themselves. */
 #ifndef PZPEER_DHT_PRIV_H
 #define PZPEER_DHT_PRIV_H
 
@@ -33,7 +33,7 @@
 #define QUEUE_MAX 64               /* accepted connections waiting for a handler: more are closed at once */
 #define PROVE_ENTRY (RECORD_SHORT + 64)  /* a record in PROVE: its short form and its owner's proof */
 #define PARALLEL_MAX 16            /* arguments of parallel(): the custodians a publish stores to at a time */
-#define RELAY_WAITING 256          /* homes waiting at this relay for their partner: open connections, no thread (2 a block: 128 blocks to fill) */
+#define RELAY_WAITING 256          /* homes waiting at this relay for their partner: open connections, no thread (2 per block: 128 blocks to fill) */
 #define QUERY_STACK (256 << 10)
 #define REFRESH_MS 3600000         /* a bucket with no lookup in its range for this long gets one */
 
@@ -81,19 +81,19 @@ typedef struct {
     int64_t at;
     bool clean;                    /* in the list of a republish: every record it gave custodians to was taken by all of them */
     dht_contact c[DHT_K];
-} cc_entry;
+} lookup_entry;
 
 typedef struct {
-    cc_entry *e;                   /* in the order of their targets */
+    lookup_entry *e;                   /* in the order of their targets */
     int n, cap;
-} cc_list;
+} lookup_list;
 
 typedef struct {
     int fd;
     net_addr from;
 } pending;
 
-/* a home that waits at this relay for its partner, or the two homes of a relay under way */
+/* a home that waits at this relay for its partner, or the two homes of a running relay */
 typedef struct {
     bool used, limited[2];
     uint8_t name[32], from[32], to[32], block[2][16];
@@ -114,7 +114,7 @@ struct dht {
     claims *claims;                /* a linear search: the claims kept as a custodian (NULL: none) */
     mbox *mb;
     atomic_bool stop;
-    atomic_bool unplaced;          /* an own record went to no other node: the first contacts after none get all of them again */
+    atomic_bool unplaced;          /* a record of this node went to no other node: the first contacts after none get all of them again */
     int lfd;
     uint16_t port;
     int64_t retry_ms, alert_ms, slot_ms, probe_ms;
@@ -141,14 +141,14 @@ struct dht {
     pthread_mutex_t p_mu;          /* publishing: own.bin and what follows, the lookups kept (never across an exchange) */
     int ownfd;                     /* own.bin */
     uint64_t nown, replay, replay_end;   /* its records; those a restart may give again (dht_publish) */
-    uint64_t ncut;                 /* the times own.bin was cut (a republish under way does not save own.cust then) */
-    cc_list cc;                    /* the lookups of the last hour */
-    pthread_mutex_t f_mu;          /* the addresses found in the table of BitTorrent, for the next bootstrap */
+    uint64_t ncut;                 /* the times own.bin was cut (a running republish does not save own.cust then) */
+    lookup_list lookups;           /* the lookups of the last hour */
+    pthread_mutex_t f_mu;          /* the addresses found in the BitTorrent DHT, for the next bootstrap */
     net_addr found[BT_PEERS_MAX];
     int nfound;
-    pthread_t th_accept, th_jobs, th_maint, th_meet, *th_handlers;
+    pthread_t th_accept, th_jobs, th_maint, th_rendezvous, *th_handlers;
     int nhandlers;
-    bool has_accept, has_jobs, has_maint, has_meet, started;
+    bool has_accept, has_jobs, has_maint, has_rendezvous, started;
 };
 
 /* whether a is closer to t than b (XOR distance) */
@@ -189,7 +189,7 @@ static inline bool addr_ok(const dht *d, const net_addr *a) { return a->port != 
 static inline bool limited(const dht *d, const net_addr *a) { return !d->cfg.allow_private || net_addr_public(a); }
 
 /* whether a connection of another node came in within REACH_MS: the port of this node is open */
-static inline bool dialled(const dht *d)
+static inline bool was_dialled(const dht *d)
 {
     const int64_t in = atomic_load(&d->in_ms);
     return in && sys_now_ms() - in < REACH_MS;
@@ -198,9 +198,9 @@ static inline bool dialled(const dht *d)
 /* Whether this node counts its port open: the others dialled it, or it began a probe less than probe_ms ago. A home behind a router that
  * lets nothing in listens in vain: it lives as a node that does not listen (no place in the table, its mailboxes asked every minute,
  * its partner dialled or met at a relay). */
-static inline bool reached(const dht *d) { return d->port && (dialled(d) || sys_now_ms() - atomic_load(&d->probe) < d->probe_ms); }
+static inline bool reached(const dht *d) { return d->port && (was_dialled(d) || sys_now_ms() - atomic_load(&d->probe) < d->probe_ms); }
 
-/* What a connection this node opens tells: its port while it counts it open, and for probe_ms of every REACH_MS all the same. A node
+/* What a connection this node opens tells: its port while it counts it open, and for probe_ms of every REACH_MS anyway. A node
  * asked that does not know this one dials it back, and that connection is how this one learns that its port is open. */
 static inline const net_cfg *dial_cfg(const dht *d)
 {
@@ -254,7 +254,7 @@ void save_peers(dht *d);
 int custody_put(dht *d, const record *r, const net_addr *from);
 int custody_proved(dht *d, const record *r, const uint8_t sig[64], const net_addr *from, mbox_pair *pairs);
 bool own_open(dht *d, char *err, size_t errlen);
-/* The own records again now (the maintenance thread does it every day), each to the custodians it did not have at the last republish
+/* This node's records again now (the maintenance thread does it every day), each to the custodians it did not have at the last republish
  * (all: to every custodian, as at the first contacts after none). The copies sent. */
 uint64_t dht_republish(dht *d, bool all);
 
@@ -274,10 +274,10 @@ void retry_alerts(dht *d);
 int dht_mbox_poll(dht *d);
 
 /* dht_claim.c */
-size_t claim_answer(dht *d, const net_conn *c, const uint8_t *m, size_t len, uint8_t *ans);
+size_t claim_answer(dht *d, const uint8_t *m, size_t len, uint8_t *ans);
 
 /* dht_relay.c */
 bool relay_in(dht *d, net_conn *c, const uint8_t *m, size_t len);
-void relay_sweep(dht *d);
+void relay_expire(dht *d);
 
 #endif

@@ -15,7 +15,7 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 
 bool dbg_open(const char *path)
 {
-    const int fd = sys_open_rw(path);                           /* made for this user alone: the log names partners and their addresses */
+    const int fd = sys_open_rw(path);                           /* a new one is for this user alone: the log names partners and their addresses */
     if (fd >= 0) close(fd);
     g_log = sys_fopen(path, "a");
     if (g_log) dbg("---- pzpeer %s ----", PZ_VERSION);

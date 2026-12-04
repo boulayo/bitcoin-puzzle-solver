@@ -373,7 +373,7 @@ static int open_sessions(run_ctx *r, gpu_session **out, bool for_kangaroo)
     free(job);
     if (!cnt) {
         free(arr);
-        if (!explicit_sel) pz_log(PZ_LOG_INFO, "GPU: no usable GPU%s%s%s, using the CPU only", note[0] ? " (" : "", note, note[0] ? ")" : "");
+        if (!explicit_sel) pz_log(PZ_LOG_INFO, "GPU: none usable%s%s%s: CPU only", note[0] ? " (" : "", note, note[0] ? ")" : "");
         else pz_log(PZ_LOG_WARN, "GPU: none of the devices given with --gpu %s is usable", r->gpu_filter);
         return 0;
     }
@@ -701,7 +701,7 @@ static bool kang_gpu_boot(gpu_session *s, kang_state *ks, kang_worker **mirror, 
     return ok;
 }
 
-/* A new start for walker idx of the herd: in the mirror, then on the device. False when the device does not take it. */
+/* A new start for walker idx of the herd: in the mirror, then on the device. False when the write to the device fails. */
 static bool kang_gpu_restart(gpu_session *s, kang_state *ks, kang_worker *mirror, uint32_t idx)
 {
     uint32_t st[KANG_STATE_WORDS];

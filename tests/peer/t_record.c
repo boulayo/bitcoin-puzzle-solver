@@ -29,7 +29,7 @@ static void test_keys(void)
 {
     uint8_t seed[32], fp2[32] = {1}, a[32], b[32];
     hashed("home seed", seed);
-    home_identity id, id2, few;
+    node_identity id, id2, few;
     CHECK(keys_identity(ctx, seed, FP, NODE_ID_ZERO_BITS, &id));
     CHECK(id.id[0] == 0 && id.id[1] == 0 && keys_id_ok(id.id, NODE_ID_ZERO_BITS));
     uint8_t again[32];
@@ -39,8 +39,8 @@ static void test_keys(void)
     CHECK(keys_identity(ctx, seed, FP, 8, &few) && keys_identity(ctx, seed, FP, 8, &id2) && id2.j == few.j && !memcmp(id2.sec, few.sec, 32));
     CHECK(keys_identity(ctx, seed, fp2, 8, &id2) && memcmp(id2.xonly, few.xonly, 32) != 0);
     CHECK(!memcmp(id.pub33 + 1, id.xonly, 32));                                                 /* the Noise key has the same x */
-    keys_starts(seed, FP, a);
-    keys_starts(seed, fp2, b);
+    keys_start_key(seed, FP, a);
+    keys_start_key(seed, fp2, b);
     CHECK(memcmp(a, b, 32) != 0 && memcmp(a, id.sec, 32) != 0);
     CHECK(keys_coin(ctx, seed, FP, 0, a) && keys_coin(ctx, seed, FP, 1, b) && memcmp(a, b, 32) != 0);
     uint8_t zid[32] = {0, 0, 0xff}, nid[32] = {0, 1};
@@ -145,7 +145,7 @@ static void test_record(void)
     make_net(&net, 0);
     uint8_t seed[32];
     hashed("owner", seed);
-    home_identity id;
+    node_identity id;
     CHECK(keys_identity(ctx, seed, FP, 0, &id));               /* record_check asks only that the owner be a key */
     record r = {.t = -1, .dp = 0}, back;
     uint8_t d[32], enc[RECORD_LEN];

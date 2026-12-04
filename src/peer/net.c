@@ -18,7 +18,7 @@ typedef union {
     struct sockaddr_storage ss;
 } sockaddr_any;
 
-void net_cfg_init(net_cfg *cfg, const secp256k1_context *ctx, const home_identity *self, const uint8_t fp[32], unsigned id_bits,
+void net_cfg_init(net_cfg *cfg, const secp256k1_context *ctx, const node_identity *self, const uint8_t fp[32], unsigned id_bits,
                   uint16_t port, int timeout_ms)
 {
     memset(cfg, 0, sizeof *cfg);

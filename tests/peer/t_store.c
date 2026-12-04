@@ -19,7 +19,7 @@ static int fails;
 static secp256k1_context *ctx;
 static const uint8_t FP[32] = {0x57, 0x0e};
 static record_net net;
-static home_identity ida, idb, idc, idd;
+static node_identity ida, idb, idc, idd;
 #define PATH PZ_TEST_DIR "/t_store.bin"
 
 static void hashed(const char *s, uint8_t out[32]) { pz_sha256((const uint8_t *)s, strlen(s), out); }
@@ -35,7 +35,7 @@ static void point_x(const char *label, uint8_t x[32])
     memcpy(x, c + 1, 32);
 }
 
-static record make(const home_identity *id, int t, const uint8_t x[32])
+static record make(const node_identity *id, int t, const uint8_t x[32])
 {
     record r = {.t = t, .dp = net.dpbits};
     memcpy(r.x, x, 32);
@@ -43,10 +43,10 @@ static record make(const home_identity *id, int t, const uint8_t x[32])
     return r;
 }
 
-static home_identity id_of(const char *label)
+static node_identity id_of(const char *label)
 {
     uint8_t seed[32];
-    home_identity id;
+    node_identity id;
     hashed(label, seed);
     CHECK(keys_identity(ctx, seed, FP, 4, &id));
     return id;
@@ -206,13 +206,13 @@ static void test_limits(void)
     for (int i = 0; i <= STORE_X_OWNERS; i++) {
         char label[32];
         uint8_t seed[32];
-        home_identity id;
+        node_identity id;
         snprintf(label, sizeof label, "owner %d", i);
         hashed(label, seed);
         CHECK(keys_identity(ctx, seed, FP, 4, &id));
         const record r = make(&id, i % 2, x);
         const store_status got = store_put(st, &r, false, others, STORE_X_OWNERS + 1, &no);
-        CHECK(got == (i < STORE_X_OWNERS ? STORE_OK : STORE_FULL) && no == i);   /* not kept, its coincidences told all the same */
+        CHECK(got == (i < STORE_X_OWNERS ? STORE_OK : STORE_FULL) && no == i);   /* not kept, its coincidences told anyway */
     }
     store_close(st);
     wipe();
@@ -221,12 +221,12 @@ static void test_limits(void)
     CHECK(st != NULL);
     if (!st) return;
     store_limit(st, 4096);
-    home_identity first = {0};
+    node_identity first = {0};
     int ok = 0;
     for (int i = 0; i <= 4096 / 256 + 1024; i++) {
         char label[32];
         uint8_t seed[32];
-        home_identity id;
+        node_identity id;
         snprintf(label, sizeof label, "many %d", i);
         hashed(label, seed), point_x(label, x);
         if (!keys_identity(ctx, seed, FP, 4, &id)) continue;
@@ -245,7 +245,7 @@ static void test_limits(void)
 /* Copies of a point planted under other identities before its owner's record (a custodian that saw that record can plant them at the
  * other custodians). With STORE_X_OWNERS - 1 the record is the last owner of a full x, and the next owner of the point is told of it,
  * the newest first; with STORE_X_OWNERS it is refused, then kept once its owner proved it, and told first too. Those proved go past the
- * cap up to twice as many owners. Told the first owners only, the next owner would hear of the copies alone, for ever. */
+ * cap up to twice as many owners. Told the first owners only, the next owner would hear of the copies alone, forever. */
 static void test_planted(void)
 {
     char err[200], label[32];
@@ -261,7 +261,7 @@ static void test_planted(void)
         point_x(label, x);
         for (int i = 0; i < copies; i++) {
             snprintf(label, sizeof label, "copier %d", i);
-            const home_identity c = id_of(label);
+            const node_identity c = id_of(label);
             const record r = make(&c, 1, x);
             CHECK(store_put(st, &r, false, others, STORE_X_OWNERS, &no) == STORE_OK);
         }
@@ -274,7 +274,7 @@ static void test_planted(void)
         CHECK(store_put(st, &r2, false, others, STORE_X_OWNERS, &no) == STORE_DUP && same(&others[0], &r1));
         for (int i = 0, held = copies + 2; full && i <= STORE_X_OWNERS; i++, held++) {
             snprintf(label, sizeof label, "late %d", i);
-            const home_identity c = id_of(label);
+            const node_identity c = id_of(label);
             const record r = make(&c, 0, x);
             CHECK(store_put(st, &r, true, others, STORE_X_OWNERS, &no) == (held < 2 * STORE_X_OWNERS ? STORE_OK : STORE_FULL));
         }
@@ -285,11 +285,11 @@ static void test_planted(void)
 }
 
 /* Many owners and records, and the store opened again: every record is found, its owners are known, and a new owner takes the next
- * number (the opening keys the index anew and finds the owners by their numbers) */
+ * number (the opening keys the index again and finds the owners by their numbers) */
 static void test_reopen(void)
 {
     enum { OWN = 200, EACH = 25 };
-    static home_identity id[OWN + 1];
+    static node_identity id[OWN + 1];
     char err[200], label[32];
     record others[4], found[4];
     int no, ok = 0;
@@ -433,13 +433,13 @@ static void test_mbox(void)
     CHECK(pairs[0].has[a_first ? 1 : 0] && !pairs[0].has[a_first ? 0 : 1] && !memcmp(pairs[0].proof[a_first ? 1 : 0], pb, 64));
     record ord[2];                                              /* that order, and the name of a pair, whichever order it comes in */
     uint8_t h1[32], h2[32];
-    CHECK(pair_order(&a, &b, ord) == !a_first && same(&ord[0], &pairs[0].r[0]) && same(&ord[1], &pairs[0].r[1]));
-    CHECK(pair_order(&b, &a, ord) == a_first && same(&ord[0], &pairs[0].r[0]));
-    pair_hash(&a, &b, h1), pair_hash(&b, &a, h2);
+    CHECK(store_pair_order(&a, &b, ord) == !a_first && same(&ord[0], &pairs[0].r[0]) && same(&ord[1], &pairs[0].r[1]));
+    CHECK(store_pair_order(&b, &a, ord) == a_first && same(&ord[0], &pairs[0].r[0]));
+    store_pair_hash(&a, &b, h1), store_pair_hash(&b, &a, h2);
     CHECK(!memcmp(h1, h2, 32));
     record a9 = a;
     a9.dp += 1;                                                 /* the name of a record has no zero bits */
-    pair_hash(&a9, &b, h2);
+    store_pair_hash(&a9, &b, h2);
     CHECK(!memcmp(h1, h2, 32));
     /* the proof of the other owner, kept with the same pair; again, and with other zero bits, it is nothing new */
     CHECK(mbox_put(m, &a, &b, pa) && !mbox_put(m, &a, &b, pa) && !mbox_put(m, &a9, &b, pa));
@@ -502,7 +502,7 @@ int main(void)
     base[31] = 0x20;
     CHECK(secp256k1_ec_pubkey_create(ctx, &pk, k) && secp256k1_ec_pubkey_serialize(ctx, p, &n, &pk, SECP256K1_EC_COMPRESSED));
     CHECK(record_net_init(ctx, &net, FP, 0, p, base));
-    home_identity *ids[4] = {&ida, &idb, &idc, &idd};
+    node_identity *ids[4] = {&ida, &idb, &idc, &idd};
     for (int i = 0; i < 4; i++) {
         char label[32];
         snprintf(label, sizeof label, "store %d", i);

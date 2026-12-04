@@ -161,7 +161,7 @@ typedef struct {
 static void *kbench_thread(void *p)
 {
     kbench_arg *a = p;
-    sysinfo_pin_thread(a->s, a->pos);
+    sysinfo_pin_thread(a->s, a->pos, a->s->ncpu);   /* a measurement: always pinned */
     kang_worker *w = kang_worker_new(a->ks, KANG_K_THREAD_MAX, 900 + (u64)a->pos);
     kang_init_herd(a->ks, w);
     a->fn(w);
@@ -439,7 +439,7 @@ static kang_round_fn kang_round_for_slot(const sysinfo_t *s, int slot)
 void kang_cpu_worker_main(kang_state *ks, int widx, int slot, u64 stream)
 {
     run_ctx *r = ks->r;
-    sysinfo_pin_thread(&r->sys, slot);
+    sysinfo_pin_thread(&r->sys, slot, r->nthreads);
     kang_worker *w = kang_worker_new(ks, ks->K_thread, stream);
     kang_herd_start(ks, w, 1, stream);
     kang_round_fn round = kang_round_for_slot(&r->sys, slot);

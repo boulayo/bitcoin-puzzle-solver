@@ -315,7 +315,7 @@ static void test_serialization(void)
         if (k == 0) CHECK(n == BTC_TX_MAX_SIZE);   /* the first one fills a btc_tx */
         free(raw);
     }
-    /* beyond the capacities of a btc_tx: not parsed, but a txid all the same */
+    /* beyond the capacities of a btc_tx: not parsed, but a txid anyway */
     uint8_t b[8192], h[32];
     btc_tx tx;
     size_t n = make_raw(b, 16, BTC_SCRIPTSIG_MAX, 1000, BTC_SPK_MAX);

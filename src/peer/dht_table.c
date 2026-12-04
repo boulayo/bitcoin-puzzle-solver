@@ -205,7 +205,7 @@ int rt_closest(dht *d, const uint8_t t[32], dht_contact *out, int max)
     return n;
 }
 
-int dht_count(dht *d)
+int dht_contact_count(dht *d)
 {
     int n = 0;
     pthread_mutex_lock(&d->rt_mu);
@@ -309,7 +309,7 @@ static void cand_alt(cand *e)
 
 /* Into the candidates, sorted by distance to t, at most SHORT_MAX. In a full list a new one takes the place of one that failed, or of
  * the farthest that another node named and that was not asked yet, when it is closer; never of one that answered, nor of a contact of
- * the own table: names that nobody checked cannot push out the nodes this node knows to be there. One already there that has not
+ * this node's table: names that nobody checked cannot push out the nodes this node knows to be there. One already there that has not
  * answered keeps the last other address it is named at, for when its own fails. */
 static void cand_add(cand *s, int *n, const uint8_t t[32], const dht_contact *c, int state, const uint8_t *by)
 {
@@ -341,7 +341,7 @@ static void cand_add(cand *s, int *n, const uint8_t t[32], const dht_contact *c,
 
 /* A node is believed while the nodes it names answer. When three more of them failed than answered, the rest of what it named is given
  * up: answers full of closer identities that do not exist (they cost a hash each) would spend every query of the lookup on timeouts
- * and keep it from the nodes that are there. The contacts of the own table are not judged this way. */
+ * and keep it from the nodes that are there. The contacts of this node's table are not judged this way. */
 static void cand_distrust(cand *s, int n, const uint8_t failed[32])
 {
     const uint8_t *by = NULL;
@@ -370,7 +370,7 @@ static int asked_in_block(const dht *d, const net_addr *a, uint8_t (*blocks)[16]
  * that did not fail, ask it, and take the next as soon as it answers: a slow or dead node holds one worker, not the lookup. It ends when
  * those want have all answered, or after LOOKUP_ASK_MAX queries. A candidate that another node named, in a block that had its queries,
  * counts as failed: answers that all point at one network (a victim, or the attacker's own) cannot make this node dial it more. A
- * contact of the own table is asked all the same (the table has RT_BLOCK_TABLE of a block at most): names that fail, placed in its
+ * contact of this node's table is asked anyway (the table has RT_BLOCK_TABLE of a block at most): names that fail, placed in its
  * block, cannot keep a lookup from a node this one knows. */
 typedef struct {
     dht *d;
@@ -561,7 +561,7 @@ static void *boot_ping_main(void *arg)
     return NULL;
 }
 
-/* the first contacts, then a lookup of the own ID */
+/* the first contacts, then a lookup of this node's ID */
 int bootstrap(dht *d)
 {
     boot_addr *list = malloc(BOOT_TRY * sizeof *list);
@@ -584,7 +584,7 @@ int bootstrap(dht *d)
         (void)dht_lookup(d, d->me.id, out, DHT_K);
         save_peers(d);
     }
-    const int have = dht_count(d);
+    const int have = dht_contact_count(d);
     dlog(d, "bootstrap: %d of %d addresses answered, %d contacts", ok, n, have);
     return have;
 }
@@ -617,7 +617,7 @@ void refresh(dht *d, bool all)
 
 /* The j-th closest of N nodes spread evenly over the IDs lies at about j / (N + 1) of their space from any point: a least-squares fit of
  * the distances of the DHT_K nodes closest to a random point gives N (a lookup that finds fewer knows them all). */
-double dht_nodes(dht *d)
+double dht_nodes_estimate(dht *d)
 {
     uint8_t t[32];
     dht_contact c[DHT_K];

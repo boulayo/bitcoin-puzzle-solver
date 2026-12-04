@@ -132,11 +132,11 @@ bool alert_in(dht *d, const record *a, const record *b, const uint8_t *proof, co
     const bool blocked = from && limited(d, from);
     bool fresh, go = false;
     if (blocked) net_addr_block(from, blk);
-    pair_hash(a, b, h);
+    store_pair_hash(a, b, h);
     pthread_mutex_lock(&d->a_mu);
     own_alert *e = alert_add_locked(d, m, t, h, blocked ? blk : NULL, &fresh);
     if (e && e->state == AL_WAIT && proof && t == a && !e->theirs_ok) e->theirs_ok = go = true;   /* the other owner proved its record */
-    const bool push = (fresh || go) && !e->queued && !e->busy; /* a job queued or under way sees the proof that came */
+    const bool push = (fresh || go) && !e->queued && !e->busy; /* a job queued or running sees the proof that came */
     if (push) e->queued = true;
     pthread_mutex_unlock(&d->a_mu);
     if (fresh) dlog(d, "an alert for this node: checking the proofs");
@@ -218,7 +218,7 @@ static int64_t backoff_ms(const dht *d, int tries)
     return w < BACKOFF_MAX_MS ? w : BACKOFF_MAX_MS;
 }
 
-/* The job of an alert of this node: its own proof (when the distance is missing the daemon may not have read that point yet, as after a
+/* The job of an alert of this node: its own proof (when the distance is missing the home may not have read that point yet, as after a
  * restart: the alert waits), then this node's proof sent to the other owner, then the other owner's proof, asked with POSSESS unless it
  * came already (an ALERT, a mailbox); the other owner is looked up once for both. on_alert when both check out and the other owner, or
  * a mailbox of it, took this node's proof (else that owner may never hear of the pair); only a wrong proof of the other owner refuses
@@ -228,7 +228,7 @@ void job_alert(dht *d, const record *a, const record *b)
 {
     uint8_t h[32];
     own_alert e;
-    pair_hash(a, b, h);
+    store_pair_hash(a, b, h);
     pthread_mutex_lock(&d->a_mu);
     own_alert *p = alert_find(d, h);
     if (p) p->queued = false;
@@ -259,7 +259,7 @@ void job_alert(dht *d, const record *a, const record *b)
     dlog(d, was == AL_DONE     ? "alert: done, this node's proof sent again"
             : st == AL_DONE    ? "alert: both proofs check out"
             : st == AL_REFUSED ? "alert refused: the other owner's proof does not check out"
-            : !e.mine_ok       ? "alert: the distance of the own point is not known yet"
+            : !e.mine_ok       ? "alert: the distance of this node's point is not known yet"
             : !e.posted        ? "alert: this node's proof reached nobody, tried again later"
                                : "alert: the other owner's proof has not come yet");
     if (st == AL_DONE && was != AL_DONE && d->cfg.on_alert) d->cfg.on_alert(d->cfg.user, &e.mine, &e.theirs, e.mine.t == e.theirs.t);
@@ -267,7 +267,7 @@ void job_alert(dht *d, const record *a, const record *b)
 
 /* The alerts that wait, and those done within their life: those that are due queued again (one done posts this node's proof again, for
  * a mailbox that may have lost it). Those that wait past their life forgotten, so that the pair is a new alert when it comes again (the
- * other owner's ALERT, a mailbox, the next republish to every custodian). One done stays, so the daemon is told once. */
+ * other owner's ALERT, a mailbox, the next republish to every custodian). One done stays, so the home is told once. */
 void retry_alerts(dht *d)
 {
     own_alert due[16];
@@ -307,7 +307,7 @@ static bool mbox_take(dht *d, const dht_contact *c, const uint8_t *ans, size_t l
         int of = 0;                                            /* after PROVE: which record proved it is of */
         while (proved && me >= 0 && of < n && !same_record(&r[me], &proved[of])) of++;
         if (me < 0 || (proved && (of == n || took[of]++ >= STORE_X_OWNERS))) continue;
-        pair_hash(&r[0], &r[1], h);
+        store_pair_hash(&r[0], &r[1], h);
         const int st = alert_state(d, h, &theirs_ok);
         if (st > AL_WAIT || (st < 0 && !pair_ok(d, &r[0], &r[1]))) continue;   /* the checks only of a new pair */
         /* the other owner's proof for this node, when the mailbox has it */
@@ -344,7 +344,7 @@ int dht_mbox_poll(dht *d)
 const uint8_t CUSTODY_NONCE[32];
 
 /* A custodian c told COINCIDENCE for the n records r (at most DHT_PROVE_MAX): one PROVE with this node's proof of each of those whose
- * distance it knows (after a restart the daemon reads its points again: some may be missing), and the pairs it answers become alerts of
+ * distance it knows (after a restart the home reads its points again: some may be missing), and the pairs it answers become alerts of
  * this node. The records proved; -1 when the custodian did not answer it as it should. */
 int prove_to(dht *d, const dht_contact *c, const record *r, int n)
 {

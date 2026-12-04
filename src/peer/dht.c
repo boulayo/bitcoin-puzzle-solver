@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* dht.c - the node (see dht.h, and dht_priv.h for its files): its life (create, start, stop), its threads (accept, handlers, jobs,
- * maintenance, and the one that meets the others in the table of BitTorrent and keeps the port open on the router), the answers to
+ * maintenance, and the one that meets the others in the BitTorrent DHT and keeps the port open on the router), the answers to
  * requests, and the limits by address block. */
 #include "dbg.h"
 #include "dht_priv.h"
@@ -25,7 +25,8 @@
 #define SAVE_MS 300000
 #define REPUB_FIRST_MS 120000      /* the first republish after a start: what went to nobody before the stop, what changed meanwhile */
 #define REPUBLISH_MS (24 * 3600 * 1000LL)   /* then every day */
-#define MEET_MS 900000             /* between two rounds in the table of BitTorrent, which forgets in half an hour; 2 minutes while alone */
+#define CLAIMS_ROUND_MS (30 * 24 * 3600 * 1000LL)   /* a custodian sends every claim it holds to its custodians of today in this time */
+#define RENDEZVOUS_MS 900000             /* between two rounds in the BitTorrent DHT, which forgets in half an hour; 2 minutes while alone */
 #define SHUT_PROBES 8              /* the port counts as shut once nothing came in for this many probe_ms since it last counted as open
                                     * (a quarter of an hour: the lookups of the homes reach an open port within minutes) */
 #define HANDLER_STACK (1 << 20)
@@ -180,7 +181,7 @@ static size_t answer(dht *d, const net_conn *c, const uint8_t *m, size_t len, ui
          * owner proves is nobody's business, so a stranger cannot make an alert of a point it does not hold */
         uint8_t h[32];
         if (len != 1 + PAIR_LEN + 64 || !record_decode(m + 1, &r) || !record_decode(m + 1 + RECORD_LEN, &r2) || !pair_ok(d, &r, &r2)) return 0;
-        pair_hash(&r, &r2, h);
+        store_pair_hash(&r, &r2, h);
         if (!record_proof_ok(d->cfg.ctx, d->cfg.net, &r, r2.owner, h, m + 1 + PAIR_LEN)) return 0;
         (void)alert_in(d, &r, &r2, m + 1 + PAIR_LEN, &c->addr);
         ans[0] = DHT_OK;
@@ -220,7 +221,7 @@ static size_t answer(dht *d, const net_conn *c, const uint8_t *m, size_t len, ui
     }
     case DHT_CLAIM:
     case DHT_CLAIM_GET:
-        return claim_answer(d, c, m, len, ans);
+        return claim_answer(d, m, len, ans);
     default:
         return 0;
     }
@@ -243,7 +244,7 @@ static void serve(dht *d, int fd, const net_addr *from, uint8_t *req, uint8_t *a
     }
     net_set_timeout(c, d->ncfg.timeout_ms);
     if (req[0] >= DHT_SESSION_FIRST && req[0] <= DHT_SESSION_LAST) {
-        if (d->cfg.on_session) d->cfg.on_session(d->cfg.user, c, req, len);   /* the daemon owns the connection now */
+        if (d->cfg.on_session) d->cfg.on_session(d->cfg.user, c, req, len);   /* the home owns the connection now */
         else net_close(c);
         return;
     }
@@ -369,11 +370,11 @@ static void *handler_main(void *arg)
     return NULL;
 }
 
-/* The way in without a server of this network: every so often the node announces its port in the table of BitTorrent under the key of
+/* The way in without a server of this network: every so often the node announces its port in the BitTorrent DHT under the key of
  * the network and takes the addresses announced there (bt.h); they are candidates, dialled and checked by the next bootstrap as any
- * other. A node whose port is shut only looks: its announce would send the others to an address that takes no connection. The same
+ * other. A node whose port is shut only looks: its announce would send the others to an address that accepts no connection. The same
  * thread keeps the port open on the router of the LAN, when asked (portmap.h). */
-static void *meet_main(void *arg)
+static void *rendezvous_main(void *arg)
 {
     dht *d = arg;
     static const char TAG[] = "pznet1/bt";
@@ -382,7 +383,7 @@ static void *meet_main(void *arg)
     memcpy(m, TAG, sizeof TAG - 1), memcpy(m + sizeof TAG - 1, d->cfg.net->fp, 32);
     pz_sha256(m, sizeof m, h);
     memcpy(bc.infohash, h, 20);
-    int64_t next_meet = 0, next_map = 0;
+    int64_t next_rendezvous = 0, next_map = 0;
     bool mapped = false;
     char why[160];
     while (!stopping(d)) {
@@ -393,25 +394,25 @@ static void *meet_main(void *arg)
             mapped |= s != 0;
             next_map = now + (s ? 500LL * (s < 120 ? 120 : s) : 600000);
         }
-        if (d->cfg.nbt_routers && now >= next_meet) {
+        if (d->cfg.nbt_routers && now >= next_rendezvous) {
             net_addr peers[BT_PEERS_MAX];
             int took = 0, fresh = 0;
-            bc.port = atomic_load(&d->shut) && dht_count(d) ? 0 : d->port;   /* alone, it cannot know: it announces */
+            bc.port = atomic_load(&d->shut) && dht_contact_count(d) ? 0 : d->port;   /* alone, it cannot know: it announces */
             const int n = bt_rendezvous(&bc, peers, BT_PEERS_MAX, &took);
             pthread_mutex_lock(&d->f_mu);
             for (int i = 0; i < n; i++)
                 if (addr_ok(d, &peers[i])) d->found[fresh++] = peers[i];
             if (n >= 0) d->nfound = fresh;
             pthread_mutex_unlock(&d->f_mu);
-            if (n < 0) dlog(d, "rendezvous: the table of BitTorrent did not answer");
+            if (n < 0) dlog(d, "rendezvous: the BitTorrent DHT did not answer");
             else dlog(d, "rendezvous: %d addresses, announced to %d nodes", fresh, took);
             for (int i = 0; i < n; i++) {
                 char a[64];
                 net_addr_str(&peers[i], a, sizeof a);
                 dlog(d, "rendezvous: found %s%s", a, addr_ok(d, &peers[i]) ? "" : " (not a public address)");
             }
-            if (fresh && dht_count(d) < DHT_K) (void)bootstrap(d);
-            next_meet = sys_now_ms() + (dht_count(d) ? MEET_MS : 120000);
+            if (fresh && dht_contact_count(d) < DHT_K) (void)bootstrap(d);
+            next_rendezvous = sys_now_ms() + (dht_contact_count(d) ? RENDEZVOUS_MS : 120000);
         }
         sys_sleep_ms(200);
     }
@@ -434,12 +435,12 @@ static void port_notice(dht *d, int contacts, int64_t now, int64_t *since)
 {
     const bool shut = atomic_load(&d->shut);
     if (!d->port || !contacts || reached(d)) *since = now;
-    if (shut ? !dialled(d) : now - *since < SHUT_PROBES * d->probe_ms) return;
+    if (shut ? !was_dialled(d) : now - *since < SHUT_PROBES * d->probe_ms) return;
     atomic_store(&d->shut, !shut);
     dlog(d, shut ? "the port is open again" : "the port is shut");
-    if (shut) d->cfg.say("other nodes connect to this one again on TCP port %u", (unsigned)d->port);
-    else d->cfg.say("other nodes cannot connect to this one on TCP port %u. A home still searches and gets paid, but keeps no records for"
-                    " others. To let them in, forward that port on the router to this computer", (unsigned)d->port);
+    if (shut) d->cfg.say("other nodes can connect to this one again on TCP port %u", (unsigned)d->port);
+    else d->cfg.say("other nodes cannot connect to this one on TCP port %u. A home still searches and gets paid, but keeps no points for"
+                    " others. To open it, forward that port on your router to this computer", (unsigned)d->port);
 }
 
 /* between two polls of the mailboxes: a node the others reach gets its alerts by itself, and its mailboxes hold the few that missed it */
@@ -450,19 +451,20 @@ static void *maint_main(void *arg)
     dht *d = arg;
     const int64_t t0 = sys_now_ms();
     int64_t polled = t0, next_refresh = t0 + 60000, next_save = t0 + SAVE_MS, next_repub = t0 + REPUB_FIRST_MS,
-            next_boot = t0 + BOOT_RETRY_MS, next_retry = t0 + 1000;
+            next_boot = t0 + BOOT_RETRY_MS, next_retry = t0 + 1000, next_claim = t0 + REPUB_FIRST_MS;
     int64_t open_at = t0;
-    bool alone = !dht_count(d);
+    uint64_t claim_at = 0;
+    bool alone = !dht_contact_count(d);
     for (sys_sleep_ms(200); !stopping(d); sys_sleep_ms(200)) {   /* in slices, on the clock that only goes forward */
         const int64_t now = sys_now_ms();
         if (now >= next_boot) {
-            if (!dht_count(d)) (void)bootstrap(d);               /* alone: the bootstrap list and peers.txt again */
+            if (!dht_contact_count(d)) (void)bootstrap(d);               /* alone: the bootstrap list and peers.txt again */
             next_boot = sys_now_ms() + BOOT_RETRY_MS;
         }
         if (now >= next_retry) {
             retry_alerts(d);
             pthread_mutex_lock(&d->r_mu);
-            relay_sweep(d);                                     /* the homes that waited at this relay in vain */
+            relay_expire(d);                                     /* the homes that waited at this relay in vain */
             pthread_mutex_unlock(&d->r_mu);
             next_retry = now + 1000;
         }
@@ -478,7 +480,7 @@ static void *maint_main(void *arg)
             save_peers(d);
             next_save = now + SAVE_MS;
         }
-        const int nc = dht_count(d);
+        const int nc = dht_contact_count(d);
         /* the first contacts after none: they are told the port (a new probe), and get what went to nobody */
         if (alone && nc && !reached(d)) atomic_store(&d->probe, now);
         const bool met = alone && nc && atomic_exchange(&d->unplaced, false);
@@ -487,6 +489,13 @@ static void *maint_main(void *arg)
         if (now >= next_repub || met) {
             (void)dht_republish(d, met);
             next_repub = sys_now_ms() + REPUBLISH_MS;
+        }
+        if (d->claims && now >= next_claim) {                   /* the claims held, one at a time: those of a home that left stay known */
+            block_claim cl;
+            const int64_t every = CLAIMS_ROUND_MS / (int64_t)(claims_count(d->claims) + 1);
+            if (claims_at(d->claims, claim_at++, &cl)) (void)dht_claim_publish(d, &cl);
+            else claim_at = 0;
+            next_claim = sys_now_ms() + (every > 1000 ? every : 1000);
         }
     }
     return NULL;
@@ -591,7 +600,7 @@ int dht_start(dht *d, char *err, size_t errlen)
     const int n = bootstrap(d);
     if (n) (void)dht_mbox_poll(d);                             /* the alerts that came while this node was away */
     d->has_maint = spawn(&d->th_maint, maint_main, d, HANDLER_STACK, false);
-    if (d->cfg.nbt_routers || (d->cfg.portmap && d->port)) d->has_meet = spawn(&d->th_meet, meet_main, d, HANDLER_STACK, false);
+    if (d->cfg.nbt_routers || (d->cfg.portmap && d->port)) d->has_rendezvous = spawn(&d->th_rendezvous, rendezvous_main, d, HANDLER_STACK, false);
     if (!d->has_maint) return -1;
     dlog(d, "started, %s, %d contacts", d->port ? "listening" : "not listening", n);
     return n;
@@ -613,7 +622,7 @@ void dht_stop(dht *d)
     for (; d->qn; d->qn--, d->qhead = (d->qhead + 1) % QUEUE_MAX) sys_close(d->q[d->qhead].fd);
     if (d->has_jobs) pthread_join(d->th_jobs, NULL);
     if (d->has_maint) pthread_join(d->th_maint, NULL);
-    if (d->has_meet) pthread_join(d->th_meet, NULL);
+    if (d->has_rendezvous) pthread_join(d->th_rendezvous, NULL);
     pthread_mutex_lock(&d->r_mu);                              /* the relays see the stop within a slice of their wait */
     while (d->nactive > 0) pthread_cond_wait(&d->r_cv, &d->r_mu);
     for (int i = 0; i < RELAY_WAITING; i++)
@@ -624,7 +633,7 @@ void dht_stop(dht *d)
     store_close(d->custody);
     claims_close(d->claims);
     if (d->ownfd >= 0) (void)sys_sync(d->ownfd), close(d->ownfd);
-    free(d->cc.e);
+    free(d->lookups.e);
     mbox_free(d->mb);
     free(d->th_handlers);
     free(d->alerts);

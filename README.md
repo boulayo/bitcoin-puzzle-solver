@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/boulayo/bitcoin-puzzle-solver/actions/workflows/ci.yml/badge.svg)](https://github.com/boulayo/bitcoin-puzzle-solver/actions/workflows/ci.yml)
 
-pzsolve is a solver for the **Bitcoin Puzzle**, the series of 160 addresses where private key *n* lies in `[2^(n-1), 2^n - 1]`, written in C.
-It brings together the three methods that make sense for it (a linear scan of the range, baby-step giant-step with a table in RAM, and
-Pollard's kangaroo), picks the one that fits what you know about the target, and runs it on the CPU with SIMD code (AVX2, AVX-512,
-AVX-512 IFMA, the SHA extensions) and on GPUs through CUDA and OpenCL.
+pzsolve is a solver for the **Bitcoin Puzzle**, written in C. The puzzle is a series of 160 addresses; private key *n* lies in
+`[2^(n-1), 2^n - 1]`. pzsolve brings together the three methods that make sense for it (a linear scan of the range, baby-step
+giant-step with a table in RAM, and Pollard's kangaroo), picks the one that fits what you know about the target, and runs it on the
+CPU with SIMD code (AVX2, AVX-512, AVX-512 IFMA, the SHA extensions) and on GPUs through CUDA and OpenCL.
 
 It picks the fastest CPU engine by itself and, on a machine with a usable GPU, measures the best mix of CPU threads and GPUs the first time.
 Every engine and every GPU is checked bit by bit against a reference before it is used, and every candidate key is re-verified. Campaigns
@@ -43,14 +43,15 @@ on one linear scan take the same seed and a share each; `--limit` uses part of a
 `pzsolve hunt --help` lists every option; the guide is [`docs/USAGE.md`](docs/USAGE.md). On a rented computer follow
 [`docs/RENTED.md`](docs/RENTED.md): the key is encrypted the moment it is found.
 
-The archives hold two more programs: `pzpeer`, the daemon of the shared network, in which computers search one puzzle together
+The archives hold two more programs: `pzpeer`, the program of the shared network, in which computers search one puzzle together
 and share the prize, and `pzsign`, the two-party signer it runs. [`docs/PZPEER.md`](docs/PZPEER.md) is the guide to try pzpeer and
 then use it; [`docs/NETWORK.md`](docs/NETWORK.md) describes the network.
 
-> **Honest numbers.** The program is correct and fast, but the puzzles that are still open are computationally enormous.
-> `pzsolve puzzle 71` shows how long a search would take *on your machine*: puzzle 71 needs about 6·10^20 keys on average, which
-> is thousands of years even at billions of keys per second. No search order raises the chance of success per key scanned; the
-> campaign order only keeps you from overlapping with people who scan sequentially and makes a campaign reproducible and resumable.
+> **Honest numbers.** The program is correct and fast, but the puzzles that are still open are computationally enormous:
+> `pzsolve puzzle 71` shows how long a search would take *on your machine*, and the table of
+> [Limits and what to expect](#limits-and-what-to-expect) has the figures. No search order raises the chance of success per key
+> scanned; the campaign order only keeps you from overlapping with people who scan sequentially and makes a campaign reproducible
+> and resumable.
 
 ## What it does
 
@@ -64,7 +65,7 @@ then use it; [`docs/NETWORK.md`](docs/NETWORK.md) describes the network.
 linear scan. The algorithms are explained in [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md).
 
 * **All puzzles are built in.** `pzsolve puzzles` lists puzzles 1-160 and `pzsolve hunt -p N` starts a campaign; range, address and public
-  key come from a database checked against an independent Python reference. The withdrawn puzzles 161-256 are there too, reached with
+  key come from a database checked against an independent Python reference. The withdrawn puzzles 161-256 are in it too, reached with
   `pzsolve puzzle N` and `hunt -p N`. Running the same command again **resumes** the campaign. `pzsolve list` shows progress, speed and time left.
 * **One visiting order per campaign.** A random 256-bit seed (reusable with `--seed`) drives a bijective pseudo-random permutation of
   blocks: nothing is skipped or repeated, and inside a block the scan is sequential.
@@ -77,8 +78,9 @@ linear scan. The algorithms are explained in [`docs/ALGORITHMS.md`](docs/ALGORIT
 * **Use only part of the machine.** `--limit X` uses X % of the CPU threads and of the GPU work-items at full speed, without pauses.
 * **Persistent campaigns.** Atomic checkpoints, resume after Ctrl-C, crash, reboot or sleep, and a lock against two processes on the
   same campaign. `--keep-awake` prevents sleep on Windows and macOS.
-* **Self-tuning.** `--retune` measures the machine again, `PZ_NO_PROFILE=1` skips it; `bench --together`, `bench --variants` (every GPU kernel
-  variant, measured in turns) and `doctor`: see [USAGE](docs/USAGE.md) 7.4 to 7.6.
+* **Self-tuning.** The first run measures the GPU kernels and the best mix of CPU threads and GPUs, and saves both
+  ([USAGE](docs/USAGE.md) 7.4, 7.6); `bench --retune` chooses the kernels again and `hunt --retune` measures the mix again.
+  `bench --variants` (7.5) and `bench --together` (7.9) show the measurements, and `doctor` (9.1) checks the machine.
 * **Rented computers.** `--encrypt-pubkey` (or `--encrypt-password`) encrypts the key to a public key the moment it is found: the
   screen, `FOUND.txt` and the log carry only a line `PZENC1:...`, safe to send anywhere (`--on-found` runs your command with it),
   and `pzsolve decrypt-key` opens it at home with the password that `pzsolve encrypt-keygen` was given. It protects what is left
@@ -129,9 +131,8 @@ in [`docs/RESEARCH.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/ma
 | 160 | public key | 9.1·10^23 steps | 1 G steps/s | median 27 million years |
 
 * **Collaboration is needed.** Speeds add up across computers, but the open puzzles are many orders of magnitude beyond one machine.
-  Puzzle 135, now solved, reportedly took about 300 GPUs for 5 months (a reported figure, not verified here).
-* **This is a research and educational tool.** There is no guarantee of finding anything. The "solved / open" state comes from the
-  date the database was created: check on a blockchain explorer that the funds are still there before a long campaign.
+  Puzzle 135 reportedly took about 300 GPUs for 5 months (not verified here).
+* **This is a research and educational tool.** There is no guarantee of finding anything.
 * Only addresses of a **compressed** public key are supported: P2PKH (`1...`) and native SegWit P2WPKH (`bc1q...`).
 * The kangaroo is probabilistic and its cost has a long tail. GPU speeds were measured on one NVIDIA card (CUDA) and one Intel
   integrated GPU (OpenCL); the kangaroo on the GPU is limited by memory bandwidth, and AMD cards are untested for speed.

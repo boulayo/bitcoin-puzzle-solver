@@ -278,7 +278,7 @@ bool sys_mkdir(const char *path)
     return mkdir(path, 0700) == 0 || (stat(path, &st) == 0 && S_ISDIR(st.st_mode));
 }
 
-bool sys_private(const char *path)        /* the folder itself, not one a link points to: the link could point elsewhere later */
+bool sys_dir_is_private(const char *path)        /* the folder itself, not one a link points to: the link could point elsewhere later */
 {
     struct stat st;
     return lstat(path, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid() && !(st.st_mode & 077);

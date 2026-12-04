@@ -6,8 +6,8 @@
  * to it, so two nodes are on the same network exactly when their files have the same F. Nobody signs a file: whoever changes one of those
  * lines is on another network. The other lines (first contacts, Electrum servers, the checkpoint of the headers, the prize coins)
  * are settings of the node that reads them, checked where they are used. */
-#ifndef PZ_NETFILE_H
-#define PZ_NETFILE_H
+#ifndef PZPEER_NETFILE_H
+#define PZPEER_NETFILE_H
 
 #include "block.h"
 #include <pzcore/u256.h>
@@ -43,12 +43,12 @@ typedef struct {
 /* Parses the text of a network file. False, with the reason in err, for an unknown key, a repeated or missing defining key or a value out
  * of range. */
 bool netfile_parse(const char *text, netfile *nf, char *err, size_t errlen);
-/* The network of puzzle n, written in the program (docs/NETWORK.md 5): the public key and the range from the table of the puzzles,
+/* The network of puzzle n, written in the program (docs/NETWORK.md 5): the public key and the range from the puzzle database,
  * the jump seed SHA256("pznet1/jumps" || public key), the schema net-06, at least max(8, (n - 1) / 2 - 44) zero bits (- 22 for a
  * solved puzzle), the main chain.
  * A puzzle without a known public key has a linear network: its address, blocks of 2^44 keys, the main chain. Either has the coins the
  * creator put at the address of the puzzle as prize= lines (data/prizes.csv). n = 0: the first puzzle whose public key is known and
- * whose key is not. False, with the reason, for a puzzle that is not in the table. */
+ * whose key is not. False, with the reason, for a puzzle that is not in the database. */
 bool netfile_puzzle(int n, netfile *nf, char *err, size_t errlen);
 /* What the checks of the claims need of a linear network. */
 void netfile_blocks(const netfile *nf, block_net *out);

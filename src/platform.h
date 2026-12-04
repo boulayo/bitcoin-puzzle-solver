@@ -111,7 +111,7 @@ long pz_stdin_read(void *p, size_t n);
  * not fit (the rest of it is read and dropped); on a failure buf is zero. The caller wipes buf (pz_secure_zero) when it is done. */
 int pz_read_secret(const char *prompt, char *buf, size_t cap, bool allow_tty);
 /* Asks that n bytes at p stay in RAM (mlock, VirtualLock) and out of core dumps (Linux: MADV_DONTDUMP). False when the system refused (a limit
- * on locked memory is common): the caller goes on. pz_mem_unlock before the memory is freed. */
+ * on locked memory is common): the caller continues. pz_mem_unlock before the memory is freed. */
 bool pz_mem_lock(void *p, size_t n);
 void pz_mem_unlock(void *p, size_t n);
 /* Runs a command with the shell of the platform (/bin/sh -c; cmd.exe /c), with the variables env ("NAME=VALUE", NULL at the end) added to the

@@ -14,6 +14,6 @@ download ([docs/RENTED.md](docs/RENTED.md) starts there).
 
 - **pzsolve**, a campaign that encrypts the key it finds: [docs/USAGE.md](docs/USAGE.md), section 11.5, says what that protects and
   what it does not.
-- **pzpeer and pzsign**: [docs/NETWORK.md](docs/NETWORK.md) says what a peer, a custodian, a partner and a chain server can and
-  cannot do. They are new, have had no outside review and have not run on a public network yet: [docs/TODO.md](docs/TODO.md)
-  lists what is still open.
+- **pzpeer and pzsign**: [docs/NETWORK.md](docs/NETWORK.md) says what another node, a custodian, a partner and a chain server can
+  and cannot do. They are new and have had no outside review, and no two homes on two different connections have yet paid a prize
+  on the main chain: [docs/TODO.md](docs/TODO.md) lists what is still open.

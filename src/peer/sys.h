@@ -30,6 +30,7 @@
 /* ---- time and randomness ---- */
 
 int64_t sys_now_ms(void);          /* a clock that only goes forward, in milliseconds: every deadline below is a value of it */
+static inline int64_t sys_now_s(void) { return sys_now_ms() / 1000; }   /* the same clock, in seconds */
 void sys_sleep_ms(int ms);
 bool sys_random(void *out, size_t n);   /* pz_os_random of pzcore: the generator of the system; false when it cannot be read */
 
@@ -88,11 +89,11 @@ void sys_pipe_close(int fd);
 
 /* ---- files ----
  * On Linux and macOS a secret file belongs to this user and no one else can open it, and the calls below check it; on Windows the folder
- * decides who reads its files, and sys_private makes the folder this user's alone. */
+ * decides who reads its files, and sys_dir_is_private makes the folder this user's alone. */
 
 bool sys_mkdir(const char *path);          /* one level, for this user alone when it is made; true when the folder is there */
 /* Whether path is a folder (not a link) of this user that nobody else can open; on Windows its rights are set so, when this user may */
-bool sys_private(const char *path);
+bool sys_dir_is_private(const char *path);
 int sys_open_secret(const char *path);     /* to read: -1 with errno ENOENT when there is none, -2 when it is not a secret file (or a link) */
 int sys_create_secret(const char *path);   /* to write, new: -1 when it exists already */
 int sys_open_rw(const char *path);         /* to read and write, made for this user alone when it is not there */
@@ -103,7 +104,7 @@ int64_t sys_size(int fd);
 bool sys_truncate(int fd, uint64_t size);
 bool sys_sync(int fd);                     /* what was written is on the disk */
 bool sys_replace(const char *from, const char *to);   /* from takes the place of to (which may exist), and stays there after a crash */
-/* A file written whole or not at all, for what a crash must not cut: sys_new_file opens path.tmp to write, made anew (a leftover or a
+/* A file written whole or not at all, for what a crash must not cut: sys_new_file opens path.tmp to write, made new (a leftover or a
  * link there is removed first), with secret for this user alone and without a buffer (a secret is not left in one); sys_new_file_done
  * puts it in the place of path, on the disk, when ok says its writes went well, and else removes it. False when path was not replaced. */
 FILE *sys_new_file(const char *path, bool secret);

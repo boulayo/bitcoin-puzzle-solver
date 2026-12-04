@@ -76,7 +76,7 @@ int cmd_puzzle(int argc, char **argv)
         }
         else pz_usage_error("puzzle", "unrecognized option '%s'", argv[i]);
     pz_u256 a, b;
-    if (!puzzle_range(n, &a, &b)) pz_die("puzzle out of range (1..256)");
+    if (!puzzle_range(n, &a, &b)) pz_die("puzzle: invalid value '%s' (expected an integer between 1 and 256)", argv[1]);
     char ha[80], hb[80];
     pz_u256_to_hex(&a, ha);
     pz_u256_to_hex(&b, hb);

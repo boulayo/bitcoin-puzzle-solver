@@ -2,7 +2,7 @@
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* net.h - TCP and the encrypted channel between two nodes (docs/NETWORK.md 7.1). One TCP connection per exchange: connect, the Noise XX
  * handshake with the prologue "pznet6" || F, one request frame, one answer frame, close. A session (messages 16 to 31) keeps its connection
- * and goes on with frames; a relay keeps those of the two homes it joins (below). The sockets are those of sys.h (sys_posix.c,
+ * and continues with frames; a relay keeps those of the two homes it joins (below). The sockets are those of sys.h (sys_posix.c,
  * sys_win.c), and every wait has a deadline: a peer that stops talking costs a timeout, never a thread.
  *
  * Both sides check that the node ID of the other's static key has the leading zero bits of the network; a dialler that knows whom it calls
@@ -34,7 +34,7 @@ typedef struct {
 /* What a node brings to every connection; read only once set. */
 typedef struct {
     const secp256k1_context *ctx;
-    const home_identity *self;
+    const node_identity *self;
     uint8_t prologue[38];          /* "pznet6" || F */
     unsigned id_bits;              /* leading zero bits a node ID must have: NODE_ID_ZERO_BITS on a real network */
     uint16_t port;                 /* the port this node listens on, told to the nodes it dials; 0 when it does not listen */
@@ -54,7 +54,7 @@ typedef struct {
     uint8_t sbuf[NOISE_HEAD + NOISE_FRAME_MAX + NOISE_TAG], rbuf[NOISE_HEAD + NOISE_FRAME_MAX + NOISE_TAG];
 } net_conn;
 
-void net_cfg_init(net_cfg *cfg, const secp256k1_context *ctx, const home_identity *self, const uint8_t fp[32], unsigned id_bits,
+void net_cfg_init(net_cfg *cfg, const secp256k1_context *ctx, const node_identity *self, const uint8_t fp[32], unsigned id_bits,
                   uint16_t port, int timeout_ms);
 
 /* "host:port", "[ipv6]:port"; a host name is resolved (the first address). False for a port outside 1..65535 or a name that does not resolve. */

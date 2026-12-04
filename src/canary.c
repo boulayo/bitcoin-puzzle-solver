@@ -56,11 +56,11 @@ bool canary_complete(canary *c, sched_t *s, const claim_t *cl, u64 covered, u64 
             char k[32];
             if (bad_t) {
                 sched_revert(s);
-                pz_log(PZ_LOG_ERR, "%s misses keys (%s; %s): it is no longer used, and every key marked as scanned in this session goes back "
-                       "to be scanned again (its own cannot be told apart from those of the other workers)", c->name, lw, lt);
+                pz_log(PZ_LOG_ERR, "%s misses keys (%s; %s): it is taken out of use, and every key marked as scanned in this session will be "
+                       "scanned again (its own cannot be told apart from those of the other workers)", c->name, lw, lt);
             } else {
                 for (size_t i = 0; i < c->nclaim; i++) sched_reopen(s, c->claim[i].v, c->claim[i].n);
-                pz_log(PZ_LOG_ERR, "%s misses keys (%s; %s): it is no longer used, and the %s keys of its window go back to be scanned again",
+                pz_log(PZ_LOG_ERR, "%s misses keys (%s; %s): it is taken out of use, and the %s keys of its window will be scanned again",
                        c->name, lw, lt, pz_fmt_u64(c->wkeys, k, sizeof k));
             }
         }

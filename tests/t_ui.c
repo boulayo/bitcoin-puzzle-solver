@@ -69,7 +69,7 @@ static void test_wrap(void)
     wrap_to_string(cases[1].text, 60, -1, out, sizeof out);
     const char *nl = strchr(out, '\n');
     CHECK(nl && nl[22] == ' ' && nl[23] != ' ');
-    /* a word longer than the line is not cut: it gets a line of its own, and the text goes on below it at the hanging indent */
+    /* a word longer than the line is not cut: it gets a line of its own, and the text continues below it at the hanging indent */
     wrap_to_string("x /very/long/path/that/cannot/be/broken/anywhere/at/all/because/it/has/no/spaces/inside/it/ok y", 40, 2, out, sizeof out);
     CHECK(!strcmp(out, "x\n/very/long/path/that/cannot/be/broken/anywhere/at/all/because/it/has/no/spaces/inside/it/ok\n  y"));
     /* one that fits a line, but not after the hanging indent: alone too, indented like the first line */
@@ -179,6 +179,7 @@ int main(void)
     char b[32];
     CHECK(!strcmp(ui_fmt_prob(1.0, b, sizeof b), "100%"));
     CHECK(!strcmp(ui_fmt_eta(INFINITY, b, sizeof b), "n/a") && !strcmp(ui_fmt_eta(-1, b, sizeof b), "n/a"));
+    CHECK(!strcmp(ui_fmt_count(352, b, sizeof b), "352") && !strcmp(ui_fmt_count(1234567, b, sizeof b), "1.23 M"));   /* whole below 1000 */
     test_wrap();
     puts(fails ? "t_ui: FAILED" : "t_ui: ok");
     return fails != 0;

@@ -15,8 +15,8 @@ issue: see [SECURITY.md](SECURITY.md).
 * **Code.** C11 in the style of the code around it, with short comments in plain English that say why. Of two versions that do
   the same, the shorter and clearer one. pzsolve needs libc only; pzpeer adds the copy of libsecp256k1 in `lib/secp256k1`; pzsign
   is C++ on the copy of cb-mpc in `signer/vendor`.
-* **Texts.** Everything is in English. A message says what happened and, when the user must act, what to do, in lines of at most
-  80 columns; explanations belong in the documents.
+* **Texts.** Everything is in English. A message says what happened and, when the user must act, what to do; on a terminal the
+  program wraps it to 80 columns. Explanations belong in the documents.
 * **Documents.** They say what the program does now, not how it got there. A change that a user sees gets an entry in the
   unreleased section of `CHANGELOG.md`, and what a change leaves open goes to `docs/TODO.md`. `tools/check_docs.sh` must pass: every
   relative link of every `.md` file resolves.

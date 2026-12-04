@@ -2,7 +2,7 @@
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* session.c - the session of a coincidence (see session.h). The steps, each a message both sides send and then read:
  *   hello   the pair, a nonce, the tiny-coin script, the version of the terms and the payout script;
- *   proof   the proof of possession of the own record, over the partner's nonce (it shows the distance, hence the piece);
+ *   proof   the proof of possession of this home's record, over the partner's nonce (it shows the distance, hence the piece);
  *   second  the second transaction of an earlier payout of the pair, if either side has one;
  *   fee     the fee rate proposed, once the chain was found up to date: neither is asked before the partner proved its point; then that
  *           earlier payout is settled, before anything else;
@@ -12,7 +12,7 @@
  *           first (it plays the party of pzsign that gets the signatures and gives them to the other); then S broadcasts, and F waits
  *           cancel_blocks blocks for the prize to move and else cancels.
  * Party 0 owns the smaller identity; F (the party whose tiny coin goes into the second transaction) comes from the point and the types
- * (pieces_first), which neither side can choose. */
+ * (pieces_party_f), which neither side can choose. */
 #include "dbg.h"
 #include "session.h"
 #include "signer.h"
@@ -36,7 +36,7 @@ _Static_assert(1 + HELLO_FIXED + BTC_SPK_MAX <= SESSION_HELLO_MAX, "a hello fits
                                              * the home (limit_add), 64 + 10 in home.c */
 #define LIMIT_NETWORK_S (30 * 86400)        /* the failures on a network count for 30 days from the first of them (limit_add) */
 #define ALIVE_MS 60000                      /* S_ALIVE while waiting for blocks: an idle channel is cut by NATs and relays */
-#define ASK_MS 60000                        /* a chain that did not answer about an output is asked again after this, while a wait goes on */
+#define ASK_MS 60000                        /* a chain that did not answer about an output is asked again after this, while a wait lasts */
 #define BLOCK_MS (20 * 60000)               /* twice the mean time of a block: the measure of a wait when the chain stops */
 #define SIGN_MS (15 * 60000)                /* the longest relay of a signing (one takes seconds) */
 
@@ -137,7 +137,7 @@ static void beat(sess *s, int64_t *next)
 }
 
 /* S_ALIVE goes to the partner, which may wait for a message, from alive_start to alive_stop: while this side asks its chain something
- * that can take longer than the partner waits (a scan of the node's whole set half an hour, slow servers minutes). The partner would
+ * that can take longer than the partner waits (a scan of bitcoind's whole set half an hour, slow servers minutes). The partner would
  * give up, and this side, reading its next message later, start a signing nobody answers. */
 typedef struct {
     sess *s;
@@ -180,12 +180,12 @@ static bool hello(sess *s)
     secp256k1_xonly_pubkey xo;
     if (!secp256k1_keypair_xonly_pub(c->ctx, &xo, NULL, c->identity) || !secp256k1_xonly_pubkey_serialize(c->ctx, s->my_x, &xo))
         return stop(s, "no identity");
-    if (memcmp(c->mine.owner, s->my_x, 32)) return stop(s, "the own record is not of this home");
+    if (memcmp(c->mine.owner, s->my_x, 32)) return stop(s, "the point given as this home's has another owner");
     if (!record_check(c->ctx, c->net, &c->mine) || !record_check(c->ctx, c->net, &c->theirs) || !pieces_order(&c->mine, &c->theirs, s->pair))
-        return stop(s, "not a useful coincidence");
+        return stop(s, "this pair gives no key (an invalid point, two different points, two of the same kind or of the same home)");
     s->me = memcmp(s->pair[0].owner, s->my_x, 32) == 0 ? 0 : 1;
     pieces_eid(c->net, s->pair, s->eid);
-    s->F = pieces_first(c->net, s->pair);
+    s->F = pieces_party_f(c->net, s->pair);
     const int you = 1 - s->me;
     uint8_t m[HELLO_FIXED + BTC_SPK_MAX], in[sizeof m], coin_spk[BTC_P2PKH_LEN];
     size_t n;
@@ -219,7 +219,7 @@ static bool hello(sess *s)
         return stop(s, "a payout address is not standard");
     t->f = s->F;
     const unsigned v = in[HELLO_FIXED - 2] < PAYOUT_TERMS ? in[HELLO_FIXED - 2] : PAYOUT_TERMS;   /* the older of the two versions */
-    if (!payout_author(v, t)) return stop(s, "the partner gives terms of the payout this home does not know (version %u)", v);
+    if (!payout_author(v, t)) return stop(s, "the partner proposes payout terms that this home does not know (version %u)", v);
     /* the proofs of possession: each over the nonce of the other */
     uint8_t proof[64], their_proof[64];
     if (!record_prove(c->ctx, c->net, &c->mine, c->d, c->theirs.owner, s->nonce[you], proof)) return stop(s, "the distance does not fit the record");
@@ -227,7 +227,7 @@ static bool hello(sess *s)
     if (n != 64 || !record_proof_ok(c->ctx, c->net, &c->theirs, s->my_x, s->nonce[s->me], their_proof)) return stop(s, "the partner did not prove its piece of the key");
     s->proved = true;
     note(s, "the partner proved it holds the other piece of the key");
-    return !c->on_proved || c->on_proved(c->user) || stop(s, "this point has its pair already");
+    return !c->on_proved || c->on_proved(c->user) || stop(s, "this point already has a pair");
 }
 
 /* The fee rate of the payout, after the proofs: the chain is asked only then, so a stranger's hello costs this home nothing of it.
@@ -315,13 +315,13 @@ static bool limit_write(const char *path, uint8_t (*key)[32], const unsigned *co
     return sys_new_file_done(f, path, ok);
 }
 
-/* d (+1 or -1) to the failed signings of the own point, of the home and of the network, or (payout) to the payouts that did not pay of
- * the own point and of the home; +1 is refused at a limit, and 0 only checks. The failures on the network count from the first of them for
- * LIMIT_NETWORK_S, and then start again: a partner that spoils its messages can stop this home on the network for that long, not for ever.
- * Those of an own point count for ever: its piece is what a bug of the signer would leak. So do those of the home on the network, by its
+/* d (+1 or -1) to the failed signings of this home's point, of the home and of the network, or (payout) to the payouts that did not pay
+ * of the point and of the home; +1 is refused at a limit, and 0 only checks. The failures on the network count from the first of them for
+ * LIMIT_NETWORK_S, and then start again: a partner that spoils its messages can stop this home on the network for that long, not forever.
+ * Those of a point never expire: its piece is what a bug of the signer would leak. Nor do those of the home on the network, by its
  * identity: the points a walk finds after it met another have pieces that differ by sums of public jumps, so each new one would give the
- * partner new failures on the same secret, a few every 30 days for ever, and new tries of the payout, each paid from the prize; at those
- * limits only a new home seed, with new walks, signs again. A line of an own point is above 0 only while that of the home is, so the
+ * partner new failures on the same secret, a few every 30 days without end, and new tries of the payout, each paid from the prize; at
+ * those limits only a new home seed, with new walks, signs again. A line of a point is above 0 only while that of the home is, so the
  * lines of a network stay few. False with the reason in why (mu held) */
 static bool limit_add(const sess *s, int d, bool payout, char *why, size_t whylen)
 {
@@ -332,7 +332,7 @@ static bool limit_add(const sess *s, int d, bool payout, char *why, size_t whyle
     const int64_t now = (int64_t)time(NULL);
     int n;
     if (!limit_read(l->path, key, count, since, &n)) return snprintf(why, whylen, "the count of failed signings cannot be read"), false;   /* no path: the partner is told */
-    /* the pair by the own point, on this network: the piece of this home is that of its point, and the partner can change any byte of
+    /* the pair by this home's point, on this network: the piece of this home is that of its point, and the partner can change any byte of
      * its own record (a new session id each time) */
     uint8_t m[11 + 64], pair[32], ever[32];
     memcpy(m, payout ? "pznet1/paid" : "pznet1/fail", 11), memcpy(m + 11, s->c->net->fp, 32), memcpy(m + 43, s->c->mine.x, 32);
@@ -340,10 +340,10 @@ static bool limit_add(const sess *s, int d, bool payout, char *why, size_t whyle
     memcpy(m, payout ? "pznet1/pays" : "pznet1/ever", 11), memcpy(m + 43, s->my_x, 32);
     pz_sha256(m, sizeof m, ever);
     const uint8_t *which[3] = {pair, ever, s->c->net->fp};
-    const unsigned max[3] = {payout ? l->pay_max : l->pair_max, payout ? l->pay_ever_max : l->ever_max, l->max};
-    static const char *const what[2][3] = {{"failed signings of this own point", "failed signings of this home on this network",
+    const unsigned max[3] = {payout ? l->pay_max : l->point_max, payout ? l->pay_ever_max : l->ever_max, l->max};
+    static const char *const what[2][3] = {{"failed signings for this point", "failed signings of this home on this network",
                                             "failed signings on this network in 30 days"},
-                                           {"payouts of this own point that did not pay", "payouts of this home on this network that did not pay"}};
+                                           {"unpaid payouts for this point", "unpaid payouts of this home on this network"}};
     const int lines = payout ? 2 : 3;
     int at[3];
     bool refused = false;
@@ -357,8 +357,8 @@ static bool limit_add(const sess *s, int d, bool payout, char *why, size_t whyle
         int64_t *t = &since[at[w]];
         if (w == 2 && (!*k || now - *t >= LIMIT_NETWORK_S)) *k = 0, *t = now;   /* the window of the network: new, or over */
         if ((refused = d >= 0 && *k >= max[w]))
-            snprintf(why, whylen, "%u %s: no more%s (the limit of a home, docs/NETWORK.md 7.5)", *k, what[payout][w],
-                     w == 1 ? " with this home seed: move home.seed away and start again, with new walks and new pieces" : "");
+            snprintf(why, whylen, "%u %s: the limit is reached (docs/NETWORK.md 7.5)%s", *k, what[payout][w],
+                     w == 1 ? ". To continue, move home.seed away and start again, with new walks and new pieces" : "");
     }
     for (int w = 0; w < lines && d && !refused; w++) count[at[w]] = d > 0 ? count[at[w]] + 1 : count[at[w]] ? count[at[w]] - 1 : 0;
     if (d && !refused)
@@ -384,10 +384,10 @@ static bool limit_try(sess *s, int d, bool payout)
  * starts, which would then count a failure of its own */
 static bool limit_ok(sess *s) { return limit_try(s, 0, false) && limit_try(s, 0, true); }
 
-/* d to the payouts of the pair that did not pay (+1 before the signing of a first transaction, -1 once paid or when nothing could be
- * signed): every try spends a fee and a tiny coin of the prize (a partner that holds the second transaction back, S keeping either
- * signature back, an old copy of the first sent before the new one). Counted before the signing: the side that does not get the
- * signatures cannot tell whether the other sent the transaction */
+/* d to the payouts of the pair that did not pay (+1 before the signing of a first transaction, -1 once paid or when this home did not
+ * get that transaction signed): every try spends a fee and a tiny coin of the prize (a partner that holds the second transaction back,
+ * an old copy of the first sent before the new one). A first transaction that S alone holds signed is no try of F: S could otherwise
+ * use up the tries of F at no cost, and by sending such a transaction it only takes a fee off the prize, a block at a time */
 static bool limit_payout(sess *s, int d) { return limit_try(s, d, true); }
 
 /* ---- the two-party signing: pzsign here, its messages relayed to the partner's ---- */
@@ -539,12 +539,12 @@ enum { WAIT_NO, WAIT_YES, WAIT_GONE };
 
 /* Waits until output vout of txid has at least `conf` confirmations (or, conf < 0, until it is spent in a block): WAIT_YES. For at most
  * `blocks` new blocks counted from the first height the chain gives (0 is no answer: a wait counted from it would end at once), and at
- * most (blocks + 6) times block_ms, as a node that stops would keep the session for ever: WAIT_NO. The chain is asked once a block, and
- * again every ASK_MS while it does not answer (Electrum servers answer so for a transaction none of them has: the cancel while the second
- * waits in the mempools, and each question costs them many calls). With resend, that transaction goes to the chain again at every block (a
- * node or a server may refuse it for a while, or drop it). With gone, WAIT_GONE when that outpoint is spent in a block and two more blocks
- * came without the awaited end: the coins went another way (an old copy of the first transaction, which the partner kept and sent, the
- * payout of another pair, F's cancel), and waiting a day for what can no longer come would only hold the pair. */
+ * most (blocks + 6) times block_ms, as a bitcoind that stops would keep the session forever: WAIT_NO. The chain is asked once per block,
+ * and again every ASK_MS while it does not answer (Electrum servers answer so for a transaction none of them has: the cancel while the
+ * second waits in the mempools, and each question costs them many calls). With resend, that transaction goes to the chain again at every
+ * block (a bitcoind or a server may refuse it for a while, or drop it). With gone, WAIT_GONE when that outpoint is spent in a block and
+ * two more blocks came without the awaited end: the coins went another way (an old copy of the first transaction, which the partner kept
+ * and sent, the payout of another pair, F's cancel), and waiting a day for what can no longer come would only hold the pair. */
 static int wait_for(sess *s, const uint8_t txid[32], uint32_t vout, int conf, uint64_t blocks, const outpoint *gone, const btc_tx *resend)
 {
     const session_chain *ch = s->c->chain;
@@ -570,27 +570,27 @@ static int wait_for(sess *s, const uint8_t txid[32], uint32_t vout, int conf, ui
     }
 }
 
-int session_coins(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *named, int nnamed, payout_coin *out,
+int session_coins(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *prize_coins, int nprize_coins, payout_coin *out,
                   int max, int *unseen)
 {
-    const int scanned = ch->scan(ch->ctx, spk, out, max - SESSION_NAMED_MAX);
+    const int scanned = ch->scan(ch->ctx, spk, out, max - SESSION_PRIZE_MAX);
     int n = scanned < 0 ? 0 : scanned;
     *unseen = scanned < 0;
-    for (int i = 0; i < nnamed && i < SESSION_NAMED_MAX; i++) {
+    for (int i = 0; i < nprize_coins && i < SESSION_PRIZE_MAX; i++) {
         bool have = false;
-        for (int j = 0; j < n && !have; j++) have = !memcmp(out[j].txid, named[i].txid, 32) && out[j].vout == named[i].vout;
-        const int k = have ? 0 : ch->coin(ch->ctx, named[i].txid, named[i].vout, spk, &out[n]);
+        for (int j = 0; j < n && !have; j++) have = !memcmp(out[j].txid, prize_coins[i].txid, 32) && out[j].vout == prize_coins[i].vout;
+        const int k = have ? 0 : ch->coin(ch->ctx, prize_coins[i].txid, prize_coins[i].vout, spk, &out[n]);
         n += k > 0, *unseen += k < 0;
     }
     return n;
 }
 
 /* the coins of a script (session_coins), the partner kept waiting meanwhile */
-static int coins_of(sess *s, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *named, int nnamed, payout_coin *out, int *unseen)
+static int coins_of(sess *s, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *prize_coins, int nprize_coins, payout_coin *out, int *unseen)
 {
     alive al;
     alive_start(&al, s);
-    const int n = session_coins(s->c->chain, spk, named, nnamed, out, SESSION_COINS_MAX, unseen);
+    const int n = session_coins(s->c->chain, spk, prize_coins, nprize_coins, out, SESSION_COINS_MAX, unseen);
     alive_stop(&al);
     return n;
 }
@@ -715,10 +715,10 @@ static bool swap_second(sess *s)
  * the surest first:
  * - the transaction that spent the prize output or the tiny coin, where the chain gives it (spender): the second, in whatever version,
  *   is the one that spends both (F's cancel spends the tiny coin alone);
- * - an output of `whole` in a block: a node lists it while it is unspent, and a light chain also proves its spend;
+ * - an output of `whole` in a block: a bitcoind lists it while it is unspent, and a light chain also proves its spend;
  * - F's tiny coin, output 1. Unspent, nothing was paid; but servers may hide its spend, so through them it says nothing. Spent, it is the
  *   payout for F without the second, which signed no other spend of it. A side that holds the second and sees no output of it takes it
- *   for not paid: on a node that is also a second whose outputs are all spent since, which nothing tells from one that was never
+ *   for not paid: on a bitcoind that is also a second whose outputs are all spent since, which nothing tells from one that was never
  *   mined. */
 static int by_second(const sess *s, const uint8_t first[32], const btc_tx *whole)
 {
@@ -739,7 +739,7 @@ static int by_second(const sess *s, const uint8_t first[32], const btc_tx *whole
 }
 
 /* A kept second transaction whose two coins are not spent in a block, at less than half the fee rate of this session: the chain asks more
- * now, and it could wait for ever. Both sides sign it again at this rate, from the same coins to the same outputs (payout_bump), and the
+ * now, and it could wait forever. Both sides sign it again at this rate, from the same coins to the same outputs (payout_bump), and the
  * new one replaces it in the mempools; whichever is mined, each side gets its share. No try of the payout counts: no prize moves. False
  * when the session ends: a bump was due and this side does not have it whole (a later session gives it, swap_second). */
 static bool bump(sess *s, btc_tx *b)
@@ -759,11 +759,11 @@ static bool bump(sess *s, btc_tx *b)
     return true;
 }
 
-/* A second transaction of this pair that an earlier session signed and did not see in a block (the chain did not take it, or a home
- * stopped first), settled before anything else, so that both sides go on from the same state: bumped if the chain asks for much more now,
- * then sent at every block until the prize output of its first is spent in a block, paid (by_second) or taken by another pair, or F's
- * tiny coin is spent alone, the cancel. A second that can no longer go through is forgotten, and the prize is paid anew. False when the
- * session ends with it unsettled: a later one goes on. */
+/* A second transaction of this pair that an earlier session signed and did not see in a block (the chain did not accept it, or a home
+ * stopped first), settled before anything else, so that both sides continue from the same state: bumped if the chain asks for much more
+ * now, then sent at every block until the prize output of its first is spent in a block, paid (by_second) or taken by another pair, or
+ * F's tiny coin is spent alone, the cancel. A second that can no longer go through is forgotten, and the prize is paid again. False when
+ * the session ends with it unsettled: a later one continues. */
 static bool settle(sess *s)
 {
     session_paid *p = s->c->paid;
@@ -772,10 +772,11 @@ static bool settle(sess *s)
     if (!p || p->paid_at || !p->second_len) return true;
     if (!btc_tx_parse(&b, p->second, p->second_len)) return stop(s, "the second transaction kept here cannot be read");
     if (!bump(s, &b)) return false;
-    note(s, "the second transaction of an earlier session is in no block yet: sent again");
+    note(s, "the second transaction of an earlier try is in no block yet: sent again");
+    (void)send_tx(s, &b);
     const int w = wait_for(s, p->first, 0, -1, 144, &(outpoint){p->first, 1}, &b), k = w == WAIT_YES ? by_second(s, p->first, &b) : 0;
-    if (w == WAIT_NO) return stop(s, "the second transaction of an earlier session is not in a block yet");
-    if (k < 0) return stop(s, "the chain does not say whether the second transaction of an earlier session is in a block");
+    if (w == WAIT_NO) return stop(s, "the second transaction of an earlier try is not in a block yet");
+    if (k < 0) return stop(s, "the chain did not say whether the second transaction of an earlier try is in a block");
     if (k) {
         p->paid_at = s->c->chain->height(s->c->chain->ctx), (void)limit_payout(s, -1);
         note(s, "paid: %s BTC to the payout address of this home", btc_amount(b.out[s->me].value, v));
@@ -792,7 +793,7 @@ static session_result paid(sess *s, const uint8_t aid[32], const btc_tx *b, bool
     char v[32];
     const int k = by_second(s, aid, whole ? b : NULL);
     if (k < 1)
-        return snprintf(s->why, s->whylen, k ? "the chain does not say whether the second transaction is in a block: a later session settles it"
+        return snprintf(s->why, s->whylen, k ? "the chain did not say whether the second transaction is in a block: a later try will find out"
                                              : "the first transaction was spent, but not by the second: nothing was paid"), SESSION_FAILED;
     (void)limit_payout(s, -1);
     reclaim_tiny(s);                                              /* the tiny coins of the tries before this one */
@@ -812,7 +813,7 @@ session_result session_run(const session_cfg *c, char *why, size_t whylen)
     record pair[2];
     uint8_t eid[32];
     why[0] = 0;
-    /* the id of the pair names the session in the debug log, as on the terminal (the x of the own point if the records are no pair) */
+    /* the id of the pair names the session in the debug log, as on the terminal (the x of this home's point if the records are no pair) */
     if (pieces_order(&c->mine, &c->theirs, pair)) pieces_eid(c->net, pair, eid), pz_hex_encode(eid, 4, s.tag);
     else snprintf(s.tag, sizeof s.tag, "%s", dbg_hex(c->mine.x, 32));
     if (!hello(&s)) return SESSION_FAILED;
@@ -822,7 +823,7 @@ session_result session_run(const session_cfg *c, char *why, size_t whylen)
     alive_start(&al, &s);                                       /* a light chain may have headers to fetch first */
     const int ready = c->chain->ready(c->chain->ctx, cw, sizeof cw);
     alive_stop(&al);
-    if (ready != 1)                                             /* what it says of the node or the servers: not for the partner */
+    if (ready != 1)                                             /* what it says of bitcoind or the servers: not for the partner */
         return stop(&s, "the chain of this home is not ready"), snprintf(why, whylen, "the chain of this home is not ready: %s", cw), SESSION_FAILED;
     /* a payout of this pair signed before, on either side, settled first (bumped at the rate of this session if need be); then what is at
      * the address, also after a payout: coins that came since */
@@ -832,22 +833,21 @@ session_result session_run(const session_cfg *c, char *why, size_t whylen)
     /* the first transaction: the coins of the puzzle back to its address, and the tiny coins */
     payout_coin coins[SESSION_COINS_MAX];
     btc_tx a, b, x;
-    int unseen, nc = coins_of(&s, s.t.puzzle_spk, c->named, c->nnamed, coins, &unseen);   /* a scan of its address, and its named coins */
+    int unseen, nc = coins_of(&s, s.t.puzzle_spk, c->prize_coins, c->nprize_coins, coins, &unseen);   /* a scan of its address, and its prize coins */
     if (!payout_first(&s.t, coins, (size_t)nc, &a)) {           /* no coin, or only dust: nothing a payout takes */
         if (unseen) return stop(&s, "the chain does not answer about the coins of the puzzle address"), SESSION_FAILED;
         if (was_paid) return stop(&s, "paid before: nothing new is at the puzzle address"), SESSION_PAID;
-        if (c->solved) return stop(&s, "no coin worth a payout is at the puzzle address: nothing is paid"), SESSION_EMPTY;
+        if (c->solved) return stop(&s, "the puzzle address holds no coin worth a payout: nothing is paid"), SESSION_EMPTY;
         if (c->chain->light)                                    /* servers that hide the prize show none either */
-            return stop(&s, "the servers show no prize at the puzzle address. They may be hiding it: a later session asks again"), SESSION_FAILED;
+            return stop(&s, "the servers show no prize at the puzzle address. They may be hiding it: a later try asks again"), SESSION_FAILED;
         return stop(&s, "the prize is no longer at the puzzle address: it has been taken"), SESSION_EMPTY;   /* by another pair, or the owner of the key */
     }
     if ((nc = coins_both(&s, coins, nc)) < 0) return SESSION_FAILED;
     if (!payout_first(&s.t, coins, (size_t)nc, &a))
-        return stop(&s, "the two homes do not see the same coins at the puzzle address: a later session tries again"), SESSION_FAILED;
+        return stop(&s, "the two homes do not see the same coins at the puzzle address: a later try asks again"), SESSION_FAILED;
     if (!limit_ok(&s) || !plan(&s, &a) || !limit_payout(&s, +1)) return SESSION_FAILED;
     const int signed_a = sign_jointly(&s, &a, a.n_in, 'A');
-    if (signed_a < 0) (void)limit_payout(&s, -1);               /* nothing could be signed: no try of the payout */
-    if (signed_a < 1) return SESSION_FAILED;
+    if (signed_a < 1) return (void)limit_payout(&s, -1), SESSION_FAILED;   /* no first transaction here: no try of the payout */
     uint8_t aid[32];
     char hex[65], v[32];
     btc_tx_txid(&a, aid);
@@ -887,6 +887,7 @@ session_result session_run(const session_cfg *c, char *why, size_t whylen)
     /* sent again at every block until it confirms, or the prize moves (the second went through after all) */
     const int wx = wait_for(&s, xid, 0, 1, 144, &(outpoint){aid, 0}, &x);
     if (wx == WAIT_GONE) return paid(&s, aid, &b, false);
-    snprintf(why, whylen, wx == WAIT_YES ? "the partner held the second transaction back" : "the cancel did not confirm in 144 blocks");
+    snprintf(why, whylen, wx == WAIT_YES ? "the partner held the second transaction back"
+                                         : "the cancel transaction was not confirmed within 144 blocks");
     return wx == WAIT_YES ? SESSION_CANCELLED : SESSION_FAILED;
 }

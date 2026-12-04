@@ -7,8 +7,8 @@ Each release is tagged `vX.Y.Z` (see [`docs/RELEASING.md`](https://github.com/bo
 
 Two new programs come with pzsolve: pzpeer, which joins the pzsolve of many computers in one search, over a network without servers, and
 pays the prize to the two whose walks meet, and pzsign, the two-party signer of that payout. Campaigns of 1.23.4 resume as they are.
-On public networks they ran only in the workflow `mainnet.yml` (the chain from public servers, the table of BitTorrent); two homes on
-two home networks, and a payout on the main chain, did not:
+On public networks they ran only in the workflow `mainnet.yml` (the chain from public servers, the BitTorrent DHT); two homes behind
+two different routers, and a payout on the main chain, did not:
 [`docs/TODO.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/TODO.md) lists what is not tested for real.
 
 ### Added
@@ -22,9 +22,9 @@ two home networks, and a payout on the main chain, did not:
   Keep a copy of `home.seed`, in its folder: it is the secret of the home. `pzpeer node` is a node without pzsolve, which keeps
   points and relays (`tools/pzpeer-node.service`: a systemd unit for one).
 - The networks are in the program: `pzpeer run --puzzle N`, and without `--puzzle` the first open puzzle whose public key is
-  known (today 140). A network is the fingerprint of the values that define it (`pzpeer netcheck N` shows them): nobody signs
-  it and nobody runs a server for it. `--network FILE` is for tests.
-- The nodes find each other in the Mainline DHT of BitTorrent and listen on port 28140, which they ask the home router to open
+  known (140 in this version). A network is the fingerprint of the values that define it (`pzpeer netcheck N` shows them):
+  nobody signs it and nobody runs a server for it. `--network FILE` is for tests.
+- The nodes find each other in the BitTorrent DHT and listen on port 28140, which they ask the router to open
   (`--no-portmap`). A point goes to the 5 nodes closest to it, which tell its owner when another home has the same one. A home
   that nobody can dial takes part through the mailboxes and the relay of other nodes: after a quarter of an hour it says that
   its port is shut, and that forwarding it on the router opens it.
@@ -32,7 +32,7 @@ two home networks, and a payout on the main chain, did not:
   (the two-party ECDSA of Coinbase's cb-mpc; pzpeer starts `pzsign sign` for each signature): the first sends the prize back to
   the puzzle address, with a tiny coin for one home; the second pays 45 % to each home and 10 % to the author of pzpeer. If the
   partner holds the second back, the home of the tiny coin spends it after 3 blocks, which voids it. A home whose pzsolve finds
-  the key on its own sends the coins at once, 90 % to itself and 10 % to the author, and while the chain does not take the
+  the key on its own sends the coins at once, 90 % to itself and 10 % to the author, and while the chain does not accept the
   transaction sends the same one again every minute, for an hour. An address that holds only dust has no prize. A home looks
   at the coins of the prize when it starts and every hour, and stops its search once others took them. The first start
   shows these terms and asks to accept them, then asks the payout address (`--accept-terms --payout ADDRESS` for a service).
@@ -40,11 +40,10 @@ two home networks, and a payout on the main chain, did not:
   last one says `paid:`, `not paid:` or `cancelled:`; the file `pairs` of the home keeps its pairs. Once a pair is paid,
   `pzpeer piece` prints this home's piece of the key as one line to publish (`--unpaid`: before that too, when whoever has both
   pieces takes the whole prize), and `pzpeer key` gives the key from the lines of the two homes.
-- With or without a Bitcoin node of one's own. `--rpc` is one's own bitcoind, pruned or not. Without it pzpeer asks several
-  Electrum servers and trusts none: a header counts with its proof of work (from block 338688 on: 51 MB at the first start), a
-  coin with its Merkle proof, a spend once it is in a block. The headers must hold 2^95 hashes of work in all, and until they
-  do a chain with more work replaces them: a chain forged from that block of 2015 costs far less. A lying server can delay a
-  payout, not misdirect it.
+- With or without your own bitcoind (`--rpc`), pruned or not. Without it pzpeer asks several Electrum servers and trusts none:
+  a header counts with its proof of work (from block 338688 on: 51 MB at the first start), a coin with its Merkle proof, a
+  spend once it is in a block. The headers must hold 2^95 hashes of work in all, and until they do a chain with more work
+  replaces them: a chain forged from that block of 2015 costs far less. A lying server can delay a payout, not misdirect it.
 - The shared linear search, for a puzzle whose public key is not known (`pzpeer run --puzzle 71`): a home scans a block of 2^44
   keys that nobody claimed and publishes its claim with the near misses that prove the scan; when it finds only claimed blocks,
   it scans again the one whose claims show the fewest proofs. Nothing is paid or split: a key found stays with its finder.
@@ -52,7 +51,7 @@ two home networks, and a payout on the main chain, did not:
   prints it with its coins, amount and fee in BTC, and sends nothing; with `--private` it goes to MARA's Slipstream, a mining
   pool that keeps it out of the public mempool. `--feerate` takes 1 to 10000 satoshis per virtual byte; `pzpeer sweep --help`
   lists the options.
-- `pzpeer netcheck N --chain` shows the coins of puzzle N as a home without a node sees them, each one proven, and sends
+- `pzpeer netcheck N --chain` shows the coins of puzzle N as a home without a bitcoind sees them, each one proven, and sends
   nothing: the check of a machine before a home runs on it.
 - `--allow-solved` takes the network of a solved puzzle, as a test with nothing to win: its distinguished points have
   `max(8, (N - 1) / 2 - 22)` zero bits, which fits a few homes, and a pair ends with nothing to pay and two pieces that give the
@@ -83,8 +82,8 @@ two home networks, and a payout on the main chain, did not:
 - A key found by a linear search, for an address whose public key was not known, comes with a warning: in the public mempool
   its transaction shows the public key, from which a key this short is found in seconds. `pzpeer sweep` makes the transaction
   for a mining pool.
-- `PZ_TEST_HERD=tame` or `wild`, for tests: a new kangaroo campaign gets walkers of that herd only and keeps it. It finds no key
-  alone; two computers with one herd each, as two homes of pzpeer, find it only together.
+- `PZ_TEST_HERD=tame` or `wild`, for tests: a new kangaroo campaign gets walkers of that kind only and keeps it. It finds no key
+  alone; two computers with one kind each, as two homes of pzpeer, find it only together.
 
 ### Changed
 
@@ -98,24 +97,25 @@ two home networks, and a payout on the main chain, did not:
 - `decrypt-key` opens one `PZENC1:` line per run, the first of the text, and says so when there are more (1.23.4: up to 64).
 - `merge` writes what it merged, and a key it finds, to the log of the campaign.
 - Every text fits a terminal of 80 columns (it was 128): one function wraps them, a key or a path that does not fit has a line
-  of its own, and a terminal that does not say its width counts as 80. The helps are shorter. `list` has the columns NAME, N,
-  MODE, STATE, PROGRESS, SPEED, LEFT (50%) and UPDATED; `report.txt`, `info`, the panel and the tables of `bench` are narrower.
-  In `FOUND.txt` the public key and the campaign seed are on the line after their label; `private key hex:` is as it was.
+  of its own, and a terminal that does not say its width counts as 80. A log sent to a file or a pipe keeps one line per
+  message. The helps are shorter. `list` has the columns NAME, N, MODE, STATE, PROGRESS, SPEED, LEFT (50%) and UPDATED;
+  `report.txt`, `info`, the panel and the tables of `bench` are narrower. In `FOUND.txt` the public key and the campaign seed
+  are on the line after their label; `private key hex:` is as it was.
 - One word for one thing: the walkers of a GPU are "walkers" in its start line (`GPU[0]: N walkers (M work-items x K), ...`),
   and puzzles 161 to 256, whose coins the creator took back, are "withdrawn" in `puzzle`, `hunt -p 161` and `selftest`.
 - A GPU block of a linear search that the CPU scans again is logged as "the kernel left a block to the CPU (an exceptional
-  point, or more than N candidates)", not as a "numeric anomaly". `where` of a campaign that is not there says
+  point, or more than N candidates)", not as a "numeric anomaly". `where` of a campaign that does not exist says
   `campaign 'X' not found in DIR`, as `info` does.
 - `--dp-bits` with a search that is not the kangaroo, and `--bsgs-entries` with one that is not BSGS, are refused: they were
-  ignored without a word.
+  silently ignored.
 - The documents are in `docs/` (they were in `docs/en/`); `docs/TODO.md` lists what is still open. The release archives also
   hold `docs/RENTED.md`.
-- Simpler code, for who works on it: pzcore has the generator of the system (`pz_os_random`), the seed generator, the hex
+- Simpler code, for those who work on it: pzcore has the generator of the system (`pz_os_random`), the seed generator, the hex
   functions and the batch inversion of the lanes; `tests/t_kernels.c` is gone (`make test` checks `modules.txt`); the research
-  tools of abandoned work left `tools/research/`. CI also tests pzpeer and pzsign, and the workflow `mainnet.yml` runs each week
-  what needs the real networks: the Electrum servers (`tests/peer/mainnet.sh`) and two nodes that look for each other in the
-  table of BitTorrent (`tests/peer/meet_mainnet.sh`). `tools/release.sh` ends with the two pushes to run: the commit, then the
-  tag once CI has passed.
+  tools of abandoned work left `tools/research/`. CI also tests pzpeer and pzsign, and the workflow `mainnet.yml` runs each
+  week, and at each change of that code, what needs the real networks: the Electrum servers (`tests/peer/mainnet.sh`) and two
+  nodes that look for each other in the BitTorrent DHT (`tests/peer/meet_mainnet.sh`). `tools/release.sh` ends with the two
+  pushes to run: the commit, then the tag once CI has passed.
 
 ### Removed
 
@@ -147,7 +147,7 @@ two home networks, and a payout on the main chain, did not:
   seconds is no longer taken for a suspension of the system.
 - The quick check of a CPU engine planted one key in one window: an engine that missed the keys above the centre of a window, or
   every lane of a vector but one, passed it. It plants a key in every window and wherever a window takes a branch of its own.
-  When no engine passes, the search stops and says so (it went on with the portable one).
+  When no engine passes, the search stops and says so (it continued with the portable one).
 - The CPU step of the kangaroo is chosen from three samples of each form, taken in turn: one sample could pick the slower form
   for a whole run after a busy moment.
 - GPU: a block of a linear search whose first centre is the point at infinity was taken for an error of the device (the CPU
@@ -155,6 +155,8 @@ two home networks, and a payout on the main chain, did not:
   work-groups of 1), and a device whose compiler refused the inline assembly builds without it from then on. macOS on arm64:
   the SHA-256 instructions are no longer probed with a sysctl that macOS 11 lacks.
 - A GPU block that the CPU scans again, cut by a stop, counted all its keys in the speed: it counts those scanned.
+- Two pzsolve on one computer, each with fewer threads than the cores, pinned their threads to the same cores and shared them
+  (two runs of `-t 2` on 4 cores: 51 M keys/s in all, 96 M now). A run pins its threads only when it uses every core.
 - A BSGS stopped while it builds its table reported the speed of the table as the speed of the search, and a time left made
   from it: the reports give no speed and "Time left: unknown".
 - `near.txt`: a last line that a crash cut short is removed before the next session writes (the next line was joined to it).

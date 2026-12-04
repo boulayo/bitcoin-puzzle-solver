@@ -46,7 +46,7 @@ static void seed_from_file(opts_t *o)
 {
     const char *f = o->seed_file;
     if (!f[0]) return;
-    if (o->seed[0]) pz_die("-s and --seed-file give the same seed: use one of them");
+    if (o->seed[0]) pz_die("-s and --seed-file both set the seed: use one of them");
     int n;
     if (!strcmp(f, "-")) {
         if (o->encrypt_password) pz_die("--seed-file - and --encrypt-password both read the standard input: give the seed in a file");
@@ -184,7 +184,7 @@ static void warn_solved(const opts_t *o, const campaign_cfg *c)
 {
     const puzzle_info *db = o->puzzle ? puzzle_find(o->puzzle) : NULL;
     if (!db || !db->privkey[0] || o->address[0] || o->pubkey[0]) return;   /* only for the target of the database */
-    pz_log(PZ_LOG_WARN, "puzzle %d is already SOLVED (the key is public): the campaign is only a test run", db->n);
+    pz_log(PZ_LOG_WARN, "puzzle %d is already solved: the campaign is only a test", db->n);
     pz_u256 pk, i;
     if ((o->range[0] || o->step[0]) && pz_u256_from_hex(&pk, db->privkey) && !cfg_index_of(c, &pk, &i))
         pz_log(PZ_LOG_WARN, "the known key of puzzle %d is not among the keys given: the campaign will not find it", db->n);
@@ -331,7 +331,7 @@ static void build_new_cfg(const opts_t *o, campaign_cfg *c)
         if (c->mode != MODE_LINEAR) pz_die("--part is only used with the linear search (-m linear): the kangaroo has --node and 'merge'");
         /* the computers of a split share out one order of the blocks: a seed drawn here would be this computer's alone */
         if (!o->seed[0])
-            pz_die("--part needs -s, the same on every computer of the split: with seeds of their own their shares would overlap and leave "
+            pz_die("--part needs -s, the same on every computer of the split: with different seeds their shares would overlap and leave "
                    "blocks that none of them scans");
         pz_strlcpy(c->part, o->part, sizeof c->part);
     }
@@ -437,7 +437,7 @@ static void harden_process(void)
     if (done) return;
     done = true;
     if (!pz_seed_harden())
-        pz_log(PZ_LOG_WARN, "core dumps could not be turned off (Windows gives a program no way to): a crash may write the memory of the program to a file");
+        pz_log(PZ_LOG_WARN, "core dumps cannot be turned off (Windows has no way to): a crash may write the memory of the program to a file");
 }
 
 /* The public key to encrypt to, from --encrypt-pubkey or from the password typed (--encrypt-password), into the campaign c. */
@@ -524,7 +524,7 @@ static void print_spend_warning(const run_ctx *r)
     if (r->cfg.has_pubkey) return;
     pz_printf_wrap(stdout, 2, "\n  BEFORE YOU SPEND IT: do not use a wallet. A transaction that waits in the public mempool shows the public key of "
                    "this address, and programs watch for it: from the public key they find a key this short in seconds and replace your "
-                   "transaction with theirs. Give the transaction straight to a mining pool that takes private transactions. "
+                   "transaction with theirs. Give the transaction straight to a mining pool that accepts private transactions. "
                    "'pzpeer sweep' makes and signs it without sending it.\n");
 }
 
@@ -557,7 +557,7 @@ void print_found_banner(const run_ctx *r)
         if (r->found_write_failed)
             pz_printf_wrap(stdout, 18, "  NOT SAVED:      FOUND.txt could not be written (see the log): copy the %skey from this screen now. The same "
                            "command finds it again%s.\n", r->cfg.has_encrypt ? "encrypted " : "",
-                           r->cfg.mode == MODE_KANGAROO ? ", if the disk took the points that meet" : "");
+                           r->cfg.mode == MODE_KANGAROO ? ", if the points that meet were written to the disk" : "");
         else pz_printf_wrap(stdout, 18, "  saved in:       %s\n", r->path_found);
         if (r->cfg.has_encrypt) printf("  at home:        pzsolve decrypt-key FOUND.txt\n  encrypted key, safe to copy anywhere:\n%s\n", r->found_sealed);
     }
@@ -630,7 +630,7 @@ static void shared_options(opts_t *o)
     if (strlen(o->jump_seed) != 64 || pz_hex_decode(o->jump_seed, js, 32) != 32) pz_die("--jump-seed: expected 64 hex digits");
     if (!o->pubkey[0] || o->dp_bits <= 0) pz_die("a shared walk needs the public key (-k) and --dp-bits");
     if (o->seed[0] || o->part[0] || o->table[0] || o->bsgs_entries || (strcmp(o->mode, "auto") && strcmp(o->mode, "kangaroo")))
-        pz_die("--jump-seed and --start-key are a kangaroo of their own: -s, -m, --part, --table and --bsgs-entries are not given with them");
+        pz_die("--jump-seed and --start-key are the kangaroo of the shared network: -s, -m, --part, --table and --bsgs-entries cannot be used with them");
     snprintf(o->mode, sizeof o->mode, "kangaroo");
     char *text = pz_read_file(o->start_key, NULL);
     if (!text) pz_die("cannot read the start key %s: %s", o->start_key, strerror(errno));
@@ -650,7 +650,7 @@ static void shared_options(opts_t *o)
 static void shared_bind(const opts_t *o, campaign_cfg *c, bool fresh)
 {
     if (!o->jump_seed[0]) {
-        if (c->net) pz_die("campaign '%s' is a shared walk: it resumes only with its --jump-seed and --start-key (pzpeer gives them)", c->name);
+        if (c->net) pz_die("campaign '%s' is a shared walk: it resumes only with its --jump-seed and --start-key (pzpeer sets them)", c->name);
         return;
     }
     u8 js[32];
@@ -674,7 +674,7 @@ static void shared_bind(const opts_t *o, campaign_cfg *c, bool fresh)
  * a configuration of theirs. */
 void campaign_private(const char *dir)
 {
-    if (!pz_dir_private(dir)) pz_die("%s is not a folder of this user that can be closed to the others: the campaign is not opened", dir);
+    if (!pz_dir_private(dir)) pz_die("%s must be a folder that belongs to you and can be closed to other users: the campaign is not opened", dir);
 }
 
 /* The campaign of the command: opened when it exists, otherwise created (its folder and campaign.conf, under its lock), with the options
@@ -696,7 +696,7 @@ static bool open_or_create_campaign(opts_t *o, run_ctx *r, bool *locked)
         snprintf(r->cfg.dir, sizeof r->cfg.dir, "%s/%s", o->dir, r->cfg.name);
         if (pz_mkdir_p(r->cfg.dir) != 0) pz_die("cannot create folder %s: %s", r->cfg.dir, strerror(errno));
         campaign_private(r->cfg.dir);
-        /* Two commands that start the same new campaign at the same moment both get here with a seed of their own: whoever takes the
+        /* Two commands that start the same new campaign at the same moment both get here, each with its own seed: whoever takes the
          * lock decides, and only then is it known whether the configuration exists. Writing it before the lock would let the loser
          * leave its seed in campaign.conf while the winner checkpoints with another one. */
         r->lock = campaign_lock(r->cfg.dir);
@@ -764,7 +764,7 @@ static bool apply_options(const opts_t *o, run_ctx *r, int *thr_full)
     *thr_full = r->nthreads;
     run_limit_setup(r);
     if (r->gpu_boost && !pz_boost_possible()) {
-        pz_log(PZ_LOG_WARN, "high priority for the threads that serve the GPUs: the system does not allow it for this user (on Linux it needs root or CAP_SYS_NICE): staying normal");
+        pz_log(PZ_LOG_WARN, "the GPU threads stay at normal priority: the system does not allow this user a higher one (on Linux: root or CAP_SYS_NICE)");
         r->gpu_boost = false;
     }
     gpu_set_boost(r->use_gpu && r->gpu_boost);

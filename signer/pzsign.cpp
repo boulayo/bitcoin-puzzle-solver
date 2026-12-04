@@ -47,7 +47,7 @@ struct fail {
 };
 
 // P2 has given all its messages and waits for the signatures of P1: a failure from here on depends on nothing P2 holds (0x84, not 0x83).
-// One a party: the selftest runs two in one process.
+// One per party: the selftest runs two in one process.
 static thread_local bool only_the_signatures;
 
 static const crypto::ecurve_t& curve() { return crypto::curve_secp256k1; }
@@ -64,7 +64,7 @@ static std::string read_frame(uint8_t& type, bytes& payload) {
   uint8_t h[5];
   if (fread(h, 1, 5, stdin) != 5) return "stdin closed";
   const uint32_t len = uint32_t(h[0]) << 24 | uint32_t(h[1]) << 16 | uint32_t(h[2]) << 8 | h[3];
-  if (len == 0 || len > MAX_FRAME) return "frame of " + std::to_string(len) + " bytes on stdin";
+  if (len == 0 || len > MAX_FRAME) return "a frame of " + std::to_string(len) + " bytes on stdin (a frame has 1 byte to 1 MiB)";
   type = h[4];
   payload.resize(len - 1);
   return fread(payload.data(), 1, payload.size(), stdin) == payload.size() ? "" : "stdin closed";
@@ -100,10 +100,11 @@ struct link_t : coinbase::api::data_transport_i {
     if (w.empty() && (e.size() < 3 || e[0] != VERSION || e[1] != 1 - me || e[2] != phase))
       w = "malformed message from the partner (" + strext::to_hex(mem_t(e.data(), int(e.size() < 3 ? e.size() : 3))) +
           ", phase " + std::to_string(phase) + " expected)";
-    // the largest a message of the phase can be (36 KB, then about 4 KB a digest): the library sizes its arrays by what a message says,
+    // the largest a message of the phase can be (36 KB, then about 4 KB per digest): the library sizes its arrays by what a message says,
     // and a partner would make it allocate hundreds of MB with a message of 1 MiB
     const size_t cap = phase == IMPORT ? 65536 : phase == SIGN ? 16384 + 4608 * digests : 64 * digests;
-    if (w.empty() && e.size() - 3 > cap) w = "a message of " + std::to_string(e.size()) + " bytes from the partner";
+    if (w.empty() && e.size() - 3 > cap)
+      w = "a message of " + std::to_string(e.size()) + " bytes from the partner, too large for this phase";
     if (!w.empty()) {
       if (why.empty()) why = w;
       return E_FORMAT;
@@ -243,7 +244,9 @@ static bytes run(const job_t& j, link_t& l) {
   } else {
     buf_t got;
     check(l.receive(1 - j.i, got), l, "receiving the signatures");
-    if (size_t(got.size()) != 64 * msgs.size()) throw fail{"the partner gave " + std::to_string(got.size()) + " bytes of signatures"};
+    if (size_t(got.size()) != 64 * msgs.size())
+      throw fail{"the partner sent " + std::to_string(got.size()) + " bytes of signatures, not the " + std::to_string(64 * msgs.size()) +
+                 " expected"};
     rs.assign(got.data(), got.data() + got.size());
   }
   // the check that counts: a signature that does not verify, or whose s is not low, never leaves, not even toward the partner. Every one
@@ -290,7 +293,7 @@ static int sign() {
   setvbuf(stdin, nullptr, _IONBF, 0);  // the job (and its piece) only in the vector that is wiped, not in a buffer of stdio
   // frames go to a copy of stdout, and stdout itself to stderr: nothing the library might print can break a frame
   frames_out = fdopen(dup(1), "wb");
-  if (!frames_out || dup2(2, 1) < 0) return fputs("pzsign: stdout\n", stderr), 1;
+  if (!frames_out || dup2(2, 1) < 0) return fputs("pzsign: cannot redirect stdout\n", stderr), 1;
 #ifdef _WIN32
   _setmode(_fileno(frames_out), _O_BINARY);
 #endif
@@ -420,7 +423,7 @@ int main(int argc, char** argv) {
   fputs("usage: pzsign sign        one signing with the partner's pzsign, in frames on\n"
         "                          stdin and stdout (signer/README.md): pzpeer runs it\n"
         "       pzsign selftest    both parties in one process\n"
-        "       pzsign version\n",
+        "       pzsign version     the version and the license\n",
         stderr);
   return 2;
 }

@@ -36,43 +36,43 @@ typedef struct {
     int (*confirmations)(void *ctx, const uint8_t txid[32], uint32_t vout);
     uint64_t (*height)(void *ctx);
     uint64_t (*feerate)(void *ctx);         /* satoshis per 1000 virtual bytes for a confirmation within 2 blocks; 0: no estimate */
-    /* one output of a P2PKH script (a prize of the network file or of the program): 1 when it is unspent and spendable (a node: confirmed;
+    /* one output of a P2PKH script (a prize of the network file or of the program): 1 when it is unspent and spendable (a bitcoind: confirmed;
      * a light chain: not proven spent, also below its checkpoint), with its value in out; 0 when it is not; -1 when the chain cannot be
      * asked */
     int (*coin)(void *ctx, const uint8_t txid[32], uint32_t vout, const uint8_t spk[BTC_P2PKH_LEN], payout_coin *out);
     /* 1 when the chain is up to date (one that is behind reports coins that are not the chain's), else 0 with the reason; asked only once
      * the partner proved its point, so a stranger's hello makes this home ask its chain nothing */
     int (*ready)(void *ctx, char *why, size_t cap);
-    bool light;                             /* servers, not a node of one's own: they may hide a coin, so a scan without one proves nothing */
+    bool light;                             /* servers, not the home's bitcoind: they may hide a coin, so a scan without one proves nothing */
     /* The transaction, in a block, that spends an output: 1 with it whole in raw (cap bytes, its length in *len); -1 when the chain does
-     * not show one (it is unspent, or the chain cannot tell). NULL on a chain that never can: a node keeps no index of the spends, while a
+     * not show one (it is unspent, or the chain cannot tell). NULL on a chain that never can: a bitcoind keeps no index of the spends, while a
      * light chain proves a spend by this very transaction. It tells a payout for sure (by_second in session.c). */
     int (*spender)(void *ctx, const uint8_t txid[32], uint32_t vout, uint8_t *raw, size_t cap, size_t *len);
 } session_chain;
 
-#define SESSION_NAMED_MAX 16               /* the named coins of a puzzle address (prize= of the network file, data/prizes.csv) */
+#define SESSION_PRIZE_MAX 16               /* the prize coins of a puzzle address (prize= of the network file, data/prizes.csv) */
 #define SESSION_COINS_MAX 64                /* the coins of an address a session looks at */
 
-/* The coins of a P2PKH script, for the session and for a sweep alike: the largest of a scan of it and, of the named ones (at most
- * SESSION_NAMED_MAX; their values are the chain's), those the scan did not list, each looked up alone (coin). The scan of a node fails
- * when the address holds thousands of coins of dust, and the servers of a light chain may all hide a coin from theirs: the named coins
- * are found all the same. Into out (max entries, SESSION_NAMED_MAX of them for the named coins); returns how many. *unseen: what the
- * chain did not answer about (the scan, each named coin): 0 when the coins are all it has of the script. */
-int session_coins(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *named, int nnamed, payout_coin *out,
+/* The coins of a P2PKH script, for the session and for a sweep alike: the largest of a scan of it and, of the prize coins (at most
+ * SESSION_PRIZE_MAX; their values are the chain's), those the scan did not list, each looked up alone (coin). The scan of a bitcoind fails
+ * when the address holds thousands of coins of dust, and the servers of a light chain may all hide a coin from theirs: the prize coins
+ * are found anyway. Into out (max entries, SESSION_PRIZE_MAX of them for the prize coins); returns how many. *unseen: what the
+ * chain did not answer about (the scan, each prize coin): 0 when the coins are all it has of the script. */
+int session_coins(const session_chain *ch, const uint8_t spk[BTC_P2PKH_LEN], const payout_coin *prize_coins, int nprize_coins, payout_coin *out,
                   int max, int *unseen);
 
 /* The limit of failed signings of a home (docs/NETWORK.md 7.5). A bug of the two-party signer could leak a bit of a piece
  * through each signing that fails, so every run of pzsign counts as failed, in a file, before it starts, and is taken off once it gave valid
- * signatures; at max failures on the network in 30 days, pair_max for one own point (with any partner, for ever) or ever_max of the home
- * on the network (for ever: the pieces of the points of one walk differ by sums of jumps anyone can compute, so what leaks of one is
- * known of all of them), there are no more signings. The file survives a restart and a crash in the middle of a run. Runs may overlap:
- * each counts on the network before it starts, so at most max of them are under way. */
+ * signatures; at max failures on the network in 30 days, point_max for one point of the home (with any partner, in total) or ever_max of
+ * the home on the network (in total: the pieces of the points of one walk differ by sums of jumps anyone can compute, so what leaks of
+ * one is known of all of them), there are no more signings. The file survives a restart and a crash in the middle of a run. Runs may
+ * overlap: each counts on the network before it starts, so at most max of them run at once. */
 typedef struct {
     pthread_mutex_t mu;                     /* the file */
-    const char *path;                       /* lines "<hex of the network fp, or of a hash of it and an own point or the home> <failures> [<since>]" */
-    unsigned max, pair_max, ever_max;
-    unsigned pay_max, pay_ever_max;         /* payouts that did not pay (each spent a fee and a tiny coin of the prize): of one own point,
-                                             * and of the home on the network, for ever */
+    const char *path;                       /* lines "<hex of the network fp, or of a hash of it and a point or the home> <failures> [<since>]" */
+    unsigned max, point_max, ever_max;
+    unsigned pay_max, pay_ever_max;         /* payouts that did not pay (each spent a fee and a tiny coin of the prize): of one point of
+                                             * the home, and of the home on the network, in total */
 } session_limit;
 
 /* The payout of a pair, kept by the caller from one session of the pair to the next. A session that sees the prize paid sets paid_at and
@@ -101,8 +101,8 @@ typedef struct {
     size_t pay_len;
     uint64_t min_feerate, max_feerate;      /* the fee rate this home proposes is twice the estimate of its chain, within these (satoshis
                                              * per 1000 virtual bytes); the higher of the two homes is taken, and one above max ends the session */
-    payout_coin named[SESSION_NAMED_MAX];   /* the named coins of the puzzle address: the prize= outpoints of the network file */
-    int nnamed;
+    payout_coin prize_coins[SESSION_PRIZE_MAX];   /* the prize coins of the puzzle address: the prize= outpoints of the network file */
+    int nprize_coins;
     const char *pzsign;                    /* the signer */
     const char *pzsign_log;                 /* where its messages go (NULL: where pzpeer's go) */
     session_limit *limit;                   /* NULL: no limit (tests) */
@@ -117,12 +117,12 @@ typedef struct {
     void (*say)(void *user, const char *line);   /* the steps that matter to the owner, one short line each (NULL: none) */
     void (*on_paid)(void *user, const session_paid *p);   /* the payout is known (paid_at, first, second): to keep it (NULL: none) */
     bool (*on_proved)(void *user);          /* the partner proved its distance, so it holds the other piece of the key; false ends the
-                                             * session: the own point has its pair with another identity already (NULL: none) */
+                                             * session: this home's point has its pair with another identity already (NULL: none) */
     void *user;
 } session_cfg;
 
-/* How a session ended. SESSION_EMPTY: no coin worth a payout is at the puzzle address, and none is hidden (the prize was taken, on a
- * node of one's own; or the puzzle is solved): nothing was signed, and no later session finds more. */
+/* How a session ended. SESSION_EMPTY: no coin worth a payout is at the puzzle address, and none is hidden (the prize was taken, as the
+ * home's bitcoind shows; or the puzzle is solved): nothing was signed, and no later session finds more. */
 typedef enum { SESSION_PAID, SESSION_CANCELLED, SESSION_FAILED, SESSION_EMPTY } session_result;
 
 /* Runs the session. why gets the reason of a failure, or what happened. A session of a pair paid before (paid->paid_at set) that finds

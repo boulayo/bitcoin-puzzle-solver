@@ -20,16 +20,16 @@ typedef struct {
     uint8_t id[32];                /* node ID = SHA256("pznet1/id" || xonly) */
     uint32_t j;                    /* the counter that gave an ID with the leading zero bits */
     secp256k1_keypair kp;
-} home_identity;
+} node_identity;
 
 /* The context of libsecp256k1 of the process, made at the first call and blinded with random bytes (its defence against side channels
  * on the secret keys it multiplies by; without them it still signs correctly). */
 const secp256k1_context *keys_ctx(void);
 /* The identity of the home: the first j from 0 whose node ID has zero_bits leading zero bits, about 2^zero_bits derivations (65 000, a second
  * or two, for NODE_ID_ZERO_BITS). zero_bits is at most 32. */
-bool keys_identity(const secp256k1_context *ctx, const uint8_t seed[32], const uint8_t fp[32], unsigned zero_bits, home_identity *out);
+bool keys_identity(const secp256k1_context *ctx, const uint8_t seed[32], const uint8_t fp[32], unsigned zero_bits, node_identity *out);
 /* The start key of pzsolve (hunt --start-key). */
-void keys_starts(const uint8_t seed[32], const uint8_t fp[32], uint8_t out[32]);
+void keys_start_key(const uint8_t seed[32], const uint8_t fp[32], uint8_t out[32]);
 /* The secret of the n-th tiny coin of the home (P2PKH). False only for a derived value that is not a valid key (never in practice). */
 bool keys_coin(const secp256k1_context *ctx, const uint8_t seed[32], const uint8_t fp[32], uint32_t n, uint8_t out[32]);
 /* The node ID of an x-only identity, and whether it has the leading zero bits: one hash, the check of a peer that claims it. */

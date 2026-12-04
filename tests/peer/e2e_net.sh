@@ -7,7 +7,7 @@
 # (pzpeer key). With three equal homes two coincidences in three are between homes; a home that finds the key on its own first (its
 # own walkers meet too) sends the coins, 90% to itself and 10% to the author, which is checked, and a new try starts with a new
 # puzzle, up to 12. Such a home sends them at once; here 90 seconds later (--solo-wait), so that a pair that met meanwhile is paid
-# first. The points have 16 zero bits: with 14 each home makes about 900 a second, more than pzpeer publishes on a shared test machine
+# first. The points have 16 zero bits: with 14 each home makes about 900 per second, more than pzpeer publishes on a shared test machine
 # (a few hundred), so that the network sees a fifth to a third of them, and the coincidences between homes, which grow with the
 # square of the points seen, are ten times rarer than those within a home.
 # The two homes get the same share, of the prize and of F's tiny coin (the odd satoshi to S). With several coincidences at once more
@@ -18,7 +18,7 @@
 # look up alone, as the networks written in the program do.
 # With PZ_E2E_WIN=1 the three programs are the Windows ones of build/win, run under Wine (the bitcoind stays the one of this machine).
 # With PZ_E2E_MEET=1 nobody is given an address, as on the first day of a network: no custodian node and no entry line; the homes find
-# each other through a stand-in of the table of BitTorrent (tests/peer/bt_table.py), and the first runs alone for PZ_E2E_ALONE seconds
+# each other through a stand-in of the BitTorrent DHT (tests/peer/bt_table.py), and the first runs alone for PZ_E2E_ALONE seconds
 # (default 30) before the two others start, on a puzzle of 62 bits that it does not solve alone in that time.
 # Usage: PZ_REGTEST=host:port:user:password [PZ_E2E_LIGHT=1] [PZ_E2E_WIN=1] [PZ_E2E_MEET=1] tests/peer/e2e_net.sh    (pzsolve, pzpeer and pzsign built)
 set -u
@@ -115,7 +115,7 @@ import json,sys; t=json.load(sys.stdin); print(next(d["vout"] for d in t["detail
         # 45% each and 10% to the author of what the fees leave: the author gets a ninth of what the two homes got
         python3 -c "import sys; a,b,l,a0,a1=map(float,sys.argv[1:]); sys.exit(0 if min(a,b)>0.449 and abs(a-b)<2e-8 and a+b<0.9 and l==0 and abs(a1-a0-(a+b)/9)<3e-8 else 1)" \
             "$G1" "$G2" "$LEFT" "$A0" "$A1" || { echo "E2E NET FAILED: the amounts are not 45% each and 10% to the author"; exit 1; }
-        # each of the two publishes its piece of the key, when and if it wants: the two lines give the key of the puzzle
+        # each of the two publishes its piece of the key, if it wants to: the two lines give the key of the puzzle
         for h in $1 $2; do
             $RUN "$BIN/pzpeer$EXE" piece --network "$T/net.txt" --dir "$T/$h" 2>/dev/null | tr -d '\r' > "$T/$h.piece"
             sed "s/^/   $h /" "$T/$h.piece"

@@ -52,7 +52,7 @@ for h in a b; do echo "--- home $h"; sed 's/^/   /' "$DIR/$h.log" | grep -v "^  
 held=$(( $(wc -c < "$DIR/n/claims.bin" 2>/dev/null || echo 40) > 40 ))
 case "$ended" in
 *"and claimed"*) claimed=$held ;;
-*"not claimed"*) claimed=1; echo "   block 0 had too few proof keys to be claimed (about one time in ten with blocks of 2^34 keys)" ;;
+*"not claimed"*) claimed=1; echo "   block 0 had too few near misses to be claimed (about one time in ten with blocks of 2^34 keys)" ;;
 *) claimed=0 ;;
 esac
 if [ -n "$found" ] && grep -qi "$(printf '%x' "$K" | sed 's/^0*//')" "$DIR/b/campaigns/b1/FOUND.txt" && [ "$claimed" = 1 ]; then

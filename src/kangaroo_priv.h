@@ -220,8 +220,8 @@ typedef struct kang_worker {
 /* The herd across stops (docs/ALGORITHMS.md 4.7): when a run stops, every walker's distance, sign and group go to herd.bin in the
  * campaign folder, and the next run takes them back: its point is d*G + sigma*c*Q', and it walks on from there. Without it a stop throws
  * away every walker's steps since its last distinguished point, K * 2^dp steps on average, which with many walkers and many zero bits is
- * most of the work. The file tells the jump table it was made with and the --node of its computer: walkers of another table or another
- * computer start anew. It is removed while its walkers walk (kang_herd_load). */
+ * most of the work. The file tells the jump table it was made with and the --node of its computer: with a file of another table or
+ * another computer the walkers start from new points. It is removed while its walkers walk (kang_herd_load). */
 void kang_herd_load(kang_state *ks);
 void kang_herd_start(kang_state *ks, kang_worker *w, int nthreads, u64 stream);   /* the saved walkers first, new starts for the rest */
 void kang_herd_put(kang_state *ks, kang_worker *w);                                /* the walkers of w, to be saved */

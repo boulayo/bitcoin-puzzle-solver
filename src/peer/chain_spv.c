@@ -15,7 +15,7 @@
 #include <time.h>
 
 #define COINS_MAX 256
-#define SPENDS_MAX 2048            /* the transactions whose inputs are kept: a txid names its bytes for ever */
+#define SPENDS_MAX 2048            /* the transactions whose inputs are kept: a txid names its bytes forever */
 #define SPENDS_KEEP 1024           /* inputs of one of them, at most: a larger one is looked into again every time */
 
 #define RETRY_MS 600000            /* a server that did not answer is tried again after ten minutes */
@@ -587,12 +587,13 @@ int chain_spv_ready(chain_spv *c, char *why, size_t cap)
 {
     servers s;
     uint64_t tip = 0, before;
+    const int64_t end = sys_now_ms() + 10 * (c->op_ms ? c->op_ms : OP_MS);   /* servers that give headers for ever do not hold the home */
     (void)tip_of(c, &tip);
     do {                                                       /* the first sync takes several operations: as many as bring headers */
         before = tip;
         open_all(&s, c);
         close_all(&s);
-    } while (tip_of(c, &tip) && tip != before && tip < s.to);
+    } while (tip_of(c, &tip) && tip != before && tip < s.to && sys_now_ms() < end);
     if (!s.nup) return snprintf(why, cap, "no Electrum server answers"), 0;
     if (!tip_of(c, &tip)) return snprintf(why, cap, "no server gave headers that start at the checkpoint"), 0;
     pthread_mutex_lock(&c->mu);
@@ -602,7 +603,7 @@ int chain_spv_ready(chain_spv *c, char *why, size_t cap)
     if ((old || light) && tip < s.to)
         return snprintf(why, cap, "the block headers are still being fetched from the servers: block %llu of %llu", (unsigned long long)tip,
                         (unsigned long long)s.to), 0;
-    if (light) return snprintf(why, cap, "the block headers the servers give hold too little work to be the chain"), 0;
+    if (light) return snprintf(why, cap, "the block headers from the servers hold too little work to be the real chain"), 0;
     if (old) return snprintf(why, cap, "the last block the servers give (%llu) is %llu minutes old", (unsigned long long)tip, (unsigned long long)((now - t) / 60)), 0;
     snprintf(why, cap, "block %llu, %d server%s", (unsigned long long)tip, s.nup, s.nup == 1 ? "" : "s");
     return 1;

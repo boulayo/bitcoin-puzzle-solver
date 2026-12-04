@@ -168,7 +168,7 @@ static bool upnp(char *body, uint16_t port, unsigned lease_s, const char *ssdp, 
     }
     if (!ctl[0] || strpbrk(ctl, " \r\n") || strpbrk(type, "\"\r\n")) return fail(why, cap, "no port service");
 
-    /* 3. the mapping; a router that only takes mappings without end (error 725) is asked for one. Lease 0: the mapping goes */
+    /* 3. the mapping; a router that only accepts mappings with no time limit (error 725) is asked for one. Lease 0: the mapping goes */
     if (!lease_s) {
         const bool ok = soap(body, &router, ctl, type, "DeletePortMapping", port, "", &local) == 1;
         if (ok) snprintf(why, cap, "port %u closed at %s", (unsigned)port, inet_ntoa(router.sin_addr));
@@ -181,7 +181,7 @@ static bool upnp(char *body, uint16_t port, unsigned lease_s, const char *ssdp, 
         const int got = soap(body, &router, ctl, type, "AddPortMapping", port, more, &local);
         if (got < 0) return fail(why, cap, "no answer");
         if (got) {
-            snprintf(why, cap, "port %u open at %s%s", (unsigned)port, inet_ntoa(router.sin_addr), attempt ? ", without end" : "");
+            snprintf(why, cap, "port %u open at %s%s", (unsigned)port, inet_ntoa(router.sin_addr), attempt ? ", with no time limit" : "");
             return true;
         }
         if (!strstr(body, "<errorCode>725</errorCode>")) break;

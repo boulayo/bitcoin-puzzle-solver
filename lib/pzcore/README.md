@@ -1,15 +1,15 @@
 # pzcore
 
 The cryptographic core of pzsolve as a small C library: 256-bit integers, the secp256k1 field and curve, SHA-256 / RIPEMD-160 / HASH160,
-Base58Check, bech32 / bech32m and SegWit addresses, encryption of a key to a public key with the functions it needs (HMAC, HKDF, PBKDF2, scrypt), a keyed permutation of `[0, M)`, HASH160 of many public keys at once with the SIMD
-code of the CPU, and a generator of secret seeds. It depends on the C library only (no pthread; no allocation
-and no I/O except in the seed generator, which asks the operating system for random bytes, and on Windows needs `bcrypt` for it) and on GCC or Clang (it uses `unsigned __int128`, GNU
-vector types and, on x86-64, inline assembly), so it builds with MinGW-w64 but not with MSVC.
+Base58Check, bech32 / bech32m and SegWit addresses, encryption of a key to a public key with the functions it needs (HMAC, HKDF, PBKDF2,
+scrypt), a keyed permutation of `[0, M)`, HASH160 of many public keys at once with the SIMD code of the CPU, and a generator of secret
+seeds. It depends on the C library only (no pthread; no allocation and no I/O except in the seed generator, which asks the operating
+system for random bytes, and on Windows needs `bcrypt` for it) and on GCC or Clang (it uses `unsigned __int128`, GNU vector types and,
+on x86-64, inline assembly), so it builds with MinGW-w64 but not with MSVC.
 
-**License and copyright:** part of pzsolve, so the same terms and the same holder: Copyright (C) 2026 Leonardo Boulay,
-`AGPL-3.0-or-later` (the text is in `LICENSE`, next to this file, so that the folder can be taken on its own), with the same paid
-commercial license (see the main README), and the additional terms of the `NOTICE` file next to this one (preservation of the notices, no
-misrepresentation of the origin). Every file carries the `SPDX-License-Identifier` and `SPDX-FileCopyrightText` lines.
+**License:** the same as pzsolve: Copyright (C) 2026 Leonardo Boulay, `AGPL-3.0-or-later` with the additional terms of `NOTICE`, or
+the paid commercial license (see the main README). `LICENSE` and `NOTICE` are next to this file, so that the folder can be taken on
+its own. Every file carries the `SPDX-License-Identifier` and `SPDX-FileCopyrightText` lines.
 
 ## Interface
 
@@ -28,7 +28,7 @@ One header per module in `include/pzcore/`; `pzcore/pzcore.h` includes them all.
 | `aead.h` | ChaCha20, Poly1305 and the AEAD ChaCha20-Poly1305 (RFC 8439), with no table and no branch on the key or the data: the cipher of the encrypted channels of pzpeer |
 | `perm.h` | `pz_perm_init / apply / invert`: a seed-keyed bijection of `[0, M)`, `M <= 2^192`, expected O(1) per call, identical on every platform and version (pinned by `tests/perm_pins.h`) |
 | `cpu.h` | `pz_cpu_has_avx2 / adx / avx512 / ifma / shani / sha2` |
-| `seed.h` | `pz_seed_generate`: a 256-bit secret seed from the OS generator (mandatory, read twice), with RDSEED / RDRAND or RNDRRS / RNDR and 256 readings of the CPU's counter mixed in by HKDF-SHA256 when they are there: as good as the OS generator, and no worse if that is weak and one of the other two is not. `pz_os_random`: the OS generator alone. `pz_seed_harden`: no core files, not dumpable (`docs/NETWORK.md` 4.1) |
+| `seed.h` | `pz_seed_generate`: a 256-bit secret seed from the OS generator (mandatory, read twice), with RDSEED / RDRAND or RNDRRS / RNDR and 256 readings of the CPU's counter mixed in by HKDF-SHA256 when present: as good as the OS generator, and no worse if that is weak and one of the other two is not. `pz_os_random`: the OS generator alone. `pz_seed_harden`: no core files, not dumpable (`docs/NETWORK.md` 4.1) |
 | advanced: `fev.h`, `fev52.h`, `impl/` | lane-parallel field arithmetic (`fev.h`: AVX2 and AVX-512; `fev52.h`: AVX-512 IFMA; `impl/fev_chain.inc`: what the two share) and the lane hash templates that the pzsolve engines include; not part of the stable interface |
 
 ## Rules

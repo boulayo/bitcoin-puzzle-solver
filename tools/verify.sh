@@ -317,7 +317,7 @@ build/pzsolve merge -c p140 -d "$MA" -f "$T/nonexistent.bin" >/dev/null 2>&1 && 
 ME="$T/me"; run_until 'has_dps "$ME/p140"' build/pzsolve hunt -p 140 -s "$(python3 -c "print('ef'*32)")" --dp-bits 22 --node 1 --no-gpu -t 2 --mem 0.05 -c p140 -d "$ME" --ui log -q >/dev/null 2>&1
 outhas "another jump table" build/pzsolve merge -c p140 -d "$MA" -f "$ME/p140" && echo "  OK merge refuses the log of a computer started with another seed" || { echo "  FAIL merge of a log of another seed"; fail=$((fail+1)); }
 { printf 'PZDP4\n'; tail -c +7 "$MB/p140/dp.bin" | head -c 32; tail -c +43 "$MB/p140/dp.bin"; } > "$T/dp.v4"
-outhas "already known" build/pzsolve merge -c p140 -d "$MA" -f "$T/dp.v4" && echo "  OK merge takes a log of version 4" || { echo "  FAIL merge of a log of version 4"; fail=$((fail+1)); }
+outhas "already known" build/pzsolve merge -c p140 -d "$MA" -f "$T/dp.v4" && echo "  OK merge accepts a log of version 4" || { echo "  FAIL merge of a log of version 4"; fail=$((fail+1)); }
 # a dp.bin written by an older layout of the walkers ("PZDP2", versions up to 1.9.0 on small intervals) is not the campaign's: hunt stops
 # and leaves it as it is, merge refuses it
 MC="$T/mc"; mkdir -p "$MC/p140"

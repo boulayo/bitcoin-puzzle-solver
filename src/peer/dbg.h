@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* dbg.h - the debug log of pzpeer (--debug FILE): a line with its time for every message sent and received, every step of a session and
- * every answer of the chain, to read afterwards what happened. Nothing secret is ever passed to it: no seed, key, share, distance or
+ * every answer of the chain, to read afterwards what happened. Nothing secret is ever passed to it: no seed, key, piece, distance or
  * prime. Without --debug it does nothing. */
 #ifndef PZPEER_DBG_H
 #define PZPEER_DBG_H

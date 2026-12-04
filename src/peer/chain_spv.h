@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* chain_spv.h - the chain of a session (session_chain) without a node of one's own (docs/NETWORK.md 8.2): several Electrum servers, none
+/* chain_spv.h - the chain of a session (session_chain) without a bitcoind (docs/NETWORK.md 8.2): several Electrum servers, none
  * of them trusted. The headers they give are kept only with their proof of work (spv.h), and from the built-in checkpoint only as a chain
  * with the work of the real one (min_work); a coin counts only with the transaction that made it and its Merkle proof; a coin is spent
  * only when a server shows the transaction that spends it, confirmed, with its proof: a spend in a mempool counts for nothing (a server
@@ -28,11 +28,11 @@ typedef struct {
     int timeout_ms;                           /* of one call to a server; 0: 10000 */
     int op_ms;                                /* the time of the calls of one server in one operation, its headers included; 0: 60000 */
     int tip_ms;                               /* the height is asked of the servers at most this often, in ms (0: at every call;
-                                               * chain_spv_init sets ten seconds but on regtest); any operation asks it too */
+                                               * chain_spv_init sets ten seconds except on regtest); any operation asks it too */
     int64_t synced;                           /* when it was asked last (mu) */
     struct spv_spends *spends;                /* the inputs of the transactions looked into for a spend (made at the first; io) */
     unsigned max_tip_age;                     /* a chain whose last block is older than this many seconds is not ready (0: any;
-                                               * chain_spv_init sets six hours but on regtest) */
+                                               * chain_spv_init sets six hours except on regtest) */
     unsigned min_work;                        /* with less than 2^min_work hashes of work in its headers the chain is not ready, and
                                                * gives way to a server's own from the checkpoint that holds more: headers a liar
                                                * gave first (0: any; chain_spv_init sets it from the built-in checkpoint down) */

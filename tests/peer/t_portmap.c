@@ -2,7 +2,7 @@
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
 /* t_portmap.c - the request to open a port, against a router that runs here. One that speaks PCP, one that only speaks NAT-PMP, one
  * whose PCP offers another port and that then takes UPnP. Then routers that refuse PCP and speak UPnP: one that answers the search, serves
- * its description and takes AddPortMapping; and those that are not right: one that only takes mappings without end, one that refuses, one
+ * its description and takes AddPortMapping; and those that are not right: one that only accepts mappings with no time limit, one that refuses, one
  * whose description is elsewhere, one with no service that opens ports, one that talks without end, and none at all. */
 #include "peertest.h"
 #include "portmap.h"
@@ -158,7 +158,8 @@ int main(void)
     g_kind = ABSOLUTE_CTL;
     CHECK(portmap(4243, 7200, nonce, router, why, sizeof why) && g_maps == 2 && last_has("<NewExternalPort>4243<"));
     g_kind = PERMANENT_ONLY;
-    CHECK(portmap(4244, 7200, nonce, router, why, sizeof why) && g_maps == 3 && last_has("<NewLeaseDuration>0<") && strstr(why, "without end"));
+    CHECK(portmap(4244, 7200, nonce, router, why, sizeof why) && g_maps == 3 && last_has("<NewLeaseDuration>0<")
+          && strstr(why, "with no time limit"));
     g_kind = REFUSES;
     CHECK(!portmap(4245, 7200, nonce, router, why, sizeof why) && strstr(why, "UPnP: refused"));
     g_kind = ELSEWHERE;                                        /* a description on another machine is not fetched */

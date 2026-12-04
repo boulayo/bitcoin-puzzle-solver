@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* SPDX-FileCopyrightText: 2026 Leonardo Boulay */
-/* main.c - pzpeer, the daemon of the shared kangaroo network (docs/NETWORK.md). */
+/* main.c - pzpeer, the program of the shared network (docs/NETWORK.md). */
 #include "btc.h"
 #include "chain_spv.h"
 #include "dbg.h"
@@ -31,79 +31,87 @@
 #endif
 #define DEFAULT_PORT 28140         /* the TCP port a node listens on when --listen says nothing */
 
-/* the usage, on stdout when it was asked for (status 0), else on stderr (2) */
+/* the help, on stdout when it was asked for (status 0), else on stderr (2) */
 static int usage_to(FILE *f)
 {
-    fputs("pzpeer, a home of the shared search for the key of a Bitcoin puzzle\n"
+    fprintf(f, "pzpeer %s - the shared search for the key of a Bitcoin puzzle\n", PZ_VERSION);
+    fputs("\n"
+          "USAGE\n"
+          "  pzpeer run [options] [-- PZSOLVE OPTIONS]\n"
+          "  pzpeer node [options]\n"
+          "  pzpeer piece [network options] [--unpaid]\n"
+          "  pzpeer key [LINE LINE]\n"
+          "  pzpeer sweep --to ADDRESS [options]\n"
+          "  pzpeer netcheck N|FILE [--chain] [--allow-solved]\n"
+          "  pzpeer dpcheck N|FILE DP_BIN\n"
+          "  pzpeer version\n"
           "\n"
-          "Commands:\n"
-          "  run       the home: pzsolve on the network, its points published, and a\n"
-          "            prize found with another home paid 45% to each, 10% to the\n"
-          "            author of pzpeer\n"
-          "  node      a node without pzsolve: it keeps records and relays sessions\n"
-          "  piece     this home's piece of the key of a pair, to publish it\n"
-          "  key       the private key, from the pieces two homes published\n"
-          "  sweep     the transaction that moves the coins of a found key, not sent\n"
-          "  netcheck  the values and the fingerprint of a network\n"
-          "  dpcheck   every point of a campaign's dp.bin, recomputed\n"
-          "  version\n"
+          "COMMANDS\n"
+          "  run       a home: pzsolve on the network. A prize found with another home\n"
+          "            pays 45% to each home and 10% to the author of pzpeer\n"
+          "  node      a node without pzsolve: it keeps points for others and relays\n"
+          "            between homes that cannot connect to each other\n"
+          "  piece     print this home's piece of the key of a pair, to publish it\n"
+          "  key       the private key, from the pieces that two homes published\n"
+          "            (without LINE LINE: read from standard input)\n"
+          "  sweep     build and sign the transaction that moves the coins of a found\n"
+          "            key; sent only with --private or --pool ('pzpeer sweep --help')\n"
+          "  netcheck  the values and the fingerprint of a network; with --chain, also\n"
+          "            its coins as a home without a bitcoind sees them\n"
+          "  dpcheck   recompute every point of a campaign's dp.bin (a test)\n"
+          "  version   the version and the license\n"
           "\n"
-          "pzpeer run [options] [-- PZSOLVE OPTIONS]\n"
-          "pzpeer node [options]\n"
-          "pzpeer piece [the options of run] [--unpaid]\n"
-          "pzpeer key [LINE LINE]      without lines: read from the standard input\n"
-          "pzpeer sweep --to ADDRESS [options]         pzpeer sweep --help lists them\n"
-          "pzpeer netcheck N|FILE [--chain] [--allow-solved]\n"
-          "pzpeer dpcheck N|FILE DP_BIN\n"
+          "NETWORK (run, node, piece)\n"
+          "  --puzzle N         the built-in network of puzzle N [the first open puzzle\n"
+          "                     with a known public key]. A puzzle without a public key\n"
+          "                     gets a linear search: the home scans unclaimed blocks,\n"
+          "                     and nothing is paid\n"
+          "  --network FILE     a network file, for tests and for your own puzzles\n"
+          "  --allow-solved     accept a solved puzzle, as a test: nothing to win\n"
+          "  --dir DIR          the folder of the home [pznet-NAME] or of the node\n"
+          "                     [pznode-NAME]\n"
           "\n"
-          "The network (run, node, piece):\n"
-          "  --puzzle N         the network of puzzle N, which is in the program\n"
-          "                     (default: the first open puzzle with a public key).\n"
-          "                     A puzzle without a public key has a linear search:\n"
-          "                     the home scans blocks nobody claimed, nothing is paid\n"
-          "  --network FILE     a network file: for tests and puzzles of one's own\n"
-          "  --allow-solved     take a solved puzzle too, as a test: nothing to win\n"
-          "  --dir DIR          the folder of the home (default pznet-NAME) or of the\n"
-          "                     node (pznode-NAME)\n"
-          "\n"
-          "The node (run, node):\n"
-          "  --listen PORT      the TCP port other nodes dial (default 28140;\n"
-          "                     0: do not listen, only dial out)\n"
+          "NODE (run, node)\n"
+          "  --listen PORT      the TCP port that other nodes connect to [28140];\n"
+          "                     0: do not listen, only connect out\n"
           "  --bind ADDR        listen on this address only\n"
-          "  --no-portmap       do not ask the router of this LAN to let the port in\n"
-          "  --peer HOST:PORT   a node to start from, besides those found\n"
-          "  --bt-router H:P    find the other nodes through this node of the table\n"
-          "                     of BitTorrent, not the well-known ones (a test\n"
-          "                     network uses that table only with this option)\n"
-          "  --no-bt            do not use the table of BitTorrent\n"
-          "  --allow-private    take private addresses on a main-chain network\n"
-          "  --store-gb N       the records kept for others, in GB of disk (default\n"
-          "                     5; their index takes 30 to 60 % of it in RAM)\n"
-          "  --verbose          what the node does, on stderr\n"
-          "  --debug FILE       every message, step and answer of the chain into FILE\n"
-          "                     (no secret is written)\n"
+          "  --no-portmap       do not ask the router to open the port\n"
+          "  --peer HOST:PORT   a node to contact at the start, besides those found\n"
+          "  --bt-router H:P    find the other nodes through this BitTorrent DHT node,\n"
+          "                     not the well-known ones (a test network uses the DHT\n"
+          "                     only with this option)\n"
+          "  --no-bt            do not use the BitTorrent DHT\n"
+          "  --allow-private    accept private addresses on a main-chain network\n"
+          "  --store-gb N       disk for the points kept for others, in GB [5]; their\n"
+          "                     index takes 30 to 60% of that in RAM\n"
+          "  --verbose          log what the node does, to stderr\n"
+          "  --debug FILE       write every message, step and chain answer to FILE\n"
+          "                     (no secrets)\n"
           "\n"
-          "The home (run):\n"
-          "  --payout ADDRESS   where the share of this home goes; kept in the folder,\n"
-          "                     and asked on the terminal when it is missing\n"
-          "  --accept-terms     accept the terms of the payout without the question\n"
-          "  --rpc H:P:USER:PASSWORD   the chain from a bitcoind of one's own; or\n"
-          "  --rpc H:P --rpc-cookie FILE   with the .cookie of its data directory\n"
-          "  --electrum H:P     without --rpc the chain comes from Electrum servers\n"
-          "                     (plain TCP), every answer proven: those of the\n"
-          "                     network file, these, or a built-in list\n"
-          "  --pzsolve PATH, --pzsign PATH   the two programs (default: beside pzpeer)\n"
-          "  --id-bits N, --exit-when-done, --solo-wait SECONDS   for tests\n"
+          "HOME (run)\n"
+          "  --payout ADDRESS   the address that receives this home's share; saved in\n"
+          "                     the folder, and asked for on a terminal when missing\n"
+          "  --accept-terms     accept the payout terms without being asked\n"
+          "  --rpc H:P:USER:PASSWORD\n"
+          "                     read the chain from your own bitcoind; or\n"
+          "  --rpc H:P --rpc-cookie FILE\n"
+          "                     with the .cookie file of its data directory\n"
+          "  --electrum H:P     without --rpc: an Electrum server (plain TCP) to read\n"
+          "                     the chain from, at most 8; every answer is verified.\n"
+          "                     The network file can name others. With none, on the\n"
+          "                     main chain, a built-in list is used\n"
+          "  --pzsolve PATH, --pzsign PATH\n"
+          "                     the two programs [next to pzpeer]\n"
+          "  --id-bits N, --exit-when-done, --solo-wait SECONDS\n"
+          "                     for tests\n"
           "\n"
-          "The piece (piece):\n"
-          "  --unpaid           also the piece of a pair that is not paid yet: whoever\n"
-          "                     has both pieces takes the whole prize\n", f);
+          "PIECE (piece)\n"
+          "  --unpaid           also print the piece of a pair that is not paid yet.\n"
+          "                     Whoever has both pieces can take the whole prize\n", f);
     return f == stdout ? 0 : 2;
 }
 
-static int usage(void) { return usage_to(stderr); }
-
-/* a wrong command line: what is wrong, status 2 */
+/* a wrong command line: what is wrong (cmd NULL: before any command), status 2 */
 static int __attribute__((format(SYS_PRINTF, 2, 3))) bad(const char *cmd, const char *fmt, ...)
 {
     char what[400];
@@ -111,7 +119,7 @@ static int __attribute__((format(SYS_PRINTF, 2, 3))) bad(const char *cmd, const 
     va_start(ap, fmt);
     vsnprintf(what, sizeof what, fmt, ap);
     va_end(ap);
-    home_err("pzpeer %s: %s (see 'pzpeer --help')", cmd, what);
+    home_err("pzpeer%s%s: %s\nSee 'pzpeer --help'.", cmd ? " " : "", cmd ? cmd : "", what);
     return 2;
 }
 
@@ -123,8 +131,8 @@ static int puzzle_of(const char *s)
     return *s || n < 1 || n > 1000 ? 0 : n;
 }
 
-/* The network of a file, or of a puzzle when path is NULL, for the checks of records, or of claims (bn) on a linear one, which has no
- * records: its nodes take none (dht.c, answer) */
+/* Loads the network of a file, or of a puzzle when path is NULL, and prepares the checks of its records (net) or, for a linear network,
+ * of its claims (bn): a linear network has no records, and its nodes accept none (dht.c, answer). */
 static bool load_net(const secp256k1_context *ctx, const char *path, int puzzle, bool allow_solved, netfile *nf, record_net *net, block_net *bn)
 {
     char err[300];
@@ -153,15 +161,15 @@ static int cmd_dpcheck(const secp256k1_context *ctx, const char *netpath, const 
     uint64_t by_type[3] = {0, 0, 0};
     for (int n; (n = dpfeed_read(ctx, &net, &df, p, 256)) > 0;)
         for (int i = 0; i < n; i++) by_type[p[i].t + 1]++;
-    printf("%llu records: %llu tame, %llu wild +, %llu wild -, %llu wrong\n", (unsigned long long)df.next, (unsigned long long)by_type[1],
+    printf("%llu points: %llu tame, %llu wild+, %llu wild-, %llu wrong\n", (unsigned long long)df.next, (unsigned long long)by_type[1],
            (unsigned long long)by_type[2], (unsigned long long)by_type[0], (unsigned long long)df.bad);
     dpfeed_close(&df);
     return df.bad ? 1 : 0;
 }
 
-/* --chain: the coins of the address of a puzzle as a home without a node sees them, from the Electrum servers of the program, each one
- * proven: the named coins one by one, then the scan of the address. The block headers are kept in SWEEP_DIR, as pzpeer sweep keeps them
- * (the first time some 640 000: minutes). The check of a machine that will run without a node of its own. */
+/* --chain: the coins of the address of a puzzle as a home without a bitcoind sees them, from the Electrum servers of the program, each
+ * one proven: the prize coins one by one, then the scan of the address. The block headers are kept in HEADERS_DIR, as pzpeer sweep keeps
+ * them (the first time some 640 000: minutes). The check of a machine that will run without a bitcoind. */
 static int netcheck_chain(const netfile *nf)
 {
     uint8_t h160[20], spk[BTC_SPK_MAX], txid[32];
@@ -173,11 +181,11 @@ static int netcheck_chain(const netfile *nf)
     if (strcmp(nf->chain, "main")) return home_err("--chain: for a network of the main chain"), 1;
     if (nf->linear && btc_address_script(BTC_MAIN, nf->address, spk) != BTC_P2PKH_LEN) return home_err("--chain: not a P2PKH address"), 1;
     if (!nf->linear) pz_hash160(nf->pubkey33, 33, h160), btc_script_p2pkh(h160, spk);
-    if (!home_own_dir(SWEEP_DIR) || !chain_spv_init(&spv, BTC_MAIN, 0, NULL, NULL, 0, SWEEP_DIR "/headers.bin")) return 1;
+    if (!home_lock_dir(HEADERS_DIR) || !chain_spv_init(&spv, BTC_MAIN, 0, NULL, NULL, 0, HEADERS_DIR "/headers.bin")) return 1;
     spv.must_prove = 1;                                         /* every coin listed must be proven */
     if (!spv_tip(&spv.headers, &tip)) {
-        snprintf(text, sizeof text, "the block headers since block %llu are fetched from the servers into " SWEEP_DIR "/headers.bin (the first"
-                 " time: minutes)", (unsigned long long)spv.headers.base);
+        snprintf(text, sizeof text, "fetching the block headers since block %llu from the servers into " HEADERS_DIR "/headers.bin (the first"
+                 " time takes minutes)", (unsigned long long)spv.headers.base);
         home_wrap(stdout, 4, text);
     }
     int ok = chain_spv_ready(&spv, why, sizeof why) == 1;
@@ -190,17 +198,17 @@ static int netcheck_chain(const netfile *nf)
         const int k = ch.confirmations(ch.ctx, txid, vout);
         printf("%s\n    ", line);                               /* the coin on a line of its own: 79 columns */
         if (k > 0) printf("unspent, %d confirmations, proven\n", k);
-        else printf("%s\n", k == 0 ? "unspent, in no block proven yet" : k == -1 ? "spent, proven" : "no server gives it");
+        else printf("%s\n", k == 0 ? "unspent, not yet proven in a block" : k == -1 ? "spent, proven" : "no server gives it");
         ok = k != -2;
     }
     const int m = ok ? ch.scan(ch.ctx, spk, coins, COINS + 1) : -1;
     uint64_t total = 0;
     for (int i = 0; i < m && i < COINS; i++) total += coins[i].value;
     if (ok && m > COINS)
-        printf("the scan of the address: more than %d coins; the first %d have %llu satoshis,\neach proven in a block\n", COINS, COINS,
+        printf("address scan: more than %d coins; the first %d have %llu satoshis,\neach proven in a block\n", COINS, COINS,
                (unsigned long long)total);
-    else if (ok && m >= 0) printf("the scan of the address: %d coins, %llu satoshis, each proven in a block\n", m, (unsigned long long)total);
-    else if (ok) snprintf(text, sizeof text, "the scan of the address: %s", spv.unproven[0] ? spv.unproven : "no server answered"), home_wrap(stdout, 4, text);
+    else if (ok && m >= 0) printf("address scan: %d coins, %llu satoshis, each proven in a block\n", m, (unsigned long long)total);
+    else if (ok) snprintf(text, sizeof text, "address scan: %s", spv.unproven[0] ? spv.unproven : "no server answered"), home_wrap(stdout, 4, text);
     chain_spv_free(&spv);
     return ok && m >= 0 ? 0 : 1;
 }
@@ -210,7 +218,7 @@ static int cmd_netcheck(int argc, char **argv)
     netfile nf;
     char err[300], a[PZ_U256_HEX_BUF], b[PZ_U256_HEX_BUF], fp[65], kind[160], text[700], line[NETFILE_LINE_MAX];
     bool chain = false, allow_solved = false;
-    if (argc < 3) return usage();
+    if (argc < 3) return bad("netcheck", "give a puzzle number or a network file");
     for (int i = 3; i < argc; i++)
         if (!strcmp(argv[i], "--chain")) chain = true;
         else if (!strcmp(argv[i], "--allow-solved")) allow_solved = true;
@@ -235,7 +243,7 @@ static void on_signal(int sig)
     interrupted = 1;
 }
 
-/* The options of pzpeer run, node or piece (cmd; piece takes those of run, so that the command line of a home serves it) into cfg, and the
+/* The options of pzpeer run, node or piece (cmd; piece accepts those of run, so that the command line of a home serves it) into cfg, and the
  * debug log opened: -1 when they are good, else the status to end with (0 after --help). The lists cfg points to are kept here, for the
  * life of the process. */
 static int options(const char *cmd, int argc, char **argv, home_cfg *cfg)
@@ -246,19 +254,19 @@ static int options(const char *cmd, int argc, char **argv, home_cfg *cfg)
     cfg->peers = peers, cfg->electrum = servers, cfg->bt_routers = routers;
     for (int i = 2; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
-        if (run && !strcmp(a, "--")) {                          /* the rest goes to pzsolve hunt, but not what pzpeer gives it itself */
+        if (run && !strcmp(a, "--")) {                          /* the rest goes to pzsolve hunt, but not what pzpeer sets itself */
             static const char *const OWN[] = {"--puzzle", "--range", "--address", "--pubkey", "--campaign", "--dir", "--seed", "--mode", "--step",
                                               "--part", "--dp-bits", "--jump-seed", "--start-key", "--ui"};   /* --part: half a block would be claimed */
             for (int j = i + 1; j < argc; j++) {
                 const char *o = argv[j];
-                const size_t l = strcspn(o, "=");                 /* pzsolve takes a long option by any unique start of its name */
+                const size_t l = strcspn(o, "=");                 /* pzsolve accepts a long option by any unique start of its name */
                 bool own = false;
                 if (o[0] == '-' && o[1] != '-')                    /* short ones, also grouped (-qk) or with their value (-k02aa) */
                     for (const char *c = o + 1; *c && isalpha((unsigned char)*c) && !own; c++) own = strchr("prakcdsm", *c) != NULL;
                 for (size_t k = 0; !own && o[0] == '-' && o[1] == '-' && l > 2 && k < sizeof OWN / sizeof *OWN; k++) own = !strncmp(o, OWN[k], l);
-                if (own) return bad(cmd, "%s after --: pzpeer gives pzsolve the range, the part, the key, the walk and the folder itself", o);
+                if (own) return bad(cmd, "%s after --: pzpeer itself sets the range, the part, the key, the walk and the folder of pzsolve", o);
             }
-            cfg->pzsolve_args = (const char *const *)argv + i + 1, cfg->nargs = argc - i - 1;
+            cfg->pzsolve_args = (const char *const *)argv + i + 1, cfg->npzsolve_args = argc - i - 1;
             break;
         }
         if (!strcmp(a, "--verbose")) { cfg->verbose = true; continue; }
@@ -323,18 +331,18 @@ static int cmd_node(const secp256k1_context *ctx, int argc, char **argv)
     record_net net;
     block_net bn;
     uint8_t seed[32];
-    home_identity id;
+    node_identity id;
     if (!load_net(ctx, opt.network, opt.puzzle, opt.allow_solved, &nf, &net, &bn)) return 1;
     if (!opt.dir) snprintf(dirname, sizeof dirname, "pznode-%.31s", nf.net), opt.dir = dirname;
-    if (!home_own_dir(opt.dir)) return 1;
+    if (!home_lock_dir(opt.dir)) return 1;
     snprintf(seedpath, sizeof seedpath, "%s/node.seed", opt.dir);      /* its identity, as the keys of a Bitcoin node in its folder */
     const int got = keys_seed_file(seedpath, seed, err, sizeof err);
     if (!got) return home_err("%s", err), 1;
-    if (got == 2) home_say("a new node seed in %s: the identity of this node (no coin depends on it)", seedpath);
+    if (got == 2) home_say("new node seed written to %s: the identity of this node (no coins depend on it)", seedpath);
     const bool have_id = keys_identity(ctx, seed, nf.fp, opt.id_bits, &id);
     pz_secure_zero(seed, sizeof seed);
     if (!have_id) return home_err("no identity from this node seed"), 1;
-    dht_config cfg = home_node(&opt, &nf, &net, &id, opt.dir);
+    dht_config cfg = home_node_config(&opt, &nf, &net, &id, opt.dir);
     cfg.blocks = nf.linear ? &bn : NULL;
     dht *d = dht_create(&cfg, err, sizeof err);
     if (!d) return pz_secure_zero(&id, sizeof id), home_err("%s", err), 1;
@@ -348,9 +356,9 @@ static int cmd_node(const secp256k1_context *ctx, int argc, char **argv)
     for (int tick = 1; n >= 0 && !interrupted; tick++) {
         sys_sleep_ms(200);
         if (tick % 300 == 0) {                                 /* every minute */
-            const int c = dht_count(d);
-            home_say("%d contact%s, %llu %s held", c, c == 1 ? "" : "s", (unsigned long long)(nf.linear ? dht_claims_held(d) : dht_local_count(d)),
-                     nf.linear ? "claims" : "records");
+            const int c = dht_contact_count(d);
+            home_say("%d contact%s, %llu %s kept for others", c, c == 1 ? "" : "s",
+                     (unsigned long long)(nf.linear ? dht_claims_held(d) : dht_records_held(d)), nf.linear ? "claims" : "points");
         }
     }
     dht_stop(d);
@@ -379,7 +387,7 @@ static int cmd_run(int argc, char **argv)
     char err[300], dirname[48];
     if (!netfile_get(cfg.network, cfg.puzzle, cfg.allow_solved, &nf, err, sizeof err)) return home_err("%s", err), 1;
     if (!cfg.dir) snprintf(dirname, sizeof dirname, "pznet-%.31s", nf.net), cfg.dir = dirname;
-    return home_own_dir(cfg.dir) ? home_run(&cfg, &nf) : 1;
+    return home_lock_dir(cfg.dir) ? home_run(&cfg, &nf) : 1;
 }
 
 /* pzpeer piece: the pieces a home can publish (home_piece), from its folder: --dir, the one pzpeer run makes, or the folder pzpeer is
@@ -403,10 +411,10 @@ static int cmd_key(const secp256k1_context *ctx, int argc, char **argv)
     enum { LINES = 128 };
     static const char *const WHY[] = {"", "these pieces do not make the key: a digit is wrong in one of the lines",
                                       "the lines hold the same piece: the line of the other home of the pair is needed",
-                                      "the lines are of different pairs (the 8 digits before the piece): the two homes must publish their lines"
-                                      " of the same pair",
-                                      "the lines are of different puzzles: their public keys differ",
-                                      "two lines of pzpeer piece are needed, one of each home of a pair, as arguments or on the standard input"};
+                                      "the lines belong to different pairs (the 8 digits before the piece): the two homes must publish their"
+                                      " lines of the same pair",
+                                      "the lines belong to different puzzles: their public keys differ",
+                                      "two 'pzpeer piece' lines are needed, one from each home of a pair, as arguments or on standard input"};
     static pieces_line p[LINES];
     static char text[4096];
     uint8_t key[32], h160[20];
@@ -420,16 +428,19 @@ static int cmd_key(const secp256k1_context *ctx, int argc, char **argv)
             const int w = pieces_join(ctx, &p[i], &p[j], key);
             if (w < why) why = w, at = i;
         }
-    if (damaged) home_err("%d line%s damaged: a line is pzpiece1: and three groups of 66, 8 and 64 hex digits, with ':' between them", damaged,
-                          damaged == 1 ? " is" : "s are");
+    if (damaged) home_err("%d line%s damaged. A line is 'pzpiece1:' followed by three groups of 66, 8 and 64 hex digits, separated by ':'",
+                          damaged, damaged == 1 ? " is" : "s are");
     if (why) return home_err("%s", WHY[why]), 1;
     pz_hex_encode(key, 32, hex), pz_hex_encode(p[at].pubkey33, 33, pub);
     pz_hash160(p[at].pubkey33, 33, h160);
     printf("private key hex: 0x%s\n", hex + strspn(hex, "0"));
     if (pz_privkey_to_wif(key, true, wif, sizeof wif)) printf("WIF compressed:  %s\n", wif);
     if (pz_hash160_to_address(h160, addr, sizeof addr)) printf("address:         %s\n", addr);
+    int puzzle = 0;
     for (int i = 0; i < PZ_NUM_PUZZLES; i++)
-        if (!strcmp(PZ_PUZZLES[i].pubkey, pub)) printf("puzzle:          %d\n", PZ_PUZZLES[i].n);
+        if (!strcmp(PZ_PUZZLES[i].pubkey, pub)) puzzle = PZ_PUZZLES[i].n;
+    if (puzzle) printf("puzzle:          %d\n", puzzle);
+    else printf("puzzle:          none of the table: check the address\n");
     pz_secure_zero(key, sizeof key), pz_secure_zero(hex, sizeof hex), pz_secure_zero(wif, sizeof wif);
     return 0;
 }
@@ -440,8 +451,8 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);                                   /* a terminal or a pipe that goes away is no reason to die, leaving pzsolve */
 #endif
     const char *cmd = argc >= 2 ? argv[1] : "";
-    if (argc == 2 && (!strcmp(cmd, "--help") || !strcmp(cmd, "-h") || !strcmp(cmd, "help"))) return usage_to(stdout);
-    if (argc == 3 && !strcmp(argv[2], "--help") && strcmp(cmd, "sweep")) return usage_to(stdout);   /* sweep has a help of its own */
+    if (!strcmp(cmd, "--help") || !strcmp(cmd, "-h") || !strcmp(cmd, "help")) return usage_to(stdout);
+    if (argc == 3 && !strcmp(argv[2], "--help") && strcmp(cmd, "sweep")) return usage_to(stdout);   /* sweep has its own help */
     if (!strcmp(cmd, "version")) {                              /* the notice of pzsolve, word for word */
         printf("pzpeer %s (%s)\n", PZ_VERSION, PZ_BUILD_INFO);
         home_wrap(stdout, 0, "Copyright (C) 2026 Leonardo Boulay\n"
@@ -459,6 +470,8 @@ int main(int argc, char **argv)
          : !strcmp(cmd, "key")      ? cmd_key(ctx, argc, argv)
          : !strcmp(cmd, "sweep")    ? sweep_main(argc, argv)
          : !strcmp(cmd, "netcheck") ? cmd_netcheck(argc, argv)
-         : !strcmp(cmd, "dpcheck") && argc == 4 ? cmd_dpcheck(ctx, argv[2], argv[3])
-                                    : usage();
+         : !strcmp(cmd, "dpcheck")  ? argc == 4 ? cmd_dpcheck(ctx, argv[2], argv[3])
+                                                : bad("dpcheck", "give a puzzle number or a network file, and a dp.bin")
+         : argc < 2                 ? usage_to(stderr)
+                                    : bad(NULL, "unknown command '%s'", cmd);
 }

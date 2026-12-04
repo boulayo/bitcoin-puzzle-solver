@@ -52,9 +52,10 @@ static void detect_os(sysinfo_t *s)
         if (s->core_of[i] < 0) s->core_of[i] = s->ncore++;
 }
 
-void sysinfo_pin_thread(const sysinfo_t *s, int n)
+void sysinfo_pin_thread(const sysinfo_t *s, int n, int threads)
 {
     /* a hint only: Windows keeps moving threads for power management, and hard affinity would fight it */
+    (void)threads;
     if (s->ncpu <= 0) return;
     SetThreadIdealProcessor(GetCurrentThread(), (DWORD)(s->cpu_ids[n % s->ncpu] % 64));
 }
@@ -126,11 +127,12 @@ static void detect_os(sysinfo_t *s)
     s->mem_avail = avail;
 }
 
-void sysinfo_pin_thread(const sysinfo_t *s, int n)
+void sysinfo_pin_thread(const sysinfo_t *s, int n, int threads)
 {
     /* macOS has no thread affinity (THREAD_AFFINITY_POLICY is only a hint and does nothing on Apple Silicon): the scheduler decides */
     (void)s;
     (void)n;
+    (void)threads;
 }
 
 #else
@@ -226,9 +228,9 @@ static void detect_os(sysinfo_t *s)
     }
 }
 
-void sysinfo_pin_thread(const sysinfo_t *s, int n)
+void sysinfo_pin_thread(const sysinfo_t *s, int n, int threads)
 {
-    if (s->ncpu <= 0) return;
+    if (s->ncpu <= 0 || (threads <= s->ncore && threads < s->ncpu)) return;
     cpu_set_t set;
     CPU_ZERO(&set);
     CPU_SET(s->cpu_ids[n % s->ncpu], &set);

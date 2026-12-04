@@ -164,29 +164,34 @@ bool netfile_parse(const char *text, netfile *nf, char *err, size_t errlen)
         if (snprintf(canon, NETFILE_LINE_MAX, "%s=%s", k, v) >= NETFILE_LINE_MAX) return fail(err, errlen, "a line is too long", NULL);   /* never: it was one */
         int i;
         if ((i = key_index(k, DEFINING, NIMM)) >= 0) {
-            if (seen[i]) return fail(err, errlen, "repeated key", k);
+            if (seen[i]) return fail(err, errlen, "repeated line", k);
             seen[i] = true;
             if (!set_defining(nf, i, v, err, errlen)) return false;
             imm[nimm++] = canon;
         } else if (key_index(k, OPTIONAL, sizeof OPTIONAL / sizeof *OPTIONAL) >= 0) {
             opt[nopt++] = canon;
         } else {
-            return fail(err, errlen, "unknown key", k);
+            return fail(err, errlen, "unknown line", k);
         }
     }
     nf->linear = seen[8];
     const unsigned want = nf->linear ? LINEAR : KANGAROO;
     for (size_t i = 0; i < NIMM; i++) {
-        if (!seen[i] && want >> i & 1) return fail(err, errlen, "missing key", DEFINING[i]);
-        if (seen[i] && !(want >> i & 1)) return fail(err, errlen, nf->linear ? "a key a network with an address does not take:" : "a key a network with a public key does not take:", DEFINING[i]);
+        if (!seen[i] && want >> i & 1) return fail(err, errlen, "missing line", DEFINING[i]);
+        if (seen[i] && !(want >> i & 1))
+            return fail(err, errlen, nf->linear ? "a linear network (address=) cannot have the line:" : "a kangaroo network (pubkey=) cannot have the line:",
+                        DEFINING[i]);
     }
     uint8_t raw[32];                                           /* P2PKH: version 0 on the main chain, 0x6f on the others */
     if (nf->linear && (pz_base58check_decode(nf->address, raw, sizeof raw) != 21 || raw[0] != (strcmp(nf->chain, "main") ? 0x6f : 0)))
         return fail(err, errlen, "the address is not a P2PKH address of the chain:", nf->address);
     if (nf->linear) memcpy(nf->h160, raw + 1, 20);
+    block_net bn;
+    if (nf->linear && (netfile_blocks(nf, &bn), block_count(&bn)) == UINT64_MAX)
+        return fail(err, errlen, "the range has 2^64 blocks or more: too many for a linear search", NULL);
     char pub[67];
     pz_hex_encode(nf->pubkey33, 33, pub);
-    for (int i = 0; i < PZ_NUM_PUZZLES && !nf->linear; i++)   /* a puzzle whose key the table gives: nothing to win */
+    for (int i = 0; i < PZ_NUM_PUZZLES && !nf->linear; i++)   /* a puzzle whose key the puzzle database gives: nothing to win */
         if (PZ_PUZZLES[i].privkey[0] && !strcmp(PZ_PUZZLES[i].pubkey, pub)) nf->solved = PZ_PUZZLES[i].n;
     char canon_imm[NIMM * NETFILE_LINE_MAX];
     size_t li = 0;
@@ -205,7 +210,7 @@ static bool netfile_load(const char *path, netfile *nf, char *err, size_t errlen
 {
     FILE *f = fopen(path, "rb");
     if (!f) {
-        snprintf(err, errlen, "cannot open the network file %s", path);
+        snprintf(err, errlen, "cannot open the network file '%s' (for a built-in network, give the puzzle number)", path);
         return false;
     }
     const size_t cap = MAX_LINES * NETFILE_LINE_MAX + 1;   /* more than any valid file holds */
@@ -230,7 +235,8 @@ bool netfile_puzzle(int n, netfile *nf, char *err, size_t errlen)
     for (int i = 0; i < PZ_NUM_PUZZLES && !p; i++)
         if (n ? PZ_PUZZLES[i].n == n : PZ_PUZZLES[i].pubkey[0] && !PZ_PUZZLES[i].privkey[0]) p = &PZ_PUZZLES[i];
     if (!p || (!p->pubkey[0] && !p->address[0])) {
-        snprintf(err, errlen, n ? "puzzle %d: not in the table" : "no open puzzle with a public key", n);
+        snprintf(err, errlen, n ? "puzzle %d: pzpeer has no network for it (the puzzles are 1 to %d)" : "no open puzzle with a public key", n,
+                 PZ_NUM_PUZZLES);
         return false;
     }
     char a[PZ_U256_HEX_BUF], b[PZ_U256_HEX_BUF], text[2400], js[65];
@@ -242,10 +248,10 @@ bool netfile_puzzle(int n, netfile *nf, char *err, size_t errlen)
         l = snprintf(text, sizeof text, "net=p%d\npuzzle=%d\naddress=%s\nrange=%s:%s\nblockbits=44\nchain=main\n", p->n, p->n, p->address,
                      pz_u256_to_hex(&lo, a), pz_u256_to_hex(&hi, b));
     else {
-        if (!hex_exact(p->pubkey, pub, 33)) return fail(err, errlen, "a public key of the table of the puzzles", NULL);
+        if (!hex_exact(p->pubkey, pub, 33)) return snprintf(err, errlen, "internal error: a public key of the puzzle database is invalid"), false;
         memcpy(m + 12, pub, 33);
         pz_sha256(m, sizeof m, seed);
-        for (int i = 0; i < 32; i++) snprintf(js + 2 * i, 3, "%02x", seed[i]);
+        pz_hex_encode(seed, 32, js);
         /* an open puzzle is for thousands of homes; a solved one is a test of a few, which keep and publish far fewer points */
         const int few = p->privkey[0] ? 22 : 44, dp = (p->n - 1) / 2 - few > 8 ? (p->n - 1) / 2 - few : 8;
         l = snprintf(text, sizeof text, "net=p%d\npuzzle=%d\npubkey=%s\nrange=%s:%s\njumpseed=%s\nschema=net-06\ndpbits=%d\nchain=main\n", p->n, p->n,
@@ -282,7 +288,7 @@ bool netfile_get(const char *path, int n, bool allow_solved, netfile *nf, char *
 {
     if (!(path ? netfile_load(path, nf, err, errlen) : netfile_puzzle(n, nf, err, errlen))) return false;
     if (nf->solved && !allow_solved)
-        return snprintf(err, errlen, "puzzle %d is solved: its key is public (pzsolve puzzle %d). --allow-solved runs its network all the"
-                                     " same, as a test", nf->solved, nf->solved), false;
+        return snprintf(err, errlen, "puzzle %d is solved: its key is public (pzsolve puzzle %d). To use its network anyway, as a test:"
+                                     " --allow-solved", nf->solved, nf->solved), false;
     return true;
 }

@@ -300,7 +300,7 @@ bool sys_mkdir(const char *path)
 
 /* A folder, not a link to one, made this user's alone: its rights are set again (a folder made by hand took those of the one above),
  * which takes the right to change them, and the folder of another user does not give it. */
-bool sys_private(const char *path)
+bool sys_dir_is_private(const char *path)
 {
     const DWORD a = GetFileAttributesA(path);
     PSECURITY_DESCRIPTOR sd = private_sd();

@@ -9,7 +9,7 @@
  *   os       the operating system's generator: getrandom (Linux), getentropy (macOS, BSD), BCryptGenRandom (Windows). 64 bytes in
  *            two calls, which must differ.
  * The OS generator is mandatory: if it fails there is no seed. The other two are mixed in as they come: nothing tests them, nothing is
- * counted for them, and a machine without them gets its seed all the same.
+ * counted for them, and a machine without them still gets its seed.
  *
  * The guarantee: the seed is as good as the operating system's generator, which every other secret of the programs comes from too. If
  * that generator is weak, the seed is no worse than it, and as good as the better of the other two. Nothing here measures entropy,

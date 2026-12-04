@@ -85,7 +85,7 @@ static int merge_selftest(void)
         kang_free_test_state(ks);
         return 1;
     }
-    /* A is a log of this version, B one of version 4 (no jump table in the header: taken as it is), C another campaign's, D this campaign's
+    /* A is a log of this version, B one of version 4 (no jump table in the header: accepted as it is), C another campaign's, D this campaign's
      * written with another jump table, with B's points */
     u8 other[32], tag[4];
     memset(other, 0x5A, sizeof other);
@@ -231,8 +231,8 @@ static int range_selftest(void)
 
 /* The herd across stops: a herd walks, is saved to herd.bin and read back two sessions later (the one between died before its walkers
  * moved), and herds of other sizes take it (one with two threads, as a GPU does): every walker taken back is the same point with the same
- * distance, sign and group, the rest start anew; the first one taken removes the file (a run that does not stop well leaves none); a file
- * of another jump table or another --node is not taken. */
+ * distance, sign and group, the rest start from new points; the first one taken removes the file (a run that does not stop well leaves
+ * none); a file of another jump table or another --node is not taken. */
 static bool same_walker(kang_worker *a, int i, kang_worker *b, int j)
 {
     pz_fe ax = a->x[i], ay = a->y[i], bx = b->x[j], by = b->y[j];

@@ -614,7 +614,7 @@ static void test_http(void)
         free(wire);
     }
 
-    /* a scan the client gives up on is aborted: the node would go on with it and refuse the next one */
+    /* a scan the client gives up on is aborted: bitcoind would continue it and refuse the next one */
     C.scan_timeout_ms = 300;
     {
         const char *a1[1] = {"1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"};

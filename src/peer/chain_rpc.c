@@ -21,14 +21,14 @@ int chain_rpc_ready(chain_rpc *c, char *why, size_t cap)
 {
     btc_chaininfo ci;
     btc_chain on;
-    if (!btc_rpc_getblockchaininfo(c->rpc, &ci)) return snprintf(why, cap, "the node does not answer: %s", c->rpc->err.msg), 0;
+    if (!btc_rpc_getblockchaininfo(c->rpc, &ci)) return snprintf(why, cap, "bitcoind does not answer: %s", c->rpc->err.msg), 0;
     /* the names of getblockchaininfo are those of the network file, but for the fourth test network, which shares the forms of test */
     if (!btc_chain_parse(strcmp(ci.chain, "testnet4") ? ci.chain : "test", &on) || on != c->chain)
-        return snprintf(why, cap, "the node is on the chain %s, not on %s", ci.chain, btc_chain_name(c->chain)), -1;
+        return snprintf(why, cap, "bitcoind is on the chain %s, not on %s", ci.chain, btc_chain_name(c->chain)), -1;
     if (ci.ibd || ci.headers > ci.blocks + 1)
-        return snprintf(why, cap, "the node is still syncing: block %llu of %llu", (unsigned long long)ci.blocks,
+        return snprintf(why, cap, "bitcoind is still syncing: block %llu of %llu", (unsigned long long)ci.blocks,
                         (unsigned long long)ci.headers), 0;
-    snprintf(why, cap, "the node is at block %llu%s", (unsigned long long)ci.blocks, ci.pruned ? ", pruned" : "");
+    snprintf(why, cap, "bitcoind is at block %llu%s", (unsigned long long)ci.blocks, ci.pruned ? ", pruned" : "");
     return 1;
 }
 

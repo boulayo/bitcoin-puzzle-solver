@@ -67,7 +67,7 @@ static void bs_progress(run_ctx *r, progress_info *pi)
     pi->unit = "baby steps";
     pi->eta = (eta_in){ETA_NONE, done, total - done, 0, false, 0};   /* no estimate of the search until it starts and its speed is known */
     const char *what = ph == PH_LOAD ? "reading the table from file" : ph == PH_SAVE ? "saving the table to file" : "building the baby-step table";
-    pz_fmt_si((double)b->P.Ng, c, sizeof c);
+    pz_fmt_count((double)b->P.Ng, c, sizeof c);
     pz_fmt_bytes((double)b->table_bytes, a, sizeof a);
     snprintf(pi->detail, sizeof pi->detail, "phase 1 of 2: %s (%s)\nafter the table: %s giant steps to check", what, a, c);
 }
@@ -98,7 +98,7 @@ static void *search_worker(void *p)
     bs_warg *w = p;
     bs_run *b = w->b;
     run_ctx *r = b->r;
-    sysinfo_pin_thread(&r->sys, w->slot);
+    sysinfo_pin_thread(&r->sys, w->slot, r->nthreads);
     u64 want = (u64)1 << 18;
     const int widx = b->widx[w->slot];
     while (!atomic_load(&r->stop)) {
@@ -250,8 +250,8 @@ int run_bsgs(run_ctx *r)
     const u64 bytes = bsgs_bytes_for(T);
     char mb[48], bsgs_cost[48], kang_cost[48], tg[32], ng[32];
     pz_fmt_bytes((double)bytes, mb, sizeof mb);
-    pz_fmt_si((double)bsgs_mean_cost(&b->P.W, T), bsgs_cost, sizeof bsgs_cost);
-    pz_fmt_si((double)kang_mean_cost(&b->P.W), kang_cost, sizeof kang_cost);
+    pz_fmt_count((double)bsgs_mean_cost(&b->P.W, T), bsgs_cost, sizeof bsgs_cost);
+    pz_fmt_count((double)kang_mean_cost(&b->P.W), kang_cost, sizeof kang_cost);
     pz_log(PZ_LOG_INFO, "BSGS: table of %s baby steps (%s), %s giant steps", pz_fmt_u64(T, tg, sizeof tg), mb, pz_fmt_u64(b->P.Ng, ng, sizeof ng));
     pz_log(PZ_LOG_INFO, "BSGS: mean cost %s operations (the kangaroo: %s)", bsgs_cost, kang_cost);
     if (r->use_gpu && gpu_count_usable() > 0)

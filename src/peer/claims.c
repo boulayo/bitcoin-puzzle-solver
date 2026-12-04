@@ -98,6 +98,8 @@ claims *claims_open(const char *path, const uint8_t fp[32], char *err, size_t er
     return c;
 }
 
+void claims_sync(claims *c) { (void)sys_sync(c->fd); }
+
 void claims_close(claims *c)
 {
     if (!c) return;

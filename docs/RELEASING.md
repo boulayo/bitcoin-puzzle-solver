@@ -9,7 +9,7 @@
 * Whatever a release removes or stops reading (an option, an environment variable, a file format, a way of resuming) is listed in the
   "Removed" section of its `CHANGELOG.md` entry, with what to do instead.
 * Every release has an annotated git tag `vX.Y.Z` and an entry in `CHANGELOG.md`.
-* The campaign files have format numbers of their own (`format=` in `campaign.conf`, `PZSCHED n`, `PZDPn`, `PZBSGSnn`): the program
+* The campaign files have their own format numbers (`format=` in `campaign.conf`, `PZSCHED n`, `PZDPn`, `PZBSGSnn`): the program
   refuses a format it does not know instead of misreading it. `campaign.conf` also records the version that created the campaign
   (`created_with`) and, when it has a line that an older version would ignore, the oldest version that may resume it (`requires=`).
 * The three programs, pzsolve, pzpeer and pzsign, have one version: `pzsolve version` (and `pzpeer version`, `pzsign version`)
@@ -20,8 +20,8 @@
   archive, it is `X.Y.Z`. pzsolve keeps its GPU tuning (`gpu_tune.txt`) and its machine profile (`machine_profile.txt`) under the
   version it reports, so a test build measures for itself and shares them neither with the release nor with a build of another
   commit. Where a version is compared as a number (`requires=`) only the three numbers count: a test build is its `X.Y.Z` there.
-* pzpeer and pzsign have not been released yet: until they are, their file formats, their protocol and their options may change.
-  Campaign files written by a released pzsolve keep working, or the change is in the table at the end.
+* Until 2.0 the file formats, the protocol and the options of pzpeer and pzsign may change in a MINOR release. Campaign files written
+  by a released pzsolve keep working, or the change is in the table at the end.
 
 ## Changelog discipline
 
@@ -51,7 +51,7 @@ tools/check_binary.sh     the checks of a program about to be shipped: the glibc
 tools/check_docs.sh       the links of every document
 tools/ci_apt_install.sh   installs the packages of the workflows (MinGW-w64, QEMU) with a time limit per try and retries
 .github/workflows/        ci.yml (every push and pull request), release.yml (the release), mainnet.yml (the public Electrum
-                          servers, once a week)
+                          servers and the BitTorrent DHT: weekly, by hand, and at each change of that code)
 GitHub Releases           the archives of every published version, with SHA256SUMS
 ```
 
@@ -98,7 +98,7 @@ take the glibc symbols of the machine that builds them, and the package must nee
    Windows package on a Windows machine, and publishes the five archives with `SHA256SUMS` as a GitHub Release for the tag. The
    macOS Intel programs are cross-compiled on the Apple Silicon runner (`make MACOS_ARCH=x86_64`) and self-tested under Rosetta: a
    runner without it fails the job, since an untested program is not published. When the workflow has finished, open the release
-   page and check that every archive and the checksum file are there.
+   page and check that every archive and the checksum file are present.
 
 The workflow can also be run by hand (Actions tab, "Run workflow"). Without "publish" it only builds the archives and keeps them as
 artifacts of the run: a test build, which is not gated on the CI. With "publish" it creates the tag on the selected commit and a
@@ -141,7 +141,7 @@ has a GPU (CUDA or OpenCL), also run `pzsolve selftest` and `pzsolve bench` and 
 **The CI tests pzpeer and pzsign further than `verify.sh`**: one more reason why a release needs a green CI. Besides the build and
 the self-test of pzsolve on the five platforms and its unit tests, `ci.yml` runs `make peer-test` with the real pzsign, the unit
 tests of pzpeer and its fuzzer under ASAN, UBSAN and TSAN, pzsign under TSAN, and on a Bitcoin Core in regtest the session of two
-homes, the whole network with a node and with the light chain, `pzpeer sweep` and the shared linear search
+homes, the whole network with a bitcoind and with the light chain, `pzpeer sweep` and the shared linear search
 (`tests/peer/e2e_*.sh`); also `tools/check_binary.sh`, `tools/gen_puzzles.py --check`, `tools/check_docs.sh` and `make test-shani`
 (the SHA-extension code under QEMU).
 
@@ -152,9 +152,11 @@ Two checks that no workflow gates a release on:
   `pip download nvidia-cuda-nvrtc-cu12==12.0.140`; it runs `python3 -I tools/gen_ptx.py --nvrtc "$PZ_NVRTC" --check`, about a
   minute). For a release that changed a kernel, run `PZ_NVRTC=/path/to/libnvrtc.so.12 tools/release.sh X.Y.Z`, or `verify.sh` by
   itself, so that a stale module cannot ship.
-* **The public Electrum servers.** `mainnet.yml` runs `tests/peer/mainnet.sh` once a week and by hand, on Linux, macOS and Windows:
-  the block headers fetched, the coins of puzzles 140 and 71 proven, a sweep built, nothing sent. Its result depends on servers
-  this project does not run, so it is apart from the CI: look at its last run before a release.
+* **The public Electrum servers and the BitTorrent DHT.** `mainnet.yml` runs weekly, by hand, and at each change of that code.
+  `tests/peer/mainnet.sh`, on Linux, macOS and Windows: the block headers fetched, the coins of puzzles 140 and 71 proven, a sweep
+  built, nothing sent. `tests/peer/meet_mainnet.sh`, on Linux and macOS: two nodes that look for each other's address in the
+  BitTorrent DHT. Its result depends on servers this project does not run, so it is apart from the CI: look at its last run before
+  a release.
 
 ## Compatibility of the files between versions
 
@@ -166,6 +168,7 @@ The public versions start at 1.8.0.
 | 1.11.0 | BSGS tables are saved as `PZBSGS02`, which earlier versions cannot read. The Italian spellings of the options are gone: use those of `--help` |
 | 1.12.0 | a new `dp.bin` is `PZDP5` (with the jump table id in its header), which earlier versions cannot read; a `PZDP4` file of 1.9.1 to 1.11.0 is read and continued as it is. `--limit 100` is refused (it meant no limit: leave `--limit` out) |
 | 1.14.0 | BSGS tables are saved as `PZBSGS03` (4-byte cells), which 1.13.0 and earlier cannot read |
+| 1.21.0 | `campaign.conf` may have `encrypt_pubkey=`. An earlier version ignores the line and would write the key in plain: do not resume an encrypting campaign with one (`requires=` cannot stop it: those versions do not read that line either) |
 | 1.24.0 | BSGS tables of 1.13.0 and earlier (`PZBSGS01`, `PZBSGS02`) are refused: delete the file, and the next run builds the table again as `PZBSGS03`, in half the RAM. A campaign with `--step`, or of the shared network, has `requires=1.24.0` |
 
 To continue a campaign with a specific version, use the binary of that version from the GitHub Releases page, or build the tag

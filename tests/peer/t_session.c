@@ -395,7 +395,7 @@ typedef struct {
 } queue;
 
 /* what an end does to its own messages of the second signing (the counts of the first tell which one is the last): sends it, drops it (and
- * its S_SIGNED), drops it and keeps the channel alive for ever, aborts instead, damages it, or sends it and then garbage and an abort */
+ * its S_SIGNED), drops it and keeps the channel alive forever, aborts instead, damages it, or sends it and then garbage and an abort */
 enum { LAST_SENT, LAST_DROPPED, LAST_PUMP, LAST_ABORT, LAST_DAMAGED, LAST_JUNK };
 
 typedef struct {
@@ -484,7 +484,7 @@ static void q_drain(queue *q)
 /* ---- the files of a case: a folder of its own ---- */
 
 static char g_dir[64];
-static const char *g_case = "";                               /* the case under way, for the watchdog */
+static const char *g_case = "";                               /* the running case, for the watchdog */
 
 /* a case that hangs fails with its name, instead of holding the run until the CI stops it */
 static void watchdog(int sig)
@@ -587,7 +587,7 @@ typedef struct {
     const char *bin[2];               /* the pzsign of each home (NULL: the real one) */
     const char *why;                  /* in the reason of both homes, when not NULL */
     bool scan_fails;                  /* the scan of the puzzle address fails: the prize of the network file is given */
-    bool frozen;                      /* the chain stops, and a wait gives up after a while of block_ms a block */
+    bool frozen;                      /* the chain stops, and a wait gives up after a while of block_ms per block */
     int slow_ms;                      /* F's scans take this long, more than the partner waits for a message (6 s) */
     bool silent0;                     /* the pzsign of home 0 sends nothing: home 1, which never heard it, counts no failure */
     int block_ms;
@@ -758,13 +758,13 @@ static void run_case(const tcase *tc, const char *bin)
     pz_sha256(fm, sizeof fm, own);
     memcpy(fm, "pznet1/paid", 11);
     pz_sha256(fm, sizeof fm, paid_key);
-    for (int i = 0; i < 2; i++) {                               /* and each home on the network, for ever */
+    for (int i = 0; i < 2; i++) {                               /* and each home on the network, in total */
         memcpy(fm, "pznet1/ever", 11), memcpy(fm + 43, xo[i], 32);
         pz_sha256(fm, sizeof fm, ever[i]);
         memcpy(fm, "pznet1/pays", 11);
         pz_sha256(fm, sizeof fm, pays[i]);
     }
-    const int F_home = !memcmp(pair[pieces_first(&net, pair)].owner, xo[0], 32) ? 0 : 1, S_home = 1 - F_home;
+    const int F_home = !memcmp(pair[pieces_party_f(&net, pair)].owner, xo[0], 32) ? 0 : 1, S_home = 1 - F_home;
     for (int i = 0; i < 2; i++) {
         session_cfg *g = &h[i].cfg;
         memset(g, 0, sizeof *g);
@@ -796,7 +796,7 @@ static void run_case(const tcase *tc, const char *bin)
         if (!tc->taken) {                                       /* the prize, as a line of the network file gives it */
             payout_coin pc[64];
             CHECK(chn[i].in.scan(chn[i].in.ctx, puzzle_spk, pc, 64) == 1);
-            g->named[0] = pc[0], g->nnamed = 1;
+            g->prize_coins[0] = pc[0], g->nprize_coins = 1;
         }
         g->chan = &chan[i];
         g->timeout_ms = 6000, g->poll_ms = 50, g->cancel_blocks = tc->cancel_blocks ? tc->cancel_blocks : 3, g->alive_ms = 1;
@@ -804,10 +804,10 @@ static void run_case(const tcase *tc, const char *bin)
         snprintf(l, sizeof l, "limit%d", i);
         in_dir(l, limpath[i], sizeof limpath[i]);
         remove(limpath[i]);
-        lim[i] = (session_limit){.path = limpath[i], .max = 10, .pair_max = 3, .ever_max = 64, .pay_max = 5, .pay_ever_max = 10};
+        lim[i] = (session_limit){.path = limpath[i], .max = 10, .point_max = 3, .ever_max = 64, .pay_max = 5, .pay_ever_max = 10};
         pthread_mutex_init(&lim[i].mu, NULL);
         g->limit = &lim[i], g->on_proved = on_proved, g->user = &proved[i];
-        /* the network with the time of its first failure; the others for ever */
+        /* the network with the time of its first failure; the others without one */
         if (!i && tc->limit[0]) add_line(limpath[0], net.fp, tc->limit[0], (long long)time(NULL) - (tc->limit_old ? 31 * 86400LL : 0));
         if (i && tc->limit[1]) add_line(limpath[1], own, tc->limit[1], 0);
         if (!i && tc->limit_ever) add_line(limpath[0], ever[0], tc->limit_ever, 0);
@@ -952,9 +952,8 @@ static void run_case(const tcase *tc, const char *bin)
         CHECK(fails_of(limpath[i], net.fp) == (i || tc->limit_old ? 0 : tc->limit[0]) + failed);
         CHECK(fails_of(limpath[i], own) == (i ? tc->limit[1] : 0) + failed);
         CHECK(fails_of(limpath[i], ever[i]) == (i ? 0 : tc->limit_ever) + failed);
-        /* a payout counts from the signing of its first transaction until it pays, for the point and the home */
-        const unsigned tries = tc->expect == CANCEL || tc->expect == FIRST || tc->expect == OTHER || tc->expect == COINS || tc->expect == REORG ||
-                               (tc->bin[0] && failed);
+        /* a payout counts from a signed first transaction until it pays, for the point and the home */
+        const unsigned tries = tc->expect == CANCEL || tc->expect == FIRST || tc->expect == OTHER || tc->expect == COINS || tc->expect == REORG;
         CHECK(fails_of(limpath[i], paid_key) == tries && fails_of(limpath[i], pays[i]) == (i ? 0 : tc->pays) + tries);
         pthread_mutex_destroy(&lim[i].mu);
         remove(limpath[i]);
@@ -1059,7 +1058,7 @@ int main(void)
         {.name = "payout", .expect = PAYOUT, .lost_heights = 1},
         /* S keeps the second transaction (the chain never has it) and its last message: F cancels, and S stops waiting at once */
         {.name = "held back", .expect = CANCEL, .s_last = LAST_DROPPED, .refuse_s = 1000, .why = "cancelled the payout"},
-        /* S holds back and keeps the channel alive: F stops waiting all the same */
+        /* S holds back and keeps the channel alive: F stops waiting anyway */
         {.name = "held back, the channel kept alive", .expect = CANCEL, .s_last = LAST_PUMP, .refuse_s = 1000},
         /* F sends garbage after its last message: S keeps the signatures it has */
         {.name = "F sends garbage after its last message", .expect = PAYOUT, .f_last = LAST_JUNK},
@@ -1070,10 +1069,10 @@ int main(void)
         {.name = "a fee rate far above this home's", .expect = NOTHING, .fee_far = 60000, .unproved = true, .why = "more than 4 times"},
         /* one home at its limit (on the network, or for the pair): it stops before the plan, and the other counts no failure */
         {.name = "limit of the network reached", .expect = NOTHING, .limit = {10, 0}, .why = "failed signings on this network"},
-        {.name = "limit of the own point reached", .expect = NOTHING, .limit = {0, 3}, .why = "failed signings of this own point"},
-        /* the failures on the network are forgotten 30 days after the first of them; those of an own point never are */
+        {.name = "limit of the point reached", .expect = NOTHING, .limit = {0, 3}, .why = "failed signings for this point"},
+        /* the failures on the network are forgotten 30 days after the first of them; those of a point never are */
         {.name = "limit of the network, 31 days later", .expect = PAYOUT, .limit = {10, 0}, .limit_old = true},
-        /* the failures of a home on a network are also counted for ever, under its identity: at 64 only a new home seed signs again */
+        /* the failures of a home on a network are also counted in total, under its identity: at 64 only a new home seed signs again */
         {.name = "limit of the home on the network reached", .expect = NOTHING, .limit_ever = 64, .why = "failed signings of this home on this network"},
         /* and its payouts that did not pay: at 10 no more */
         {.name = "limit of the payouts of the home reached", .expect = NOTHING, .pays = 10, .why = "payouts of this home on this network"},
@@ -1086,15 +1085,15 @@ int main(void)
         /* F's chain takes longer than the partner waits for a message to say it is ready, to estimate the fee, and to list F's coins, its
          * tiny coins and then the puzzle's: its S_ALIVE keeps the partner there */
         {.name = "F's chain slower than the partner's wait", .expect = PAYOUT, .slow_ms = 9000},
-        /* the scan fails (dust): the prize of the network file is paid all the same */
+        /* the scan fails (dust): the prize of the network file is paid anyway */
         {.name = "the scan fails", .expect = PAYOUT, .scan_fails = true},
         /* the chain stops after the first transaction: the wait for its block ends */
         {.name = "the chain stops", .expect = FIRST, .frozen = true, .block_ms = 10, .why = "not confirmed"},
         /* the prize was taken before: the session says so, and the home stops searching (home.c) */
         {.name = "the prize already taken", .expect = TAKEN, .taken = true, .node = true},
-        /* the same through servers: an empty answer proves nothing (they may hide the coins), and the home goes on */
+        /* the same through servers: an empty answer proves nothing (they may hide the coins), and the home keeps trying */
         {.name = "the prize already taken, seen through servers", .expect = TAKEN, .taken = true},
-        /* taken, and coins of dust left at the address, as a puzzle address collects them: taken all the same, and through servers not */
+        /* taken, and coins of dust left at the address, as a puzzle address collects them: taken anyway, and through servers not */
         {.name = "the prize already taken, dust left", .expect = TAKEN, .taken = true, .dust_left = true, .node = true},
         {.name = "the prize already taken, dust left, seen through servers", .expect = TAKEN, .taken = true, .dust_left = true},
         /* a solved puzzle has no prize that servers could hide: nothing at its address, or dust alone, is nothing to pay */
@@ -1103,7 +1102,7 @@ int main(void)
         /* F gives the second of another pair as that of an earlier payout of this one (the key of the puzzle signs for every pair): the
          * home does not take it, so that pair's coins, once spent, are no payout of this one */
         {.name = "the second of another pair, given as this pair's", .expect = TAKEN, .taken = true, .foreign = true, .memory = true},
-        /* the servers prove the spend of the prize output and hide that of F's tiny coin: paid all the same, by the transaction that spent
+        /* the servers prove the spend of the prize output and hide that of F's tiny coin: paid anyway, by the transaction that spent
          * the prize */
         {.name = "servers that hide the spend of F's tiny coin", .expect = PAYOUT, .hidden = true, .memory = true},
         /* on a node, a reorganization leaves the first transaction out for good while the second waits: the node knows neither any more,

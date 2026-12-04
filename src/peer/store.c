@@ -4,7 +4,7 @@
  * that SipHash-2-4 makes of x and of the identity of an owner, under a key drawn at each opening: a peer chooses x (within the zero bits
  * and the rule of the custodian) and its identities, and with keys it could compute it would put all its records in one run of the
  * table, which every record of that run would then walk. A record is read back from the file only when its 4-byte key matches: that
- * is, for a duplicate or a coincidence, or about one time in 2^32 otherwise (8 bytes a slot keep the index small). The opening reads the
+ * is, for a duplicate or a coincidence, or about one time in 2^32 otherwise (8 bytes per slot keep the index small). The opening reads the
  * entries in chunks, finds their owners by number, and fetches the slots of a chunk together into a table made at its size at once:
  * about 50 s for a full store of 2^27 records. */
 #include "store.h"
@@ -349,7 +349,7 @@ store_status store_put(store *st, const record *r, bool proved, record *others, 
         s = STORE_FULL;
     } else {
         uint8_t e[STORE_ENTRY];
-        s = STORE_FAIL;
+        s = STORE_FAILED;
         if (o == EMPTY) o = owner_add(st, r->owner);
         if (o != EMPTY) entry_encode(r, o, e);
         if (o != EMPTY && st->count + 1 < EMPTY && index_room(st, st->used + 1) &&
@@ -400,18 +400,18 @@ bool store_pair_ok(const secp256k1_context *ctx, const record_net *net, const re
     return !memcmp(a->x, b->x, 32) && memcmp(a->owner, b->owner, 32) != 0 && record_check(ctx, net, a) && record_check(ctx, net, b);
 }
 
-int pair_order(const record *a, const record *b, record out[2])
+int store_pair_order(const record *a, const record *b, record out[2])
 {
     const int who = memcmp(a->owner, b->owner, 32) > 0;
     out[who] = *a, out[1 - who] = *b;
     return who;
 }
 
-void pair_hash(const record *a, const record *b, uint8_t h[32])
+void store_pair_hash(const record *a, const record *b, uint8_t h[32])
 {
     uint8_t m[11 + 2 * RECORD_LEN] = "pznet1/pair";
     record p[2];
-    pair_order(a, b, p);
+    store_pair_order(a, b, p);
     record_name(&p[0], m + 11), record_name(&p[1], m + 11 + RECORD_LEN);
     pz_sha256(m, sizeof m, h);
 }
@@ -490,7 +490,7 @@ bool mbox_put(mbox *m, const record *a, const record *b, const uint8_t proof[64]
 {
     mbox_pair p;
     memset(&p, 0, sizeof p);
-    const int who = pair_order(a, b, p.r);                    /* the place of a's owner, whose proof this is */
+    const int who = store_pair_order(a, b, p.r);                    /* the place of a's owner, whose proof this is */
     pthread_mutex_lock(&m->mu);
     size_t at = 0;
     while (at < m->n && !same_pair(&m->e[at], &p)) at++;

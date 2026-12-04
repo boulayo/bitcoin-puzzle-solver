@@ -61,7 +61,7 @@ without a public key): `n,txid,vout,sats`, the txid as explorers show it. Three 
 * an output of `12f34b58b04dfb0233ce889f674781c0e0c7ba95482cca469125af41a78d13b3` (block 785620, April 2023), one for each puzzle
   open then (`n - 76` from puzzle 121 on), `n · 0.09` BTC.
 
-They are history and never change; what others send to an address is not in the table. pzpeer uses the rows as the named coins of a
+They are history and never change; what others send to an address is not in the table. pzpeer uses the rows as the prize coins of a
 puzzle address (docs/NETWORK.md 8): the `prize=` lines of the networks written in the program (`pzpeer netcheck 140` lists them), and
 the coins `pzpeer sweep` looks up for the key of an address. Each is found by its txid, so a session pays it and a sweep takes it
 even when no scan of the address lists it.

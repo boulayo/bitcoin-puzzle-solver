@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# src/peer/peer.mk - pzpeer, the daemon of the shared kangaroo network (docs/NETWORK.md), included by the Makefile.
+# src/peer/peer.mk - pzpeer, the program of the shared network (docs/NETWORK.md), included by the Makefile.
 # pzsolve itself does not change: it stays libc only. pzpeer links pzcore and the copy of libsecp256k1 in lib/secp256k1 (MIT, the library
 # of Bitcoin Core, version in lib/secp256k1/VERSION), which gives it the constant-time operations on secret keys that pzcore does not
 # promise: BIP340 signatures, ECDH and ECDSA.
@@ -29,7 +29,7 @@ $(SECP_LIB): $(SECP_OBJ)
 	rm -f $@
 	$(AR) rcs $@ $^
 
-# The modules of pzpeer, in the order of the layers (docs/NETWORK.md 2): main is the daemon and its commands.
+# The modules of pzpeer, in the order of the layers (docs/NETWORK.md 2): main is the command line.
 # sys.h has one implementation per system (sys_posix.c, sys_win.c) and sys.c for what the two share
 ifeq ($(WIN),1)
 PEER_SYS   := sys sys_win
@@ -43,7 +43,7 @@ PEER_LIBS   = $(LIBLDLIBS)
 endif
 PEER_SRC   := $(PEER_SYS) dbg json btc btc_rpc spv electrum netfile noise keys record net store claims dht dht_table dht_store dht_alert dht_relay dht_claim bt portmap dpfeed pieces signer payout session chain_rpc chain_spv sweep block linear home main
 PEER_OBJ   := $(addprefix $(BUILD)/peer/,$(addsuffix .o,$(PEER_SRC)))
-PEER_DATA  := $(BUILD)/peer/puzzles_data.o  # the table of the puzzles of pzsolve: the networks written in the program (netfile_puzzle)
+PEER_DATA  := $(BUILD)/peer/puzzles_data.o  # the puzzle database of pzsolve: the networks written in the program (netfile_puzzle)
 PEER_LIBOBJ := $(filter-out $(BUILD)/peer/main.o,$(PEER_OBJ)) $(PEER_DATA)
 PEER_FLAGS  = $(LIBFLAGS) $(HARDEN) -Isrc/peer -I$(SECP_DIR)/include -DSECP256K1_STATIC
 PEER       := $(BUILD)/pzpeer$(EXE)
@@ -82,7 +82,7 @@ $(BUILD)/peer/fuzz_peer$(EXE): tests/peer/fuzz_peer.c src/peer/btc_rpc.c tests/p
 peer-fuzz: $(BUILD)/peer/fuzz_peer$(EXE)
 	$(RUN) ./$(BUILD)/peer/fuzz_peer$(EXE) $(FUZZ_SECONDS)
 
-# The tests of the two-party signing (t_pieces, t_session) run the real pzsign when it is there (`make signer` once); without it they say
+# The tests of the two-party signing (t_pieces, t_session) run the real pzsign when it is built (`make signer` once); without it they say
 # they were skipped.
 peer-tests: $(PEER) $(addsuffix $(EXE),$(addprefix $(BUILD)/peer/,$(PEERTESTS)))
 
