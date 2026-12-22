@@ -11,7 +11,8 @@ void KROUND(kang_worker *w)
         w->tmp = pz_xaligned(64, sizeof(pz_fe) * (size_t)K);
     }
     for (int i = 0; i < K; i++) {
-        const u32 j = kang_jump_index(P->R, w->x[i].n[0], kang_tag(w->x[i].n[2]), w->prev2[i], w->ck[i], w->mn[i], w->esc[i]);
+        const u32 j = kang_jump_index(P->R, w->x[i].n[0], kang_tag(w->x[i].n[2]), w->prev[i], w->prev2[i], w->ck[i], w->ckprev[i], w->mn[i],
+                                      w->esc[i]);
         w->jidx[i] = j;
         pz_fe_sub(&w->dx[i], &w->x[i], &P->jx[j]);
     }
@@ -50,7 +51,7 @@ void KROUND(kang_worker *w)
             w->sigma[i] = (int8_t)-w->sigma[i];
         }
         const u32 tag = kang_tag(w->x[i].n[2]);
-        kang_cycle_update(bnd, tag, &w->ck[i], &w->mn[i], &w->esc[i]);
+        kang_cycle_update(bnd, tag, w->prev[i], w->prev2[i], &w->ck[i], &w->ckprev[i], &w->mn[i], &w->esc[i]);
         w->prev2[i] = w->prev[i];
         w->prev[i] = tag;
         w->x[i] = x3;

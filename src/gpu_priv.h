@@ -84,7 +84,7 @@ static inline void pack_state(uint32_t *o, const kang_worker *w, int i)
     o[28] = w->esc[i];
     o[29] = (uint32_t)w->lastdp[i];
     o[30] = (uint32_t)(w->lastdp[i] >> 32);
-    o[31] = 0;
+    o[31] = w->ckprev[i];
 }
 
 #define KSTRIDE KANG_STATE_WORDS   /* words of the state of a kangaroo on the device (pz_kang.h) */

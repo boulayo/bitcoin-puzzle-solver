@@ -79,7 +79,7 @@ static void load_design(const char *f)
     }
 }
 
-typedef struct { i64 E, d; int coef, grp, esc; u64 prev, prev2, ck, mn, since; } kang;
+typedef struct { i64 E, d; int coef, grp, esc; u64 prev, prev2, ck, ckprev, mn, since; } kang;
 
 static int bits = 36, runs = 1000, K = 1024, dpbits = 2, R = 256, iid = 0, shadow = 1, pow2 = 0, cheap = 0;
 static double jm34 = 16, jabs = 0, spread = 1.0 / 3, capm = 24;
@@ -101,7 +101,7 @@ static void new_start(kang *k)
     const u64 a = (u64)llabs(k->E);
     const i64 c = (mixh(a, 1) & 1) ? -(i64)a : (i64)a;
     if (c != k->E) { k->E = c; k->d = -k->d; k->coef = -k->coef; }
-    k->prev = k->prev2 = k->ck = k->mn = ~0ULL; k->esc = 0; k->since = 0;
+    k->prev = k->prev2 = k->ck = k->ckprev = k->mn = ~0ULL; k->esc = 0; k->since = 0;
 }
 
 /* open addressing on the class; an entry of an earlier trial (another gen) is empty */
@@ -167,17 +167,18 @@ static double one_run(track *t)
             const u64 a = (u64)llabs(k->E);
             unsigned j = (unsigned)(mixh(a, 2) % (u64)R);
             if (a == k->prev2) j = (j + 1) % (unsigned)R;
-            {   /* checkpoint every CK_PERIOD rounds; back on it = a cycle, left from its point of least tag */
-                const u64 tg = mixh(a, 5);
+            {   /* checkpoint every CK_PERIOD rounds: the state of the walker (the point, the 2-cycle rule there, the point before; as
+                 * kangaroo_priv.h); back on it = a cycle, left from its point of least tag */
+                const u64 tg = mixh(a, 5), key = tg ^ (u64)(a == k->prev2);
                 const int bnd = (rd & (CK_PERIOD - 1)) == 0;
                 int out = 0;
-                if (k->esc || tg == k->ck) {
+                if (k->esc || (key == k->ck && k->prev == k->ckprev)) {
                     if (tg == k->mn) out = 1;
-                    else if (k->esc && bnd) { k->esc = 0; k->ck = k->mn = tg; }
+                    else if (k->esc && bnd) { k->esc = 0; k->ck = key; k->ckprev = k->prev; k->mn = tg; }
                     else k->esc = 1;
-                } else if (bnd) k->ck = k->mn = tg;
+                } else if (bnd) k->ck = key, k->ckprev = k->prev, k->mn = tg;
                 else if (tg < k->mn) k->mn = tg;
-                if (out) { j = (unsigned)R + (unsigned)(mixh(a, 6) % N_ESC); k->esc = 0; k->ck = k->mn = ~0ULL; n_esc++; }
+                if (out) { j = (unsigned)R + (unsigned)(mixh(a, 6) % N_ESC); k->esc = 0; k->ck = k->ckprev = k->mn = ~0ULL; n_esc++; }
             }
             const i64 E0 = k->E, d0 = k->d;
             const int c0 = k->coef;
