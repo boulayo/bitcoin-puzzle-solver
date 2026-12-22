@@ -31,6 +31,7 @@ int cmd_merge(int argc, char **argv)
     }
     check_encrypt_resume(&o, &r->cfg);
     campaign_lock(cdir);   /* a campaign that is running must be stopped first: both would write the same log */
+    pz_log_set_file(r->path_log);   /* the files merged and a key found go to the log of the campaign, as with 'hunt' */
     pz_strlcpy(r->on_found, o.on_found, sizeof r->on_found);
     if (o.encrypt_pubkey[0] || o.encrypt_password) harden_process();
     encrypt_on_resume(&o, r);
@@ -45,11 +46,13 @@ int cmd_merge(int argc, char **argv)
         print_found_banner(r);
         onfound_wait();
         const int st = saved ? 0 : PZ_EXIT_ERROR;
+        pz_log_set_file(NULL);
         free(r);
         return st;
     }
     if (rc == 0) pz_fputs_wrap(stdout, "\nNo collision between the points yet: continue with 'hunt' on this campaign.\n", PZ_LINE_MAX, 2);
     else pz_fputs_wrap(stdout, "\nSome of the files could not be merged (see above).\n", PZ_LINE_MAX, 2);
+    pz_log_set_file(NULL);
     free(r);
     return rc ? PZ_EXIT_ERROR : 0;                  /* a file that could not be merged is an error, as for every command but hunt */
 }

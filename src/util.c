@@ -702,9 +702,8 @@ char *pz_keyed_line(char **pos, char **eq)
     return line;
 }
 
-char *pz_read_file(const char *path, size_t *len)
+static char *read_all(FILE *f, size_t *len)
 {
-    FILE *f = fopen(path, "rb");
     if (!f) return NULL;
     size_t cap = 4096, n = 0;
     char *buf = pz_xmalloc(cap);
@@ -715,11 +714,21 @@ char *pz_read_file(const char *path, size_t *len)
         cap *= 2;
         buf = pz_xrealloc(buf, cap);
     }
+    const bool bad = ferror(f);                /* an error of the read is no end of the file: a part of it would pass for the whole */
+    const int e = errno;
     fclose(f);
+    if (bad) {
+        free(buf);
+        errno = e;
+        return NULL;
+    }
     buf[n] = 0;
     if (len) *len = n;
     return buf;
 }
+
+char *pz_read_file(const char *path, size_t *len) { return read_all(fopen(path, "rb"), len); }
+char *pz_read_own_file(const char *path, size_t *len) { return read_all(pz_fopen_read(path), len); }
 
 long long pz_file_count(const char *path, const char *needle)
 {

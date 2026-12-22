@@ -59,6 +59,13 @@ int pz_open_read(const char *path) { return open(path, O_RDONLY | O_CLOEXEC); }
  * that points at a file of this user, which the lock would empty and a log would grow. */
 int pz_open_rw(const char *path, bool create) { return open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW | (create ? O_CREAT : 0), 0644); }
 int pz_open_trunc(const char *path, int mode) { return open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, (mode_t)mode); }
+FILE *pz_fopen_read(const char *path)
+{
+    const int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    FILE *f = fd < 0 ? NULL : fdopen(fd, "rb");
+    if (fd >= 0 && !f) close(fd);
+    return f;
+}
 FILE *pz_fopen_private(const char *path, bool append)
 {
     const int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW | (append ? O_APPEND : O_TRUNC), 0600);
@@ -105,7 +112,15 @@ int pz_fd_sync(int fd)
 }
 
 int pz_fd_truncate(int fd, u64 size) { return ftruncate(fd, (off_t)size); }
-int pz_truncate_path(const char *path, u64 size) { return truncate(path, (off_t)size); }
+int pz_truncate_path(const char *path, u64 size)   /* never through a link, as the other writes of a campaign (truncate() follows one) */
+{
+    const int fd = pz_open_rw(path, false);
+    if (fd < 0) return -1;
+    const int rc = ftruncate(fd, (off_t)size), e = errno;
+    close(fd);
+    errno = e;
+    return rc;
+}
 
 void pz_fd_drop_cache(int fd, u64 off, u64 len)
 {
@@ -134,8 +149,14 @@ bool pz_is_dir(const char *path)
 
 bool pz_dir_private(const char *path)
 {
+    /* the folder opened, then looked at and changed through its descriptor: between a look by name and a chmod by name the name could
+     * be made to point elsewhere (a link, a renamed folder) by whoever writes to the folder above */
+    const int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return false;
     struct stat st;
-    return pz_is_own_dir(path) && stat(path, &st) == 0 && ((st.st_mode & 077) == 0 || chmod(path, 0700) == 0);
+    const bool ok = fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid() && ((st.st_mode & 077) == 0 || fchmod(fd, 0700) == 0);
+    close(fd);
+    return ok;
 }
 
 bool pz_is_own_dir(const char *path)

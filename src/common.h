@@ -145,6 +145,7 @@ int pz_keyed_file_put(const char *path, const char *key, const char *val);
 char *pz_keyed_line(char **pos, char **eq);
 /* Reads a whole file into a malloc'd, NUL-terminated buffer. */
 char *pz_read_file(const char *path, size_t *len);
+char *pz_read_own_file(const char *path, size_t *len);   /* the same for a file of a campaign folder: never through a link (pz_fopen_read) */
 /* Number of places where `needle` (not empty) occurs in the file, overlapping ones included. The file is read in blocks of 64 KiB, so a log of
  * tens of MB costs no memory. -1 when it cannot be opened. */
 long long pz_file_count(const char *path, const char *needle);

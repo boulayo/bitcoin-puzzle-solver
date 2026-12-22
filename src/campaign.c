@@ -232,7 +232,7 @@ int cfg_save(const campaign_cfg *c, const char *path)
 
 int cfg_add_encrypt_pubkey(const campaign_cfg *c, const char *path)
 {
-    char *text = pz_read_file(path, NULL);
+    char *text = pz_read_own_file(path, NULL);
     if (!text) return -1;
     char hx[67];
     pz_hex_encode(c->encrypt_pubkey33, 33, hx);
@@ -279,7 +279,7 @@ static const char *cfg_val(char *text, const char *key, char *out, size_t outlen
 
 int cfg_load(campaign_cfg *c, const char *path, char *err, size_t errlen)
 {
-    char *text = pz_read_file(path, NULL);
+    char *text = pz_read_own_file(path, NULL);
     if (!text) { snprintf(err, errlen, "cannot read %s: %s", path, strerror(errno)); return -1; }
     char v[256];
     memset(c, 0, sizeof *c);
@@ -337,6 +337,11 @@ int cfg_load(campaign_cfg *c, const char *path, char *err, size_t errlen)
     GET("seed") if (pz_hex_decode(v, c->seed, 32) != 32) { snprintf(err, errlen, "invalid seed"); free(text); return -1; }
     GET("chunk_bits") c->chunk_bits = (unsigned)pz_strtou64(v);
     GET("dp_bits") c->dp_bits = (unsigned)pz_strtou64(v);
+    if (c->chunk_bits > 256 || c->dp_bits > 64) {                                  /* a damaged file: each mode checks its own bounds later */
+        snprintf(err, errlen, "invalid chunk_bits or dp_bits in %s", path);
+        free(text);
+        return -1;
+    }
     if (cfg_val(text, "bsgs_entries", v, sizeof v)) c->bsgs_t = pz_strtou64(v);   /* absent in campaigns created by 1.0.x */
     {
         char pv[PART_TEXT];                                                           /* absent before 1.7.5: the whole order */

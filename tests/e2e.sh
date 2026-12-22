@@ -550,6 +550,22 @@ rm -f "$DIR/tmp/pzkangLINK01"
 [ "$(ls "$DIR/tmp" | wc -l)" = 3 ] && ok "the folder of the run itself is removed at its end" || bad "scratch folders left: $(ls "$DIR/tmp" | tr '\n' ' ')"
 wait
 
+echo "== dp.bin is never opened through a link"
+# a campaign folder copied from elsewhere could hold a dp.bin that is a link: to a file that is not there (an unguarded open would create it
+# and fill it with points) or to a file of the user (which it would cut and overwrite). Both are refused, and the targets stay as they are.
+LK=$(rndkey 44 91); LKP=$(field $LK pub); LKA=$(field $LK addr)
+mkdir -p "$DIR/lk/dang" "$DIR/lk/keep"; chmod 700 "$DIR/lk/dang" "$DIR/lk/keep"
+ln -s "$DIR/lk/victim-new" "$DIR/lk/dang/dp.bin"
+echo keep > "$DIR/lk/victim"; ln -s "$DIR/lk/victim" "$DIR/lk/keep/dp.bin"
+$BIN hunt -p 44 -a "$LKA" -k "$LKP" -m kangaroo -c dang -d "$DIR/lk" --ui log -q --no-gpu >"$DIR/lk/dang.out" 2>&1; RC1=$?
+$BIN hunt -p 44 -a "$LKA" -k "$LKP" -m kangaroo -c keep -d "$DIR/lk" --ui log -q --no-gpu >"$DIR/lk/keep.out" 2>&1; RC2=$?
+[ $RC1 -ne 0 ] && [ ! -e "$DIR/lk/victim-new" ] && [ -L "$DIR/lk/dang/dp.bin" ] && grep -q "It is a link" "$DIR/lk/dang.out" \
+  && ok "a dp.bin that is a link to nothing is refused, and nothing is created behind it" \
+  || bad "dp.bin as a dangling link (rc=$RC1): target $([ -e "$DIR/lk/victim-new" ] && echo created || echo absent): $(tail -2 "$DIR/lk/dang.out")"
+[ $RC2 -ne 0 ] && [ "$(cat "$DIR/lk/victim")" = keep ] && [ -L "$DIR/lk/keep/dp.bin" ] \
+  && ok "a dp.bin that is a link to a file of the user is refused, and the file is untouched" \
+  || bad "dp.bin as a link to a file (rc=$RC2): the file holds '$(head -c 20 "$DIR/lk/victim" | tr -d '\n')': $(tail -2 "$DIR/lk/keep.out")"
+
 echo "== doctor counts the suspensions in a big log (read in blocks, a phrase across the end of a block counts once)"
 rm -rf "$DIR/dr"; mkdir -p "$DIR/dr"; cp -r "$DIR/rc/p71" "$DIR/dr/p71"
 python3 - "$DIR/dr/p71/log.txt" <<'PYEOF'

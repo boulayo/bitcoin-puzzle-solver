@@ -783,7 +783,7 @@ static void *gpu_kang_thread(void *p)
             if (idx >= (uint32_t)K) continue;
             kang_restart_one(ks, mirror, (int)idx);
             pack_state(state_words, mirror, (int)idx);
-            rt_write(s->c, s->b_state, (size_t)idx * KSTRIDE * 4, state_words, KSTRIDE * 4);
+            if (!rt_write(s->c, s->b_state, (size_t)idx * KSTRIDE * 4, state_words, KSTRIDE * 4)) goto device_error;   /* else the host mirror and the device part */
             atomic_fetch_add(&ks->dups, 1);
         }
         for (uint32_t i = 0; i < nr; i++) {
@@ -791,7 +791,7 @@ static void *gpu_kang_thread(void *p)
             if (idx >= (uint32_t)K) continue;
             kang_restart_one(ks, mirror, (int)idx);
             pack_state(state_words, mirror, (int)idx);
-            rt_write(s->c, s->b_state, (size_t)idx * KSTRIDE * 4, state_words, KSTRIDE * 4);
+            if (!rt_write(s->c, s->b_state, (size_t)idx * KSTRIDE * 4, state_words, KSTRIDE * 4)) goto device_error;
             atomic_fetch_add(&ks->restarts, 1);
         }
         rounds = gpu_launch_resize(rounds, dt, s->launch_s, 0.002, rmax);

@@ -554,7 +554,7 @@ static void reserve_space(const run_ctx *r)
 bool print_already_found(const run_ctx *r)
 {
     if (!file_exists(r->path_found)) return false;
-    char *t = pz_read_file(r->path_found, NULL);
+    char *t = pz_read_own_file(r->path_found, NULL);
     printf("This campaign has already found the key (%s):\n\n%s\n", r->path_found, t ? t : "");
     free(t);
     return true;
@@ -753,7 +753,7 @@ void forget_position(const run_ctx *r)
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
         char p[700];
         snprintf(p, sizeof p, "%s/%s", r->cfg.dir, names[i]);
-        remove(p);
+        if (remove(p) != 0 && errno != ENOENT) pz_log(PZ_LOG_ERR, "cannot delete %s: %s (delete it: it leads to the key)", p, strerror(errno));
     }
 }
 

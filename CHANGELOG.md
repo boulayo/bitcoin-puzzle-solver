@@ -3,6 +3,38 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/).
 Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/RELEASING.md)).
 
+## [1.23.5] — unreleased
+
+The kangaroo kept too few of the meetings of its walkers; and the fixes of a third review. Campaigns of 1.23.4 resume as they are: the
+points of `dp.bin` stay valid, and the walkers of the next session take the corrected rule.
+
+### Fixed
+- **Kangaroo: two walkers that met could part again**, about once in 33 000 steps, so that from 15 zero bits on most meetings were lost
+  before their next distinguished point: the puzzles from 120 on hardly ever ended, with a cost 100 to 3000 times the expected one; the
+  self-test, the benchmarks and the small puzzles, with 2 to 12 zero bits, showed nothing. The checkpoint of the fruitless-cycle check
+  was the tag of a point, taken at the steps whose number is a multiple of 64: a point comes back without any cycle in the bounce of a
+  2-cycle (P, Q, P, then the next jump), and a walker whose checkpoint fell on the first P left by an escape jump where a walker of the
+  same trail at another step number took the 2-cycle rule. The checkpoint is now the state of the walker (the tag of its point, the
+  2-cycle rule, the tag of the point before), on the CPU, in the lane-parallel steps and in the GPU kernels; a self-test runs two herds
+  on the same trails at different step numbers and checks that they reach the same distinguished points. ALGORITHMS.md 4.5 and
+  RESEARCH.md have the measurements (`kstat 56 40 1 256 16`: 2.115 -> 1.721 sqrt(W)).
+- A walker of a GPU herd that the device did not take back after a restart (a failed copy) is a device error now, from which the herd
+  starts again, instead of a walker that walks a path twice.
+- `merge` writes what it merged, and a key found, to the log of the campaign, as `hunt` does.
+- A `campaign.conf` whose `chunk_bits` or `dp_bits` is beyond what any search could use is refused as damaged, with the reason.
+- A file that could not be read to its end (an error of the disk) no longer passes for a shorter file.
+
+### Security
+- `dp.bin` of a campaign was opened by its name, through a link: a campaign folder copied from elsewhere could hold a link in its place,
+  and the points went to the file behind it (one that was not there was created; a small file of the user was cut and overwritten; a
+  `merge -f` of a hostile file appended what it held). 1.23.4 said that the file was never opened through a link, and it was not so.
+  Now `dp.bin` is opened through no link, for reading and for writing, is cut back through its descriptor, and is made for the user alone
+  (0600); a link in its place stops the campaign with the reason. The files given to `merge -f` are the user's own choice and are read as
+  they are.
+- The folder of a campaign is checked and made private through its descriptor, not by its name twice (between the two a name could be
+  made to point elsewhere by whoever writes to the folder above).
+- An encrypting campaign that found its key says which of its files it could not delete, instead of leaving it in silence.
+
 ## [1.23.4] — 2026-11-14
 
 Fixes from a second review of the program, each case tried as an attacker would. Campaigns of 1.23.3 resume as they are.
