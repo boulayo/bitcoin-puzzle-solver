@@ -7,8 +7,9 @@
 
 #include <cbmpc/core/buf.h>
 
-#if OPENSSL_VERSION_MAJOR != 3 || OPENSSL_VERSION_MINOR != 6 || OPENSSL_VERSION_PATCH != 4
-#error "cb-mpc copied OpenSSL BN internals require OpenSSL 3.6.4"
+/* pzsign patch: 3.6.5 as well, whose crypto/bn/bn_local.h (the structures copied below) is the same file as in 3.6.4 (signer/vendor/README.md) */
+#if OPENSSL_VERSION_MAJOR != 3 || OPENSSL_VERSION_MINOR != 6 || OPENSSL_VERSION_PATCH < 4 || OPENSSL_VERSION_PATCH > 5
+#error "cb-mpc copied OpenSSL BN internals require OpenSSL 3.6.4 or 3.6.5"
 #endif
 
 struct bignum_st {

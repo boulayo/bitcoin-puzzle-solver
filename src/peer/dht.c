@@ -17,6 +17,7 @@
 #define JOBS_MAX 4096
 #define ALERT_JOBS_BLOCK 8         /* alerts from one address block */
 #define IN_MS 2000                 /* the handshake and the request of a connection that comes in, together: they come at once */
+#define HS_MS 1000                 /* of them, the handshake: a peer that opens a connection and says nothing holds a handler this long */
 #define CONN_PER_BLOCK 4           /* connections of one address block queued or being answered at a time */
 #define LIM_SLOTS 4096             /* address blocks whose limits are remembered */
 #define MBOX_CAP 4096              /* alert pairs a mailbox keeps, */
@@ -229,9 +230,10 @@ static size_t answer(dht *d, const net_conn *c, const uint8_t *m, size_t len, ui
 
 static void serve(dht *d, int fd, const net_addr *from, uint8_t *req, uint8_t *ans)
 {
-    net_cfg in = d->ncfg;                                      /* a peer that opens and says nothing holds a handler for IN_MS */
-    if (in.timeout_ms > IN_MS) in.timeout_ms = IN_MS;
-    const int64_t until = sys_now_ms() + in.timeout_ms;        /* of the request too: a handshake does not earn it a time of its own */
+    net_cfg in = d->ncfg;                                      /* a peer that opens and says nothing holds a handler for HS_MS */
+    const int64_t until = sys_now_ms() + (d->ncfg.timeout_ms < IN_MS ? d->ncfg.timeout_ms : IN_MS);   /* the request too: a handshake does
+                                                                                                      * not earn it a time of its own */
+    if (in.timeout_ms > HS_MS) in.timeout_ms = HS_MS;
     net_conn *c = net_handshake(&in, fd, from);
     size_t len;
     if (!c) return;
@@ -527,7 +529,7 @@ dht *dht_create(const dht_config *cfg, char *err, size_t errlen)
     d->retry_ms = 1000LL * (cfg->retry_s ? cfg->retry_s : 60);
     d->alert_ms = 1000LL * (cfg->alert_s ? cfg->alert_s : 86400);
     d->slot_ms = 1000LL * (cfg->relay_slot_s ? cfg->relay_slot_s : 60);
-    if (d->cfg.handlers <= 0) d->cfg.handlers = 8;
+    if (d->cfg.handlers <= 0) d->cfg.handlers = 16;
     if (d->cfg.relay_max <= 0) d->cfg.relay_max = 32;
     if (!d->cfg.relay_bytes) d->cfg.relay_bytes = 32ull << 20;
     if (!d->cfg.store_max) d->cfg.store_max = DHT_STORE_DEFAULT;

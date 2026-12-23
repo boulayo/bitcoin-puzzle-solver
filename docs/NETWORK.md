@@ -417,7 +417,9 @@ proof of the first one's owner for the second's, and refuses the alert without t
   of their records. When one owner, or the mailbox, has no more room, the oldest of its pairs at the x that has the most of them goes
   (the oldest, when every x has one). Whoever holds a point can pair it with records under any names, with a valid proof of its own,
   but only at that x: a flood of such pairs pushes out its own, and to push out a real pair it needs about a point for each pair kept,
-  each one a walk.
+  each one the steps to a distinguished point (2^dpbits of a walk: on a network with 24 zero bits a GPU makes a few of them a second,
+  so the 4096 pairs of a mailbox are an hour of one GPU; what the flood gains is a pair unseen at the node, which the other nodes that
+  keep it, and the owners that meet in a session, still have).
 - When one owner is the node itself, the pair is an alert of the node.
 
 **The alert of an owner.** The home (`home.c`) gets an alert from its node only when both proofs of possession are checked: the
@@ -505,7 +507,7 @@ carry an IPv4 address). The limits apply to public addresses everywhere, and to 
 |---|---|
 | contacts of one block in a bucket, in the table | 2, 4 |
 | queries of one lookup, to one block | 64, 4 (a candidate that another node named, past them, counts as failed; a contact of the node's own table is asked anyway) |
-| connections of one block queued or being answered at a time; new ones | 4; 20 per second, 100 at once (a node that opens connections and says nothing holds 4 handlers at most, for the 2 seconds the handshake and the request of a connection have together) |
+| connections of one block queued or being answered at a time; new ones | 4; 20 per second, 100 at once (a node that opens connections and says nothing holds 4 handlers at most, for the second the handshake of a connection has; one that completes the handshake and says nothing, 4 for the 2 seconds the handshake and the request have together) |
 | records stored or proved from one block | 50 per second, 100 000 at once (a home that was alone sends them all); a record of an owner the custodian does not know counts as 256 if it takes that owner, else as one |
 | alerts of the node from one block waiting in its jobs (also when tried again) | 8 |
 | relays (waiting or running) of the homes of one block | 2 |
@@ -513,7 +515,11 @@ carry an IPv4 address). The limits apply to public addresses everywhere, and to 
 The two rates, of connections and of records, are all the rates there are. An `ALERT`, a `PROVE` and a `CLAIM` are each the one request
 of their connection, so the rate of the connections bounds them, and with them the signatures a block can make a node check: one for
 an ALERT, 8 for a PROVE (each also a record token), that is 160 per second for a block at most, about a hundredth of a CPU core. A
-handler takes the handshake and the request of a connection within the same 2 seconds. The rates are buckets of tokens, kept for 4096
+handler takes the handshake of a connection within a second and its request within the same 2 seconds, so 4 blocks that open
+connections and say nothing (4 handlers each, of the 16) hold every handler, each for a second at a time, and the other connections
+wait in the queue of 64 meanwhile, or are closed when it is full: a denial that needs 4 addresses in different /24 blocks and lasts as
+long as they go on, which the operator sees as `connections closed` in the status line; a wider limit would need the handlers to be
+spent by block, which is not done. The rates are buckets of tokens, kept for 4096
 blocks (an entry with no connection is reused, the one used longest ago). The place of a block in that table comes from a hash keyed
 with a secret of the node: blocks chosen to land in one place and push each other out, each back with a full share of tokens, would
 have to know it.
@@ -608,7 +614,7 @@ identity too, which is checked) up to half of the 64 tried, then the addresses f
 **Refresh.** Every hour each bucket that had no lookup in its range gets one, for a random ID in it (from the first bucket a node ID
 can be in to the one after the deepest that has contacts).
 
-**Threads.** One accepts connections, 8 answer them (a connection that finds them all busy and 64 waiting is closed, and so is one
+**Threads.** One accepts connections, 16 answer them (a connection that finds them all busy and 64 waiting is closed, and so is one
 whose block is over its limits), one runs the jobs that take time (the proofs of an alert, the ping of a full bucket: each kind in
 turn, the oldest first), one does the periodic work above, one meets the others in the BitTorrent DHT and keeps the port open on the
 router (7.9), one copies the bytes of each relay in progress (7.7); a publish has 16 of its own while it stores a batch, and a lookup
@@ -619,8 +625,11 @@ router (7.9), one copies the bytes of each relay in progress (7.7); a publish ha
 Between the two homes, over a Noise channel between their identities (`src/peer/session.c`, run in a thread with the channel and the
 chain given as interfaces). Party 0 is the owner with the smaller identity; `eid = SHA256("pznet1/eid" || F || record_0 || record_1)`;
 F, the party whose tiny coin goes into the second transaction, is the record of the smaller type when the last bit of
-`SHA256("pznet1/first" || F || x || the two types, the smaller first)` is 0 and the other when it is 1; S is the other party. The point
-and the types come from the walks, so neither home can choose its part (a new identity changes the order of the parties, not F). Every
+`SHA256("pznet1/first" || F || x || the two types, the smaller first)` is 0 and the other when it is 1; S is the other party. A new
+identity changes the order of the parties, not F; but once two walks met, every later point of both is a coincidence of the same two
+homes, and a home that looks at them can open the session on the one that makes it F, or S (7.1: the pairs with one partner have their
+sessions one at a time). The part is worth little: S gets the signatures first and the odd satoshi, F the tiny coin and the cancel, and
+what either part can cost the other is bounded by the limits of the payouts (below). Every
 step is a message both sides send and then read (types 16 to 26: `S_HELLO`, `S_PROOF`, `S_PLAN`, `S_SIGNER`, `S_SIGNED`, `S_TINYSIG`,
 `S_ABORT`, `S_ALIVE`, `S_SECOND`, `S_FEE` and `S_COINS`; an `S_ABORT` with its reason can come instead of any of them; `S_ALIVE`,
 empty, goes every minute while a side waits for blocks or for an answer of its chain, so that the partner does not give up and NATs and
@@ -632,7 +641,7 @@ relays do not cut the channel as idle, and the reader skips it):
    fee rate (step 2): twice the fee of F's cancel at the lower of the two rates the homes propose, but at half the rate of the session
    at least, and the dust limit, 10 000 satoshis at least, so F can cancel at any rate (were its coin worth less than that fee, S could
    hold the second transaction back with nothing to fear). F keeps it when a try fails, so it is not sized by the higher rate: a
-   partner F that proposed 4 times the other's rate would have a coin 4 times as large, and gain by stopping after the first
+   partner F that proposed twice the other's rate would have a coin twice as large, and gain by stopping after the first
    transaction. It comes from the prize, and the second transaction spends it with the prize: the share of the author of what its fee
    leaves, the rest half each (below); the payout scripts must be of standard addresses. The pair pays by the older of the two versions
    of the terms; one that neither home knows ends the session. The nonce is 32 bytes from the system, new in every session: the
@@ -645,7 +654,8 @@ relays do not cut the channel as idle, and the reader skips it):
    second transaction, or one that lost its record of it, still gets paid. The fee rate is the higher of the two.
    Each proposes twice the estimate of its chain for a confirmation within 2 blocks, at least 20 and at most 1000 sat/vB: these
    transactions move a prize, and no such fee is large beside it. A rate above the home's limit ends the session, and so does a
-   partner's rate more than 4 times the home's own: every try of the payout pays it from the prize. It shows the distance, hence the
+   partner's rate more than twice the home's own: every try of the payout pays it from the prize, and the estimates of two chains of
+   the same network are seldom further apart (a chain without one, 20 sat/vB, meets one at 40). It shows the distance, hence the
    piece, so no other proof of the piece is needed. The pieces (`src/peer/pieces.c`): with `D = t0 − t1`, `x0 = base − d0/D`, `x1 =
    d1/D` (mod n); either public piece is computed by anyone from the record (`d·G = R − t·Q'`), and `X0 + X1 = P`. The hello and the
    proof of the partner are awaited 30 s at most (it makes them at once); every later message 5 minutes. Until the partner proved its
@@ -758,9 +768,10 @@ fingerprint || x of a point of the home), or of SHA256("pznet1/ever" || fingerpr
 line of a network the time of its first failure (a line at 0 is left out): every run of pzsign counts as failed before it starts
 (written through a new file, synced, that replaces the old one) and is taken off when it gives valid signatures, so a crash or a kill
 in the middle counts; a pzsign that could not start counts nothing, nor one that got no whole message of the partner's pzsign (a
-partner late or gone: what may leak is in the answers to its messages), and neither does P2 (F) when it gave all its messages and
-only the signatures of P1 did not come or do not verify (pzsign ends with 0x84): nothing it answered depends on that, and a partner
-that keeps them could otherwise use up the home's count. At 10 failures on a network in 30 days, with any partner, 3 on one point of
+partner late or gone: what may leak is in the answers to its messages). Only the home that plays P1 (S) counts at all: what a failed
+run can leak is a bit of P1's piece, through P1's answers (signer/README.md), while nothing P2 answers depends on its own piece; so P2
+(F) counts none of its runs, and a partner that spoils them, or keeps the signatures of P1 to itself (pzsign ends with 0x84), uses up
+nothing of F's. At 10 failures on a network in 30 days, with any partner, 3 on one point of
 the home in all, with any partner (the piece at stake is that of the point, and whoever knows the distance of the other point can
 name it again under new identities, each a new eid), or 64 of the home on the network in all, the home signs no more there, and says
 so before the plan of the first transaction, so that the partner's pzsign does not start (it would count a failure of its own). Runs
@@ -783,8 +794,11 @@ the home on the network it tries no more on the network, until their 30 days are
 again and again: F spending its tiny coin before the second transaction, S keeping the signature of the second back, an old copy of the
 first transaction sent before the new one; each try costs the prize a fee and a tiny coin, and a partner F gains by it (it keeps its
 tiny coin whole, and loses only its share of the fee). A first transaction that S alone holds signed (it gets the signatures first, and
-may keep them) is no try of F: S could otherwise use up the ten tries of F at no cost. By sending such a transaction and asking for the
-next, S takes a fee off the prize, one a block at most, for as long as the home of F answers, and gains nothing. The count of a point
+may keep them) is a try of F only once it is in a block: F keeps the coin it would spend in `HOME/pairs` and, at its next session of the
+pair, asks its chain about it; spent in a block, the try counts (whatever spent it: the prize is gone from that coin either way). S that
+keeps such a transaction and sends nothing uses up none of F's tries; S that sends it takes a fee off the prize, which S collects when
+it mines the block, 5 times on a point and 10 in 30 days at most, and F waits twice as long before each new session that follows one
+such (10 minutes, then 20, up to about 10 hours), so the fees come slowly. The count of a point
 alone does not bound the tries: each later point of a walk that met the partner's gives 5 more tries. Ten in 30 days: a prize is paid
 once, so an honest home has a few tries that did not pay at most (a restart, a partner gone, two pairs of the same homes at once), and
 ten fees and tiny coins are about 0.005 BTC at 80 sat/vB and 0.06 BTC at the ceiling of 1000. A payout risks no secret, unlike a signing
@@ -1135,7 +1149,10 @@ one is refused, never read past its buffers.
 `electrum.c`, the client, and `spv.c`, the headers and the Merkle branches): those of `--electrum HOST:PORT` and the
 `electrum=host:port` lines of the network file, 8 at most; a network of the main chain with none of either uses a built-in list of
 eight public servers of different operators. The connection is plain TCP, one JSON object per line: as every answer is proven, TLS
-would add a dependency and no safety. The connections stay open from one question to the next (a session asks once per block while it
+would add a dependency and no safety against a server, and against whoever sits on the path of the connection it would add only what
+the proofs already give: such a party can do what a server can, hide a coin, a spend or a block, and not forge one, and when it sits
+at the home's own uplink it hides them from every server at once, which the session takes for servers that hide (a delay, not a
+payment; the home's own bitcoind is the answer to that). The connections stay open from one question to the next (a session asks once per block while it
 waits for one, and the height every 15 seconds, which the servers are asked every 10 seconds at most for all the sessions); the
 servers are asked one after another, each with a minute for its calls of an operation, its headers included, and one that takes no
 connection, or announces blocks it cannot show, is left alone for ten minutes.

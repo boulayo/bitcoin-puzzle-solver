@@ -30,7 +30,7 @@ static bool file_exists(const char *p) { struct stat st; return stat(p, &st) == 
 static void near_cut_torn_line(const char *path)
 {
     char tail[128];
-    FILE *f = fopen(path, "rb");
+    FILE *f = pz_fopen_read(path);                               /* a file of the campaign: never through a link */
     if (!f) return;
     const long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1, from = size > (long)sizeof tail ? size - (long)sizeof tail : 0;
     size_t n = size > 0 && fseek(f, from, SEEK_SET) == 0 ? fread(tail, 1, sizeof tail, f) : 0;
@@ -623,7 +623,7 @@ static void reserve_space(const run_ctx *r)
 bool print_already_found(run_ctx *r)
 {
     if (!file_exists(r->path_found)) return false;
-    char *t = pz_read_file(r->path_found, NULL);
+    char *t = pz_read_own_file(r->path_found, NULL);
     pz_printf_wrap(stdout, 2, "Campaign '%s' has already found its key. %s:\n\n", r->cfg.name, r->path_found);
     pz_fputs_wrap(stdout, t ? t : "", PZ_LINE_MAX, 0);
     putchar('\n');
@@ -734,7 +734,13 @@ static bool folder_holds_other_files(const char *dir)
         bool mine = !strcmp(n, ".") || !strcmp(n, "..");
         for (size_t i = 0; !mine && i < sizeof own / sizeof *own; i++) {
             const size_t l = strlen(own[i]);
-            mine = !strncmp(n, own[i], l) && (n[l] == 0 || n[l] == '.');
+            if (strncmp(n, own[i], l)) continue;
+            const char *tail = n + l;                         /* what follows the name: the endings the program gives its own files only
+                                                               * (.bak, .tmp and the temporary names ending in .tmp, dp.bin.vN), so that a
+                                                               * FOUND.txt.old or a report.txt.2025 of the user is not taken for one */
+            const size_t tl = strlen(tail);
+            mine = tl == 0 || !strcmp(tail, ".bak") || !strncmp(tail, ".tmp", 4) || (tl > 4 && !strcmp(tail + tl - 4, ".tmp")) ||
+                   (tl == 3 && tail[0] == '.' && tail[1] == 'v');
         }
         other = !mine;
     }

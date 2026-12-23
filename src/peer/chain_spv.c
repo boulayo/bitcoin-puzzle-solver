@@ -268,7 +268,7 @@ static bool spends_it(chain_spv *c, electrum *e, const uint8_t id[32], const uin
     const bool kept = in && !memcmp(sp->txid, id, 32);
     if (!kept) {
         if (!get_tx(e, id, &raw, &len)) return false;
-        in = btc_tx_outpoints(raw, len, &n);
+        in = len == 64 ? NULL : btc_tx_outpoints(raw, len, &n);   /* 64 bytes: no transaction (prove) */
         free(raw);
         if (in && n <= SPENDS_KEEP) free(sp->in), memcpy(sp->txid, id, 32), sp->n = n, sp->in = in;
     }
@@ -350,7 +350,10 @@ static int prove(chain_spv *c, electrum *e, const uint8_t spk[BTC_P2PKH_LEN], co
     const uint8_t *ps;
     size_t len, pl;
     if (l->height > tip || !get_tx(e, l->txid, &raw, &len)) return -1;
-    const bool ours = btc_prevout(raw, len, l->txid, l->vout, value, &ps, &pl) && pl == BTC_P2PKH_LEN && !memcmp(ps, spk, pl) &&
+    /* a transaction of exactly 64 bytes is taken for none: its bytes could be an inner node of the Merkle tree (two hashes), which a
+     * branch one level shorter would then "prove" (CVE-2017-12842; the policy of Bitcoin Core refuses transactions under 82 bytes); no
+     * coin of a script is in one anyway */
+    const bool ours = len != 64 && btc_prevout(raw, len, l->txid, l->vout, value, &ps, &pl) && pl == BTC_P2PKH_LEN && !memcmp(ps, spk, pl) &&
                       tip - l->height + 1 >= (is_coinbase(raw, len) ? BTC_COINBASE_MATURITY : 1);
     free(raw);
     return !ours ? 0 : get_proof(c, e, l->txid, l->height) ? 1 : -1;

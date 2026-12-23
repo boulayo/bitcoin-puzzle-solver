@@ -77,13 +77,18 @@ typedef struct {
 
 /* The payout of a pair, kept by the caller from one session of the pair to the next. A session that sees the prize paid sets paid_at and
  * first; a later session settles a second transaction that was in no block yet, then pays out whatever came to the address since (a new
- * payout, whose second, once signed, is what the record holds, paid_at 0 again). */
+ * payout, whose second, once signed, is what the record holds, paid_at 0 again). F whose signing of a first transaction failed keeps the
+ * coin that transaction spends (watch): S gets the signatures first and may hold the transaction, and send it later; once the coin is
+ * spent in a block, the try is counted as one of F's payouts that did not pay (session.c, watch_check). */
 #define PAID_TX_MAX 600                     /* a second transaction: two signed P2PKH inputs and three outputs, about 430 bytes */
 typedef struct {
     uint64_t paid_at;                       /* the height at which the prize was seen spent in a block, by second when it is known; 0: not seen */
     uint8_t first[32];                      /* the txid of the first transaction, whose output 0 the payout spent */
     uint8_t second[PAID_TX_MAX];            /* the second transaction, signed (second_len 0: not known here yet) */
     size_t second_len;
+    uint8_t watch[36];                      /* the first input of a first transaction that the partner alone may hold signed: txid, then
+                                             * vout little-endian (watching: there is one) */
+    bool watching;
 } session_paid;
 
 typedef struct {
@@ -115,7 +120,8 @@ typedef struct {
     int cancel_blocks;                      /* the blocks F waits for the second transaction before it cancels (3) */
     session_paid *paid;                     /* the payout of the pair, read and written (NULL: not kept) */
     void (*say)(void *user, const char *line);   /* the steps that matter to the owner, one short line each (NULL: none) */
-    void (*on_paid)(void *user, const session_paid *p);   /* the payout is known (paid_at, first, second): to keep it (NULL: none) */
+    void (*on_paid)(void *user, const session_paid *p);   /* the record of the payout changed (paid_at, first, second, the coin watched):
+                                                           * to keep it (NULL: none) */
     bool (*on_proved)(void *user);          /* the partner proved its distance, so it holds the other piece of the key; false ends the
                                              * session: this home's point has its pair with another identity already (NULL: none) */
     void *user;

@@ -161,10 +161,8 @@ change of that code, and the rest ran only against stand-ins made for the tests.
     `--baby-steps`;
   - a campaign folder is checked when it is opened and its files are then opened by name: another user who can rename what the base
     folder holds can swap it for one of theirs, where the program writes files that only this user can read (1.24.0), so they get
-    nothing but can delete them. A descriptor of the folder and `openat` would close it;
-  - the files read back (`FOUND.txt` shown by `hunt`, the read-back of `dp.bin`) are opened with `fopen`, which follows a link and is
-    not closed on `exec`: a link in a folder copied from elsewhere is read, and a descriptor open at that moment reaches the program
-    of `--on-found`;
+    nothing but can delete them. A descriptor of the folder and `openat` would close it (the check of the folder itself is through
+    its descriptor since 1.24.0, and the files are opened through no link);
   - the password key of `--encrypt-password` uses a fixed scrypt salt, and every `PZENC1` line carries the 4-byte key id: one
     dictionary of passwords, computed once, serves against every user's line;
   - `PZ_TEST_SEAL_LOG2N` (a test variable) works in release builds too: set on a rented machine, `--encrypt-password` makes a public
@@ -180,9 +178,10 @@ change of that code, and the rest ran only against stand-ins made for the tests.
 
 ## 4. Libraries to update
 
-- **OpenSSL.** pzsign is built on 3.6.4, the release cb-mpc names (`signer/openssl.sh`). 3.6.5 is out: 13 CVEs, none in what
-  pzsign uses. To write first: the steps of an update (the version and the hash in `signer/openssl.sh`, the version check in
-  the copy of cb-mpc, `signer/openssl-LICENSE.txt` taken again, the tests).
+- **OpenSSL.** pzsign is built on 3.6.5 (`signer/openssl.sh`; cb-mpc names 3.6.4 and asks for 1.1.0 or later). The steps of an
+  update: the version and the hash (the `.sha256` beside the release, from openssl.org and from GitHub, which must agree) in
+  `signer/openssl.sh`, `signer/openssl-LICENSE.txt` taken again from the tarball, `signer/vendor/README.md`, then `make signer`,
+  `make signer-test` and `t_session` with `PZSIGN`.
 - **libsecp256k1.** `lib/secp256k1` is 0.7.1; 0.8.0 is out, with no security fix and a verification up to 11 % faster.
 - **cb-mpc.** The copy is commit `0b71670` (2026-10-05), after the four fixes of the two-party signing of July and August 2026.
   At every update, `import_piece` of `signer/pzsign.cpp` must be compared again with the `dkg` of the library, which it follows.

@@ -217,8 +217,42 @@ two different routers, and a payout on the main chain, did not:
 - `near.txt`: a last line that a crash cut short is removed before the next session writes (the next line was joined to it).
 - `tools/verify.sh` keeps `build/openssl`, which its own clean removed: its tests of pzsign, and of the two-party signing in
   the tests of pzpeer, were always skipped. Without an OpenCL device its sanitizer step is skipped, not counted as a failure.
+- A kangaroo campaign whose `herd.bin` holds walkers but whose `dp.bin` is new (removed, or lost) warns that the points those
+  walkers found are gone, instead of continuing in silence; and `herd.bin` gives at most twice the walkers of the run, so that a
+  damaged or foreign file cannot make the start take the whole memory.
+- A file that could not be read to its end (an error of the disk) no longer passes for a shorter file.
+- pzsign is built on OpenSSL 3.6.5 (`signer/openssl.sh`); the copy of cb-mpc, which checks the exact version for the OpenSSL
+  structures it copies, accepts it, as the file those structures come from is the same in both releases (`signer/vendor/README.md`).
 
 ### Security
+
+- pzpeer, the session of a coincidence: S, which gets the signatures of the first transaction first, could keep it to itself and
+  send it to the chain whenever it liked, and the try did not count for F; so a partner S could take a fee off the prize once per
+  session, for as long as the home of F went on, and a mining S kept those fees. F now keeps the coin that transaction spends
+  (`HOME/pairs`) and, at its next session of the pair, counts the try as a payout that did not pay once the coin is spent in a
+  block: 5 on a point and 10 in 30 days at most, as for every try; and after each such session F waits twice as long before the
+  next one, from 10 minutes up to about 10 hours. NETWORK.md 7.5 says how.
+- pzpeer: a partner's fee rate is taken up to twice this home's own (4 times before): every try of the payout pays it from the prize.
+- pzpeer: S without a record of the pair's payout took a second transaction the partner gave as its own when it paid this home's
+  address: the partner could give the second of another pair of the same home, whose coins once spent would have looked like a
+  payout of this one. S that has no record signed no second of the pair, so none it is given is its own.
+- pzpeer: the limit of failed signings counts a run only when the home plays P1 (S): what a failed run can leak is a bit of P1's
+  piece, and nothing P2 answers depends on its own piece. A partner that spoiled the runs of a home playing P2 could use up that
+  home's 10 failures in 30 days and its 64 ever (which stop the home on the network for good) at no cost; now it uses up nothing.
+- pzpeer: a connection that comes in has a second for its handshake (2 before, with the request), and a node has 16 handlers (8
+  before): two /24 blocks that opened connections and said nothing held every handler and closed the node to everyone else;
+  four are needed now, and NETWORK.md 7.4 says what the limits leave open.
+- pzpeer, the light chain: a transaction of exactly 64 bytes is taken for none in a Merkle proof and in a spend, as its bytes could
+  be an inner node of the tree (CVE-2017-12842).
+- pzpeer: the documents say what a home can choose of its part (F or S) once two walks met, what a party on the path of a plain
+  connection to a server can do (hide, as a server can), what a flood of pairs costs at a mailbox, and what a host name given to
+  `--contact` or in an `entry=` line leaves to whoever answers the DNS.
+- pzsolve: `dp.bin`, `FOUND.txt`, `campaign.conf`, `status.json` and `report.txt` of a campaign are read through no link, as they
+  are written, and `near.txt` is cut back through its descriptor; a `dp.bin` that is a link stops the campaign with the reason. The
+  folder of a campaign is checked and made private through its descriptor, not by its name twice.
+- pzsolve: when a campaign that found its key deletes its files, only the files the program itself writes go, by their exact names
+  and endings (`.bak`, `.tmp`, `dp.bin.vN`): a `FOUND.txt.old` or a `report.txt.2025` the user kept in the folder stayed before
+  only by chance of its name.
 
 - An encrypting campaign that finds its key keeps `FOUND.txt` and `campaign.conf` without its seed, and deletes every other file
   of its folder. 1.23.4 left the reports and the log, which say how far the search got: with another copy of the seed (every

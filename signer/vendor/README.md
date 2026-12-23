@@ -16,7 +16,8 @@ the benchmarks, the documents, the `CMakeLists.txt` files (the Makefile builds t
 pzsign does not use, with their headers: the other ECDSA, EdDSA and Schnorr protocols, HD keysets, oblivious transfer, PVE, TDH2,
 ML-KEM.
 
-Upstream supports Linux and macOS only. Three changes make it build and run on Windows with MinGW-w64; each is marked `pzsign patch`:
+Upstream supports Linux and macOS only. Three changes make it build and run on Windows with MinGW-w64, and a fourth lets it build on
+OpenSSL 3.6.5; each is marked `pzsign patch`:
 
 | File | Change |
 |---|---|
@@ -27,5 +28,5 @@ Upstream supports Linux and macOS only. Three changes make it build and run on W
 With these, all 1454 unit tests of cb-mpc pass under Wine as on Linux (1453 passed, 1 skipped on both: a file of test vectors that the
 repository keeps outside git).
 
-OpenSSL is not in the copy: [../openssl.sh](../openssl.sh) fetches the release that cb-mpc names (3.6.4), checks its hash and builds it
+OpenSSL is not in the copy: [../openssl.sh](../openssl.sh) fetches a release (3.6.5; cb-mpc names 3.6.4 and asks for 1.1.0 or later), checks its hash and builds it
 as released (cb-mpc's own scripts make the functions of `crypto/ec/curve25519.c` visible; nothing that pzsign links uses them).

@@ -116,7 +116,7 @@ static void fill_row(row_t *w, const char *base, time_t now)
     pz_strlcpy(w->eta, "-", sizeof w->eta);
     pz_strlcpy(w->upd, "-", sizeof w->upd);
     snprintf(p, sizeof p, "%s/status.json", dir);
-    char *js = pz_read_file(p, NULL);
+    char *js = pz_read_own_file(p, NULL);
     if (!js) return;
     char v[64];
     if (json_get(js, "fraction", v, sizeof v)) pz_fmt_percent(atof(v), w->frac, sizeof w->frac);
@@ -133,7 +133,7 @@ bool campaign_status_get(const char *dir, const char *key, char *out, size_t n)
 {
     char p[4200];
     snprintf(p, sizeof p, "%s/status.json", dir);
-    char *js = pz_read_file(p, NULL);
+    char *js = pz_read_own_file(p, NULL);
     const bool ok = js && json_get(js, key, out, n);
     free(js);
     return ok;
@@ -143,7 +143,7 @@ char *campaign_state(const char *dir, char *out, size_t n)
 {
     char p[4200], v[64] = "NEW";
     snprintf(p, sizeof p, "%s/status.json", dir);
-    char *js = pz_read_file(p, NULL);
+    char *js = pz_read_own_file(p, NULL);
     if (js) json_get(js, "state", v, sizeof v);
     free(js);
     snprintf(p, sizeof p, "%s/FOUND.txt", dir);
@@ -155,7 +155,7 @@ char *campaign_report(const char *dir)
 {
     char p[4200];
     snprintf(p, sizeof p, "%s/report.txt", dir);
-    char *t = pz_read_file(p, NULL);
+    char *t = pz_read_own_file(p, NULL);
     if (!t) return NULL;
     /* only the value of the State: line is corrected; the rest is what the campaign wrote */
     static const char key[] = "State:";

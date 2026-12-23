@@ -71,6 +71,8 @@ typedef struct session_slot {
     bool waiting;                   /* its session has no channel yet: a hello of the partner is accepted */
     int64_t retry_at;               /* when its session starts, or starts again (0: never), the seconds of sys_now_s */
     int tries;
+    int held;                       /* the sessions in a row after which the partner may hold the first transaction signed (paid.watching):
+                                     * each makes the next wait twice as long */
     session_paid paid;              /* its payout, once its prize moved or its second transaction was signed */
     uint8_t eid[32];                /* the id of the pair (pieces_eid) */
     record mine, theirs;
@@ -288,35 +290,39 @@ static bool own_known(void *user, uint64_t i, record *r) { return dht_own_record
 /* ---- the pairs and their payouts ---- */
 
 /* A line of HOME/pairs: a pair whose partner proved its piece of the key, "<eid> <first txid> <height paid, 0 before the block> <second
- * transaction, or -> <record mine> <record theirs>" (hex; the txid all zeros before a payout). pzpeer piece publishes from it, and a
- * restart settles a payout from it. */
+ * transaction, or -> <record mine> <record theirs> <coin watched (txid and vout, 72 hex), or ->" (hex; the txid all zeros before a
+ * payout; the last field is absent in the lines of 1.24.0 and before). pzpeer piece publishes from it, and a restart settles a payout
+ * from it, or looks at the coin watched (session.h). */
 typedef struct {
     uint8_t eid[32];
     record mine, theirs;
     session_paid paid;
 } kept_pair;
 
-#define PAIR_LINE_MAX (64 + 64 + 20 + 2 * PAID_TX_MAX + 4 * RECORD_LEN + 8)
+#define PAIR_LINE_MAX (64 + 64 + 20 + 2 * PAID_TX_MAX + 4 * RECORD_LEN + 72 + 10)
 
 /* the next pair of the file that is one of the network (a line that is not one is skipped); false at its end */
 static bool pair_read(FILE *f, const record_net *net, kept_pair *k)
 {
-    char line[PAIR_LINE_MAX], a[80], b[80], r0[2 * RECORD_LEN + 8], r1[2 * RECORD_LEN + 8], sec[2 * PAID_TX_MAX + 8];
+    char line[PAIR_LINE_MAX], a[80], b[80], r0[2 * RECORD_LEN + 8], r1[2 * RECORD_LEN + 8], sec[2 * PAID_TX_MAX + 8], w[80] = "-";
     unsigned long long at;
     _Static_assert(2 * PAID_TX_MAX + 8 == 1208 && 2 * RECORD_LEN + 8 == 140, "the widths of sscanf");
     while (fgets(line, sizeof line, f)) {
         uint8_t m[RECORD_LEN], t[RECORD_LEN], eid[32];
         record pair[2];
-        if (sscanf(line, "%79s %79s %llu %1207s %139s %139s", a, b, &at, sec, r0, r1) != 6) continue;
-        const size_t sl = strcmp(sec, "-") ? strlen(sec) : 0;
+        const int n = sscanf(line, "%79s %79s %llu %1207s %139s %139s %79s", a, b, &at, sec, r0, r1, w);
+        if (n != 6 && n != 7) continue;
+        if (n == 6) strcpy(w, "-");
+        const size_t sl = strcmp(sec, "-") ? strlen(sec) : 0, wl = strcmp(w, "-") ? strlen(w) : 0;
         if (strlen(a) != 64 || strlen(b) != 64 || strlen(r0) != 2 * RECORD_LEN || strlen(r1) != 2 * RECORD_LEN || sl % 2 ||
-            sl > 2 * PAID_TX_MAX || !pz_unhex(sec, sl, k->paid.second) || !pz_unhex(a, 64, eid) || !pz_unhex(b, 64, k->paid.first) ||
-            !pz_unhex(r0, 2 * RECORD_LEN, m) || !pz_unhex(r1, 2 * RECORD_LEN, t) || !record_decode(m, &k->mine) ||
-            !record_decode(t, &k->theirs) || !pieces_order(&k->mine, &k->theirs, pair))
+            sl > 2 * PAID_TX_MAX || (wl && wl != 72) || !pz_unhex(sec, sl, k->paid.second) || !pz_unhex(a, 64, eid) ||
+            !pz_unhex(b, 64, k->paid.first) || (wl && !pz_unhex(w, 72, k->paid.watch)) || !pz_unhex(r0, 2 * RECORD_LEN, m) ||
+            !pz_unhex(r1, 2 * RECORD_LEN, t) || !record_decode(m, &k->mine) || !record_decode(t, &k->theirs) ||
+            !pieces_order(&k->mine, &k->theirs, pair))
             continue;
         pieces_eid(net, pair, k->eid);
         if (memcmp(k->eid, eid, 32)) continue;                  /* of another network */
-        k->paid.paid_at = at, k->paid.second_len = sl / 2;
+        k->paid.paid_at = at, k->paid.second_len = sl / 2, k->paid.watching = wl != 0;
         return true;
     }
     return false;
@@ -326,28 +332,29 @@ static bool pair_read(FILE *f, const record_net *net, kept_pair *k)
  * file is written whole or not at all (mu held) */
 static void pair_save(home *h, const session_slot *s)
 {
-    char line[PAIR_LINE_MAX], eid[65], first[65], r0[2 * RECORD_LEN + 1], r1[2 * RECORD_LEN + 1], sec[2 * PAID_TX_MAX + 1] = "-";
+    char line[PAIR_LINE_MAX], eid[65], first[65], r0[2 * RECORD_LEN + 1], r1[2 * RECORD_LEN + 1], sec[2 * PAID_TX_MAX + 1] = "-", w[73] = "-";
     uint8_t m[RECORD_LEN], t[RECORD_LEN];
     record_encode(&s->mine, m), record_encode(&s->theirs, t);
     pz_hex_encode(s->eid, 32, eid), pz_hex_encode(s->paid.first, 32, first), pz_hex_encode(m, RECORD_LEN, r0), pz_hex_encode(t, RECORD_LEN, r1);
     if (s->paid.second_len) pz_hex_encode(s->paid.second, s->paid.second_len, sec);
+    if (s->paid.watching) pz_hex_encode(s->paid.watch, 36, w);
     FILE *old = sys_fopen(h->pairspath, "r"), *f = sys_new_file(h->pairspath, true);
     bool ok = f != NULL;
     while (ok && old && fgets(line, sizeof line, old))          /* the other pairs */
         if (strncmp(line, eid, 64)) ok = fputs(line, f) >= 0;
     if (old) fclose(old);
-    ok = ok && fprintf(f, "%s %s %llu %s %s %s\n", eid, first, (unsigned long long)s->paid.paid_at, sec, r0, r1) > 0;
+    ok = ok && fprintf(f, "%s %s %llu %s %s %s %s\n", eid, first, (unsigned long long)s->paid.paid_at, sec, r0, r1, w) > 0;
     if (!sys_new_file_done(f, h->pairspath, ok)) home_say("cannot write %s: after a restart this home will not know this pair", h->pairspath);
 }
 
-/* The pairs of HOME/pairs that have a payout back in their slots: each has a session soon, which settles its payout and pays out what
- * came to the address since. The others start again with the alerts of the table. */
+/* The pairs of HOME/pairs that have a payout, or a coin watched, back in their slots: each has a session soon, which settles its payout
+ * and pays out what came to the address since, or looks at the coin. The others start again with the alerts of the table. */
 static void pairs_load(home *h)
 {
     FILE *f = sys_fopen(h->pairspath, "r");
     kept_pair k;
     for (int n = 0; f && n < MAX_SESSIONS && pair_read(f, &h->net, &k);) {
-        if ((!k.paid.paid_at && !k.paid.second_len) || memcmp(k.mine.owner, h->id.xonly, 32)) continue;   /* no payout; another home */
+        if ((!k.paid.paid_at && !k.paid.second_len && !k.paid.watching) || memcmp(k.mine.owner, h->id.xonly, 32)) continue;   /* no payout; another home */
         session_slot *s = &h->s[n++];
         memcpy(s->eid, k.eid, 32), s->mine = k.mine, s->theirs = k.theirs, s->paid = k.paid;
         s->used = s->alerted = s->proved = true;
@@ -822,8 +829,12 @@ done:
     if (c) net_close(c);
     if (s->have_conn && s->conn != c) net_close(s->conn);      /* the partner's connection came too, after another one */
     s->running = false, s->waiting = false, s->have_conn = false, s->conn = NULL;
-    /* again in 10 minutes, unless it paid or there is nothing to pay */
-    s->retry_at = s->alerted && res != SESSION_PAID && res != SESSION_EMPTY && ++s->tries < RETRIES ? sys_now_s() + RETRY_S : 0;
+    /* again in 10 minutes, unless it paid or there is nothing to pay; twice as long after each session that left the partner holding
+     * the first transaction, maybe (paid.watching: it got the signatures and F none), up to about 10 hours: each such transaction it
+     * sends costs the prize a fee, and the next session counts it (watch_check in session.c) */
+    const int64_t wait = paid.watching ? (int64_t)RETRY_S << (s->held < 6 ? s->held : 6) : RETRY_S;
+    s->held = paid.watching ? s->held + 1 : 0;
+    s->retry_at = s->alerted && res != SESSION_PAID && res != SESSION_EMPTY && ++s->tries < RETRIES ? sys_now_s() + wait : 0;
     /* a pair whose partner never proved anything gives its slot back, and so does one out of tries (an alert that comes again starts it
      * again, within the limits of session.h); a paid pair keeps its slot, so that it is not started again */
     s->used = s->alerted && (res == SESSION_PAID || s->retry_at || paid.paid_at);   /* a paid pair keeps its slot: the partner may come back */

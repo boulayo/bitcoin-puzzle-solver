@@ -30,6 +30,13 @@ int pz_open_read(const char *path) { return open_flags(path, _O_RDONLY); }
 int pz_open_rw(const char *path, bool create) { return open_flags(path, _O_RDWR | (create ? _O_CREAT : 0)); }
 int pz_open_trunc(const char *path, int mode) { (void)mode; return open_flags(path, _O_WRONLY | _O_CREAT | _O_TRUNC); }   /* no POSIX modes: the folder decides who can read */
 int pz_open_new(const char *path, int mode) { (void)mode; return open_flags(path, _O_WRONLY | _O_CREAT | _O_EXCL); }
+FILE *pz_fopen_read(const char *path)
+{
+    const int fd = open_flags(path, _O_RDONLY);
+    FILE *f = fd < 0 ? NULL : _fdopen(fd, "rb");
+    if (fd >= 0 && !f) _close(fd);
+    return f;
+}
 FILE *pz_fopen_private(const char *path, bool append)
 {
     const int fd = open_flags(path, _O_WRONLY | _O_CREAT | (append ? _O_APPEND : _O_TRUNC));

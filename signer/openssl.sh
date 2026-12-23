@@ -8,8 +8,8 @@
 # (tools/package_release.sh): take it again with a new VER.
 set -eu
 DIR=$1
-VER=3.6.4
-SUM=9bffaa1ad1e07b354c21bd3324ec02fa15579f45a7d0494b3e74bc449b7333ef
+VER=3.6.5
+SUM=a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98
 TAR=$DIR.src/openssl-$VER.tar.gz
 CC=${CC:-cc}
 

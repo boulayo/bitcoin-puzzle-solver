@@ -31,7 +31,7 @@ static void log_fingerprint(const kang_state *ks, const pz_u256 *base, const cha
 static int log_resync(kang_state *ks)
 {
     if (ks->log) { fclose(ks->log); ks->log = NULL; }
-    FILE *f = fopen(ks->log_path, "rb");
+    FILE *f = pz_fopen_read(ks->log_path);   /* never through a link: a folder copied from elsewhere could hold one */
     if (!f) return -1;
     const off_t size = fseeko(f, 0, SEEK_END) == 0 ? ftello(f) : -1;
     fclose(f);
@@ -165,7 +165,7 @@ bool kang_log_get(kang_state *ks, u64 idx, dp_rec *out)
         *out = ks->wbuf[idx - in_wbuf];
         ok = true;
     } else {
-        FILE *f = fopen(ks->log_path, "rb");
+        FILE *f = pz_fopen_read(ks->log_path);
         if (f) {
             ok = fseeko(f, (off_t)(ks->log_hdr + idx * sizeof(dp_rec)), SEEK_SET) == 0 && fread(out, sizeof *out, 1, f) == 1;
             fclose(f);
@@ -250,7 +250,8 @@ long long kang_log_read(kang_state *ks, FILE *f)
 
 static int log_unreadable(const kang_state *ks, int err)
 {
-    pz_log(PZ_LOG_ERR, "cannot read %s: %s (the file is left as it is)", ks->log_path, err ? strerror(err) : "read error");
+    pz_log(PZ_LOG_ERR, "cannot read %s: %s (the file is left as it is)%s", ks->log_path, err ? strerror(err) : "read error",
+           err == ELOOP ? ". It is a link: the files of a campaign are never opened through one; put the file itself in its place" : "");
     return -1;
 }
 
@@ -300,7 +301,7 @@ static int log_start(kang_state *ks, const u8 fp[32])
 
 int kang_load_log(kang_state *ks)
 {
-    FILE *f = fopen(ks->log_path, "rb");
+    FILE *f = pz_fopen_read(ks->log_path);   /* never through a link: a folder copied from elsewhere could hold one */
     const int open_err = f ? 0 : errno;
     u8 fp[32];
     kang_log_fp(ks, fp);

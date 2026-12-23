@@ -393,7 +393,7 @@ int cfg_save(const campaign_cfg *c, const char *path)
 
 int cfg_add_encrypt_pubkey(const campaign_cfg *c, const char *path)
 {
-    char *text = pz_read_file(path, NULL);
+    char *text = pz_read_own_file(path, NULL);
     if (!text) return -1;
     char hx[67];
     pz_hex_encode(c->encrypt_pubkey33, 33, hx);
@@ -446,7 +446,7 @@ static const char *cfg_val(char *text, const char *key, char *out, size_t outlen
 
 int cfg_load(campaign_cfg *c, const char *path, char *err, size_t errlen)
 {
-    char *text = pz_read_file(path, NULL);
+    char *text = pz_read_own_file(path, NULL);
     if (!text) { snprintf(err, errlen, "cannot read %s: %s", path, strerror(errno)); return -1; }
     char v[PART_TEXT], v2[256];
     memset(c, 0, sizeof *c);

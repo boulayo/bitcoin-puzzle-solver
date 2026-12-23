@@ -830,7 +830,12 @@ void kang_herd_load(kang_state *ks)
     herd_header(ks, want);
     const bool head = fread(h, 1, HERD_HDR, f) == HERD_HDR, ok = head && !memcmp(h, want, HERD_HDR), other_node = head && !ok && !memcmp(h, want, 20);
     size_t cap = 0;
+    const size_t most = 2 * (size_t)ks->K_total + 4096;          /* a run keeps its own walkers: more are no file of this run */
     while (ok && fread(e, 1, HERD_REC, f) == HERD_REC) {
+        if (ks->nhin >= most) {
+            pz_log(PZ_LOG_WARN, "kangaroo: %s holds more walkers than this run has: the rest of them are left out", path);
+            break;
+        }
         kang_hrec r = {{{0, 0, 0}}, e[24], e[25] ? -1 : 1};
         for (int j = 0; j < 3; j++)
             for (int b = 0; b < 8; b++) r.d.w[j] |= (u64)e[8 * j + b] << (8 * b);

@@ -1221,8 +1221,8 @@ static bool closed_within(int fd, int msec)
 
 /* Connections that open and say nothing, from one address, on a node of a public network (whose limits apply to loopback, as to any
  * address there): four hold four handlers, the fifth is closed at once, and so is a request from that address until they go, which is
- * after two seconds: a fifth that waited in the queue for a handler would hold every request behind it for the timeout of each idle
- * one. */
+ * after a second (the handshake has that long; a connection that made it has 2 seconds in all): a fifth that waited in the queue for
+ * a handler would hold every request behind it for the timeout of each idle one. */
 static void test_slowloris(void)
 {
     node_identity sid, cid;
@@ -1247,23 +1247,27 @@ static void test_slowloris(void)
     size_t n;
     int64_t t0 = ms();
     CHECK(!net_exchange(&cli, &a, sid.xonly, &ping, 1, ans, sizeof ans, &n, NULL) && ms() - t0 < 500);
-    CHECK(closed_within(idle[0], 3000));                        /* the node drops a silent one after 2 seconds, not after its timeout of 8 */
+    CHECK(closed_within(idle[0], 3000));                        /* the node drops a silent one after a second, not after its timeout of 8 */
     for (int i = 0; i < 4; i++)
         sys_close(idle[i]);
     sys_close(fifth);
     nap(300);
     CHECK(net_exchange(&cli, &a, sid.xonly, &ping, 1, ans, sizeof ans, &n, NULL) && n == 1 && ans[0] == DHT_PONG);
     /* a connection that takes its time over the handshake has no more of it for its request: it is closed two seconds after it came,
-     * not two seconds after the handshake */
+     * not two seconds after the handshake; and one that has not begun the handshake within a second is closed then */
     net_conn *c = calloc(1, sizeof *c);
     const int late = raw_connect(a.port);
-    nap(1200);
+    nap(700);
     CHECK(c && late >= 0);
     if (c && late >= 0) {
         c->fd = late, c->timeout_ms = 2000;
         CHECK(net_rehandshake(&cli, c, true, sid.xonly) && closed_within(late, 1500));
         net_close(c);
     }
+    const int later = raw_connect(a.port);
+    nap(1200);
+    CHECK(later >= 0 && closed_within(later, 300));
+    sys_close(later);
     scratch_end(sv, "s-slow");
 }
 

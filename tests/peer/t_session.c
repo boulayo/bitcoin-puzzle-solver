@@ -375,8 +375,12 @@ enum { LAST_SENT, LAST_DROPPED, LAST_PUMP, LAST_ABORT, LAST_DAMAGED, LAST_JUNK }
 typedef struct {
     queue *in, *out;
     int last_b;                        /* LAST_*: the last signing message of the second transaction */
+    bool hold_a;                       /* S keeps the signatures of the first transaction to itself: its last signing message and its
+                                        * S_SIGNED are not sent (the count of the first signing, g_msgs_a, tells which is the last) */
     int plans, msgs_a, msgs, alives;
 } end;
+
+static int g_msgs_a;                   /* the signing messages S sends in a signing, as counted in a case that ran both signings */
 
 static void q_put(queue *q, const uint8_t *m, size_t len)
 {
@@ -391,12 +395,15 @@ static bool q_send(void *c, const uint8_t *m, size_t len)
     end *e = c;
     if (len >= 1 && m[0] == S_ALIVE) e->alives++;
     if (len >= 1 && (m[0] == S_PLAN || m[0] == S_SIGNER)) q_put(e->out, (const uint8_t[]){S_ALIVE}, 1);   /* the reader must skip it */
+    bool last = false;                                          /* the last signing message of a signing: the count of the first tells */
+    if (len >= 1 && m[0] == S_PLAN) {
+        if (++e->plans == 2) e->msgs_a = e->msgs;              /* the second plan: the first signing is over, its messages counted */
+        e->msgs = 0;
+    } else if (len >= 2 && m[0] == S_SIGNER && m[1] == 0) last = ++e->msgs == (e->plans == 2 ? e->msgs_a : g_msgs_a);
+    if (e->hold_a && e->plans == 1 && len >= 1 && ((m[0] == S_SIGNER && last) || m[0] == S_SIGNED)) return true;   /* kept to itself */
     if (e->last_b != LAST_SENT && len >= 1) {
-        if (m[0] == S_PLAN) {
-            if (++e->plans == 2) e->msgs_a = e->msgs;          /* the second plan: the first signing is over, its messages counted */
-            e->msgs = 0;
-        } else if (m[0] == S_SIGNER && len >= 2 && m[1] == 0) {
-            if (++e->msgs == e->msgs_a && e->plans == 2) {     /* the same count as the first signing: the last one */
+        if (m[0] == S_SIGNER && len >= 2 && m[1] == 0) {
+            if (last && e->plans == 2) {                        /* the same count as the first signing: the last one */
                 if (e->last_b == LAST_DROPPED) return true;
                 if (e->last_b == LAST_PUMP) {
                     pthread_mutex_lock(&e->out->mu);
@@ -557,7 +564,7 @@ typedef struct {
     bool limit_old;                   /* those on the network, and the payouts, were counted from 31 days ago: they are forgotten */
     unsigned limit_ever;              /* failures already counted by home 0 on the network in all, which are never forgotten */
     unsigned pays;                    /* payouts that did not pay already counted by home 0 on the network in 30 days */
-    unsigned fails_F, fails_S;        /* the failed signings F and S count in the case */
+    unsigned fails_F, fails_S;        /* the failed signings F and S count in the case (F, which plays P2, counts none: session.c) */
     const char *bin[2];               /* the pzsign of each home (NULL: the real one) */
     const char *why;                  /* in the reason of both homes, when not NULL */
     bool scan_fails;                  /* the scan of the puzzle address fails: the prize of the network file is given */
@@ -584,6 +591,8 @@ typedef struct {
     bool spend_author;                /* and the output of the author is spent too */
     bool coin_again;                  /* a coin of 1 BTC comes to the puzzle address before it, which pays it out */
     bool hold_again;                  /* and S keeps the second of that payout and its last message */
+    bool held_first;                  /* S keeps the signatures of the first transaction to itself and sends it alone: F's signing failed, and
+                                       * F watches the coin; the later session (again) finds it spent, counts the try, and pays out */
     bool dust;                        /* twelve coins too small for any payout come to the puzzle address before it */
     bool behind;                      /* a coin of half a BTC came to the puzzle address that home 0's chain does not show yet */
     bool tiny_dust;                   /* F's coin key holds a tiny coin of an earlier try and 15 coins of dust, each output 1 of a
@@ -826,7 +835,8 @@ static void run_case(const tcase *tc, const char *bin)
                                  chn[i].in.spender ? fl_spender : NULL};
         h[i].cfg.chain = &ifc[i];
     }
-    e[S_home].last_b = tc->s_last, e[F_home].last_b = tc->f_last;
+    e[S_home].last_b = tc->s_last, e[F_home].last_b = tc->f_last, e[S_home].hold_a = tc->held_first;
+    if (tc->held_first) CHECK(g_msgs_a > 0);                    /* a case that ran both signings came first */
     pthread_t th[2], ot;
     other_arg oa = {coin_txid, puzzle_spk, k, false, tc->rise, tc->reorg};
     if (tc->other || tc->rise || tc->reorg) pthread_create(&ot, NULL, other_pair, &oa);
@@ -850,6 +860,14 @@ static void run_case(const tcase *tc, const char *bin)
     } else if (tc->reorg) {                                     /* neither home takes the pair for paid */
         for (int i = 0; i < 2; i++) CHECK(h[i].res == SESSION_FAILED && !paid[i].paid_at && strstr(h[i].why, "not by the second"));
     }
+    if (tc->held_first) {                                       /* F got no signatures and watches the coin; S holds the first, sent */
+        CHECK(h[F_home].res == SESSION_FAILED && h[S_home].res == SESSION_FAILED && strstr(h[F_home].why, "signature of the first"));
+        CHECK(paid[F_home].watching && !paid[S_home].watching && !memcmp(paid[F_home].watch, coin_txid, 32));
+        CHECK(fails_of(limpath[F_home], paid_key) == 0 && fails_of(limpath[S_home], paid_key) == 1);   /* not counted by F yet */
+        e[S_home].hold_a = false;
+        for (int i = 0; i < 2; i++) e[i].plans = e[i].msgs = 0;
+    }
+    if (e[S_home].plans == 2 && e[S_home].msgs_a > 0) g_msgs_a = e[S_home].msgs_a;
     if (tc->again) {                                            /* a later session of the pair */
         chn[S_home].frozen = chn[S_home].stop_at_second = false, chn[S_home].at = 0, h[S_home].cfg.block_ms = tc->block_ms;
         if (tc->f_forgets) memset(&paid[F_home], 0, sizeof paid[F_home]);
@@ -871,6 +889,7 @@ static void run_case(const tcase *tc, const char *bin)
         printf("  %s, again: F %s (%s), S %s (%s)\n", tc->name, RES[h[F_home].res], h[F_home].why, RES[h[S_home].res], h[S_home].why);
         if (tc->hold_again) CHECK(!paid[S_home].paid_at && paid[S_home].second_len);   /* S's record: that second, in no block */
         else for (int i = 0; i < 2; i++) CHECK(h[i].res == SESSION_PAID && paid[i].paid_at);
+        if (tc->held_first) CHECK(!paid[F_home].watching);     /* the coin was found spent, and the try counted (below) */
         memcpy(h[F_home].cfg.pay_spk, was, sizeof was);
     }
     pthread_mutex_lock(&chain.mu);
@@ -895,7 +914,12 @@ static void run_case(const tcase *tc, const char *bin)
         /* half each of the rest of the prize and of F's tiny coin, which came from it: no tiny coin is left (the odd satoshi goes to S); F
          * swept the tiny coin of its earlier try, less the fee of one input and one output at 20 sat/vB, and left the dust */
         const uint64_t f = pay[F_home] - (tc->tiny_dust ? 10000 - btc_fee(192, 20000) : 0);
-        CHECK(pay[S_home] >= f && pay[S_home] - f <= 1 && coin_left[F_home] == (tc->tiny_dust ? 15 * 546u : 0) && !coin_left[S_home]);
+        if (tc->held_first)                                     /* F also swept the tiny coin of the first try (the first transaction S
+                                                                 * sent alone made it), less the fee of one input and one output at the
+                                                                 * rate of the session, twice the higher estimate */
+            CHECK(pay[F_home] > pay[S_home] && pay[F_home] - pay[S_home] <= 10000 &&
+                  pay[F_home] - pay[S_home] + 2 >= 10000 - btc_fee(192, 2 * g_fee[1]) && !coin_left[F_home] && !coin_left[S_home]);
+        else CHECK(pay[S_home] >= f && pay[S_home] - f <= 1 && coin_left[F_home] == (tc->tiny_dust ? 15 * 546u : 0) && !coin_left[S_home]);
     } else if (tc->expect == CANCEL) {
         CHECK(h[F_home].res == SESSION_CANCELLED && h[S_home].res == SESSION_FAILED);
         CHECK(at_puzzle > 99800000 && pay[S_home] == 0);                           /* the prize is still under the joint key */
@@ -927,7 +951,8 @@ static void run_case(const tcase *tc, const char *bin)
         CHECK(fails_of(limpath[i], own) == (i ? tc->limit[1] : 0) + failed);
         CHECK(fails_of(limpath[i], ever[i]) == (i ? 0 : tc->limit_ever) + failed);
         /* a payout counts from a signed first transaction until it pays, for the point and the home */
-        const unsigned tries = tc->expect == CANCEL || tc->expect == FIRST || tc->expect == OTHER || tc->expect == COINS || tc->expect == REORG;
+        const unsigned tries = tc->expect == CANCEL || tc->expect == FIRST || tc->expect == OTHER || tc->expect == COINS || tc->expect == REORG ||
+                               tc->held_first;                  /* held_first: the first transaction S sent alone, counted by F once in a block */
         CHECK(fails_of(limpath[i], paid_key) == tries && fails_of(limpath[i], pays[i]) == (i || tc->limit_old ? 0 : tc->pays) + tries);
         pthread_mutex_destroy(&lim[i].mu);
         remove(limpath[i]);
@@ -1034,13 +1059,16 @@ int main(void)
         {.name = "held back", .expect = CANCEL, .s_last = LAST_DROPPED, .refuse_s = 1000, .why = "cancelled the payout"},
         /* S holds back and keeps the channel alive: F stops waiting anyway */
         {.name = "held back, the channel kept alive", .expect = CANCEL, .s_last = LAST_PUMP, .refuse_s = 1000},
+        /* S keeps the signatures of the first transaction and sends it alone: F's signing fails and F watches the coin; the next session
+         * finds it spent, counts the try as a payout that did not pay, and pays out what the first transaction left at the address */
+        {.name = "the first held by S and sent", .expect = PAYOUT, .held_first = true, .again = true, .memory = true},
         /* F sends garbage after its last message: S keeps the signatures it has */
         {.name = "F sends garbage after its last message", .expect = PAYOUT, .f_last = LAST_JUNK},
         /* F stops, or sends garbage, instead of its last message: S's last one must not come back, as F would have the signature */
         {.name = "F stops at its last message", .expect = CANCEL, .f_last = LAST_ABORT, .fails_S = 1},
         {.name = "F damages its last message", .expect = CANCEL, .f_last = LAST_DAMAGED, .fails_S = 1},
         /* a partner whose rate is far above this home's: refused before anything (it would pay it from the prize at every try) */
-        {.name = "a fee rate far above this home's", .expect = NOTHING, .fee_far = 60000, .unproved = true, .why = "more than 4 times"},
+        {.name = "a fee rate far above this home's", .expect = NOTHING, .fee_far = 60000, .unproved = true, .why = "more than twice"},
         /* one home at its limit (on the network, or for the pair): it stops before the plan, and the other counts no failure */
         {.name = "limit of the network reached", .expect = NOTHING, .limit = {10, 0}, .why = "failed signings on this network"},
         {.name = "limit of the point reached", .expect = NOTHING, .limit = {0, 3}, .why = "failed signings for this point"},
@@ -1056,7 +1084,8 @@ int main(void)
         /* dust at F's coin key, as output 1 of transactions whose output 0 is spent: F still takes back its tiny coin of an earlier try */
         {.name = "dust at the coin key of F", .expect = PAYOUT, .tiny_dust = true, .fee = 10000, .memory = true},
         /* the one that hangs was sent messages and counts a failure; the other never got one and counts none (a partner that is gone) */
-        {.name = "a pzsign that hangs", .expect = NOTHING, .bin = {hang, flood}, .fails_F = 1, .fails_S = 1, .silent0 = true},
+        /* only P1 (S) counts its failed signings: what a failed run can leak is a bit of P1's piece */
+        {.name = "a pzsign that hangs", .expect = NOTHING, .bin = {hang, flood}, .fails_F = 0, .fails_S = 1, .silent0 = true},
         /* F's chain takes longer than the partner waits for a message to say it is ready, to estimate the fee, and to list F's coins, its
          * tiny coins and then the puzzle's: its S_ALIVE keeps the partner there */
         {.name = "F's chain slower than the partner's wait", .expect = PAYOUT, .slow_ms = 9000},

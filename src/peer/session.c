@@ -12,7 +12,9 @@
  *           first (it plays the party of pzsign that gets the signatures and gives them to the other); then S broadcasts, and F waits
  *           cancel_blocks blocks for the prize to move and else cancels.
  * Party 0 owns the smaller identity; F (the party whose tiny coin goes into the second transaction) comes from the point and the types
- * (pieces_party_f), which neither side can choose. */
+ * (pieces_party_f): no identity changes it, but once two walks met every later point of both is a coincidence too, so a home that
+ * looks them up can open the session on the one that makes it F, or S. It gains little by it: S gets the signatures first (sign_jointly)
+ * and the odd satoshi, F the tiny coin and the cancel, and the limits of the payouts bound what either part can cost the other. */
 #include "dbg.h"
 #include "session.h"
 #include "signer.h"
@@ -248,7 +250,7 @@ static bool fees(sess *s)
     for (int b = 0; b < 8; b++) m[b] = (uint8_t)(fr >> (56 - 8 * b));
     if (!send_msg(s, S_FEE, m, 8) || !recv_msg(s, S_FEE, in, 8, &n)) return false;
     const uint64_t theirs = n == 8 ? be64(in) : 0;
-    if (n != 8 || theirs > 4 * fr) return stop(s, "the partner's fee rate of %.1f sat/vB is more than 4 times this home's %.1f", theirs / 1000.0, fr / 1000.0);
+    if (n != 8 || theirs > 2 * fr) return stop(s, "the partner's fee rate of %.1f sat/vB is more than twice this home's %.1f", theirs / 1000.0, fr / 1000.0);
     s->t.feerate = fr > theirs ? fr : theirs, s->t.low_feerate = fr > theirs ? theirs : fr;
     dbg("session %s terms: party %d, F is party %d, fee rate mine %llu theirs %llu sat/kvB, tiny coin %llu sat", s->tag, s->me, s->F,
         (unsigned long long)fr, (unsigned long long)theirs, (unsigned long long)payout_tiny(&s->t));
@@ -389,9 +391,45 @@ static bool limit_ok(sess *s) { return limit_try(s, 0, false) && limit_try(s, 0,
 
 /* d to the payouts of the pair that did not pay (+1 before the signing of a first transaction, -1 once paid or when this home did not
  * get that transaction signed): every try spends a fee and a tiny coin of the prize (a partner that holds the second transaction back,
- * an old copy of the first sent before the new one). A first transaction that S alone holds signed is no try of F: S could otherwise
- * use up the tries of F at no cost, and by sending such a transaction it only takes a fee off the prize, a block at a time */
+ * an old copy of the first sent before the new one). A first transaction that S alone holds signed (it gets the signatures first) is a
+ * try of F only once it is in a block (watch_check): S that keeps it and sends nothing could otherwise use up the tries of F at no
+ * cost, and S that sends it takes a fee off the prize each time, which a mining S collects, so the tries bound that too */
 static bool limit_payout(sess *s, int d) { return limit_try(s, d, true); }
+
+/* The coin that the first transaction of an earlier try would spend, kept by F when its signing of that transaction failed (the partner,
+ * S, gets the signatures first and may hold it, to send it when it likes): once it is spent in a block, that transaction, or another one
+ * that took the prize, went through, and the try counts as one of F's payouts that did not pay, as it would have had F got the
+ * signatures; so a partner that holds and sends the first transaction, taking a fee off the prize each time, does it 5 times on a point
+ * and 10 in 30 days at most, and no more. A coin still unspent stays watched; one the chain does not answer about ends the session.
+ * The caller keeps the record (on_paid). */
+static bool watch_check(sess *s)
+{
+    session_paid *p = s->c->paid;
+    if (!p || !p->watching) return true;
+    uint32_t vout = 0;
+    for (int b = 0; b < 4; b++) vout |= (uint32_t)p->watch[32 + b] << (8 * b);
+    const int k = s->c->chain->confirmations(s->c->chain->ctx, p->watch, vout);
+    if (k == -2) return stop(s, "the chain did not say whether the first transaction of an earlier try, which the partner may hold, went through");
+    if (k != -1) return true;                                     /* unspent, or in the mempool, where it could still be left: watched still */
+    p->watching = false;
+    if (s->c->on_paid) s->c->on_paid(s->c->user, p);
+    note(s, "the coin of an earlier try is spent: the first transaction of that try, which the partner alone held signed, or another one, "
+            "took it. The try counts as a payout that did not pay");
+    return limit_payout(s, +1);
+}
+
+/* F keeps the coin of a first transaction whose signing failed on its side, or forgets the one it kept (the caller keeps the record) */
+static void watch_set(sess *s, const btc_tx *a)
+{
+    session_paid *p = s->c->paid;
+    if (!p || (!a && !p->watching)) return;
+    if (a) {
+        memcpy(p->watch, a->in[0].prev_txid, 32);
+        for (int b = 0; b < 4; b++) p->watch[32 + b] = (uint8_t)(a->in[0].prev_vout >> (8 * b));
+    }
+    p->watching = a != NULL;
+    if (s->c->on_paid) s->c->on_paid(s->c->user, p);
+}
 
 /* ---- the two-party signing: pzsign here, its messages relayed to the partner's ---- */
 
@@ -494,7 +532,11 @@ static int sign_jointly(sess *s, btc_tx *tx, size_t n, char tag)
     uint8_t eid[32];
     pz_sha256(run, sizeof run, eid);
     if (!pieces_secret(c->ctx, c->net, c->base, s->pair, s->me, c->d, piece)) return stop(s, "no piece"), -1;
-    if (!limit_try(s, +1, false)) return pz_secure_zero(piece, sizeof piece), -1;
+    /* the count of failed signings bounds what a partner can learn of this home's piece from the answers to its messages, one bit of P1's
+     * piece at most for each run that fails (signer/README.md): P2's answers tell nothing of P2's piece, so only P1 counts, and a partner
+     * that spoils the runs of a home that plays P2 (F) stops nothing with it */
+    const bool p1 = s->me != s->F;
+    if (p1 && !limit_try(s, +1, false)) return pz_secure_zero(piece, sizeof piece), -1;
     /* S gets the signatures first: in the second transaction this is what matters, F (whose tiny coin is in it) holding the cancel; in the
      * first, which only gives the prize back to the puzzle, it does not, and both signings run alike */
     uint8_t job[SIGNER_JOB_MAX];
@@ -522,7 +564,7 @@ static int sign_jointly(sess *s, btc_tx *tx, size_t n, char tag)
     /* a pzsign that did not start told nothing, and one that got no message of the partner answered none: a partner that is late, or
      * gone, costs no count (the leak the limit bounds is in the answers to its messages). Nor does a P2 that gave all its answers and
      * only lacks the signatures of P1: a partner that keeps them learns nothing from it, and could otherwise use up this home's count */
-    if (ok || !started || !r.heard || r.no_signatures) (void)limit_try(s, -1, false);
+    if (p1 && (ok || !started || !r.heard || r.no_signatures)) (void)limit_try(s, -1, false);
     if (!ok && !s->why[0]) stop(s, "the joint signature of the %s transaction failed", tag == 'A' ? "first" : "second");
     return ok ? 1 : !started || !r.heard ? -1 : 0;
 }
@@ -644,8 +686,9 @@ static void reclaim_tiny(sess *s)
  * so they are those this home signed for then: they are not compared with the payout addresses of today, which a home may have changed
  * since. The joint signature is by the key of the puzzle, the same for every pair of the network: so it is of this pair only when it
  * spends the first transaction this side recorded, or, without a record, when its tiny coin is this side's own (F: the key of that coin
- * signs for this pair alone) or it pays this side (S). Else the partner could give the second of another pair, whose coins once spent
- * would look like a payout of this one. */
+ * signs for this pair alone). S without a record signed no second of this pair (it keeps the second before it sends it, sign_second), so
+ * a second it does not know is not its own: that it pays this home's address says nothing, as a home pays every pair to one address, and
+ * the partner could give the second of another pair of this home, whose coins once spent would look like a payout of this one. */
 static bool second_ok(const sess *s, const uint8_t *raw, size_t n, btc_tx *b)
 {
     const payout_terms *t = &s->t;
@@ -653,8 +696,7 @@ static bool second_ok(const sess *s, const uint8_t *raw, size_t n, btc_tx *b)
     const session_paid *p = c->paid;
     if (!btc_tx_parse(b, raw, n) || b->n_in != 2 || b->n_out != 3) return false;
     const uint8_t *first = b->in[0].prev_txid;
-    const bool ours = p && (p->paid_at || p->second_len) ? !memcmp(first, p->first, 32)
-                    : s->me == t->f || (b->out[s->me].script_len == c->pay_len && !memcmp(b->out[s->me].script, c->pay_spk, c->pay_len));
+    const bool ours = p && (p->paid_at || p->second_len) ? !memcmp(first, p->first, 32) : s->me == t->f;
     return ours && b->in[0].prev_vout == 0 && !memcmp(b->in[1].prev_txid, first, 32) && b->in[1].prev_vout == 1 &&
            btc_verify_p2pkh(b, 0, t->puzzle_spk, BTC_P2PKH_LEN) && btc_verify_p2pkh(b, 1, t->coin_spk[t->f], BTC_P2PKH_LEN);
 }
@@ -803,7 +845,7 @@ session_result session_run(const session_cfg *c, char *why, size_t whylen)
         return stop(&s, "the chain of this home is not ready"), snprintf(why, whylen, "the chain of this home is not ready: %s", cw), SESSION_FAILED;
     /* a payout of this pair signed before, on either side, settled first; then what is at the address, also after a payout: coins that
      * came since */
-    if (!swap_second(&s) || !fees(&s) || !settle(&s)) return SESSION_FAILED;
+    if (!swap_second(&s) || !fees(&s) || !settle(&s) || !watch_check(&s)) return SESSION_FAILED;
     const bool was_paid = c->paid && c->paid->paid_at;
     reclaim_tiny(&s);
     /* the first transaction: the coins of the puzzle back to its address, and the tiny coins */
@@ -823,7 +865,12 @@ session_result session_run(const session_cfg *c, char *why, size_t whylen)
         return stop(&s, "the two homes do not see the same coins at the puzzle address: a later try asks again"), SESSION_FAILED;
     if (!limit_ok(&s) || !plan(&s, &a) || !limit_payout(&s, +1)) return SESSION_FAILED;
     const int signed_a = sign_jointly(&s, &a, a.n_in, 'A');
-    if (signed_a < 1) return (void)limit_payout(&s, -1), SESSION_FAILED;   /* no first transaction here: no try of the payout */
+    if (signed_a < 1) {                                         /* no first transaction here: no try of the payout, unless S holds it and
+                                                                 * sends it (watch_check, at the next session) */
+        if (s.me == s.F) watch_set(&s, &a);
+        return (void)limit_payout(&s, -1), SESSION_FAILED;
+    }
+    watch_set(&s, NULL);                                        /* this try is the one counted: a coin kept from an earlier one goes */
     uint8_t aid[32];
     char hex[65], v[32];
     btc_tx_txid(&a, aid);

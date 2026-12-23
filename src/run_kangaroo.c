@@ -102,6 +102,9 @@ int run_kangaroo(run_ctx *r)
     kang_herd_load(ks);
     char nd[32];
     if (lr == 0) pz_log(PZ_LOG_INFO, "campaign resumed: %s distinguished points loaded from %s", pz_fmt_u64(ks->loaded, nd, sizeof nd), ks->log_path);
+    else if (ks->nhin)                                            /* the walkers of an earlier run, but no points: dp.bin was removed or lost */
+        pz_log(PZ_LOG_WARN, "kangaroo: the walkers of the last run continue, but %s is new: the distinguished points they found are gone (a copy of "
+               "dp.bin, if there is one, goes back in its place before the next start)", ks->log_path);
     r->progress = kang_progress;
     r->checkpoint = kang_checkpoint;
 

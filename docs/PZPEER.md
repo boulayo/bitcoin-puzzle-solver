@@ -133,7 +133,10 @@ work together is the test of this section.
   `./pzpeer node --puzzle 70 --allow-solved` on a rented server: it keeps their points, tells each of the coincidence
   and relays their session, for which the clocks of the two computers must agree within a minute.
 - With `--contact HOST:PORT` a home gets the public address of the reachable one directly, when the BitTorrent DHT, which
-  needs outgoing UDP, is out of reach.
+  needs outgoing UDP, is out of reach. A host name, there or in an `entry=` line of the network file, is looked up through the
+  system's DNS, which nothing authenticates: whoever answers it first chooses the node this home talks to first, and a node of its
+  own could keep this home among its nodes alone (the records and the identities are proven whatever the node, so it gains the
+  points this home publishes, not the key). An IP address, or several contacts, leaves it less.
 
 **Which puzzle.** The two homes make about 2^((N + 1) / 2) steps between them on puzzle N (twice the square root of its
 range; a step is one jump of a walker); `pzsolve bench` shows the kangaroo steps per second of a machine. The solved
