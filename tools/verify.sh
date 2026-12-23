@@ -407,8 +407,14 @@ rm -rf "$T/a8"; run_until 'grep -q "table 32.00 MiB" "$T/a8/a/log.txt" 2>/dev/nu
 sec_asanocl() {
 step "AddressSanitizer + UndefinedBehaviorSanitizer: GPU paths"
 export ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
-rm -rf "$T/a4"; run env PZ_OPENCL_ALL=1 build/asan/pzsolve hunt -p 26 -a "$A" -c a -d "$T/a4" --ui log -q --gpu 0 --no-cpu
-check_found "$T/a4/a" "$K" && echo "  OK linear on OpenCL (ASan)" || echo "  (OpenCL not available or not used: ignored)"
+# a machine without any GPU device has nothing to run the OpenCL search on: the check is skipped, as the sections whose tools are not
+# installed are; with a device, an exit status other than 0 (an ASan report ends the run that way) is a failure
+rm -rf "$T/a4"
+OCL=$(env PZ_OPENCL_ALL=1 build/asan/pzsolve hunt -p 26 -a "$A" -c a -d "$T/a4" --ui log -q --gpu 0 --no-cpu 2>&1); RC=$?
+if grep -q "no GPU device found" <<<"$OCL"; then echo "  no OpenCL device on this machine: the linear search on OpenCL under ASan is skipped"
+elif [ "$RC" -ne 0 ]; then tail -20 <<<"$OCL"; echo "!!!! FAILED: linear on OpenCL (ASan), exit status $RC"; fail=$((fail+1))
+elif check_found "$T/a4/a" "$K"; then echo "  OK linear on OpenCL (ASan)"
+else echo "  (OpenCL not available or not used: ignored)"; fi
 
 $MOCK ASAN_OPTIONS=detect_leaks=1 build/asan/pzsolve selftest 2>&1 | grep -q "Mock CUDA GPU (CPU) via CUDA  *kernels identical to the CPU" && echo "  OK GPU self-test via CUDA (ASan)" || { echo "  FAIL GPU self-test via CUDA (ASan)"; fail=$((fail+1)); }
 }

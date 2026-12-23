@@ -129,7 +129,8 @@ other. The checks:
 7. the **aarch64** build, cross-compiled and tried under QEMU user-mode emulation (the NEON and SHA-256 code of the library and of the engines);
 8. the **Windows** exe (static MinGW-w64): `check_binary.sh windows`, the unit tests, self-test and campaigns under Wine, with the simulated driver as `nvcuda.dll`.
 
-(The steps whose tools are not installed, such as Valgrind, QEMU or Wine, are skipped with a message.) The release stops at the first error. If the machine has a GPU (CUDA or OpenCL), also run `pzsolve selftest` and `pzsolve bench`
+(The steps whose tools are not installed, such as Valgrind, QEMU or Wine, and the OpenCL search on a machine without an OpenCL
+device, are skipped with a message.) The release stops at the first error. If the machine has a GPU (CUDA or OpenCL), also run `pzsolve selftest` and `pzsolve bench`
 and check that the GPU self-test passes.
 
 The check that the committed PTX modules (`src/kernels/ptx/`) are what the kernels (`src/kernels/*.cl`) generate is made by `verify.sh`

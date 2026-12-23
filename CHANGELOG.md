@@ -23,6 +23,8 @@ points of `dp.bin` stay valid, and the walkers of the next session take the corr
 - `merge` writes what it merged, and a key found, to the log of the campaign, as `hunt` does.
 - A `campaign.conf` whose `chunk_bits` or `dp_bits` is beyond what any search could use is refused as damaged, with the reason.
 - A file that could not be read to its end (an error of the disk) no longer passes for a shorter file.
+- `tools/verify.sh`: on a machine without any OpenCL device the OpenCL search under AddressSanitizer is skipped with a message, as the
+  checks whose tools are missing are, instead of being counted as a failure that stops the release.
 
 ### Security
 - `dp.bin` of a campaign was opened by its name, through a link: a campaign folder copied from elsewhere could hold a link in its place,
