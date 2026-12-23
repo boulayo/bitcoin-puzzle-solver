@@ -3,7 +3,7 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/).
 Each release is tagged `vX.Y.Z` (see [`docs/en/RELEASING.md`](https://github.com/boulayo/bitcoin-puzzle-solver/blob/main/docs/en/RELEASING.md)).
 
-## [1.23.5] — unreleased
+## [1.23.5] — 2026-12-23
 
 The kangaroo kept too few of the meetings of its walkers; and the fixes of a third review. Campaigns of 1.23.4 resume as they are: the
 points of `dp.bin` stay valid, and the walkers of the next session take the corrected rule.
