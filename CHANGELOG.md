@@ -221,6 +221,8 @@ two different routers, and a payout on the main chain, did not:
   walkers found are gone, instead of continuing in silence; and `herd.bin` gives at most twice the walkers of the run, so that a
   damaged or foreign file cannot make the start take the whole memory.
 - A file that could not be read to its end (an error of the disk) no longer passes for a shorter file.
+- A `campaign.conf` whose `chunk_bits` is above 256 or whose `dp_bits` is above 64 (a damaged file) is refused where it is read,
+  with the reason, instead of further on.
 - pzsign is built on OpenSSL 3.6.5 (`signer/openssl.sh`); the copy of cb-mpc, which checks the exact version for the OpenSSL
   structures it copies, accepts it, as the file those structures come from is the same in both releases (`signer/vendor/README.md`).
 

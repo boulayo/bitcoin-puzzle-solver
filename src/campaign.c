@@ -487,6 +487,7 @@ int cfg_load(campaign_cfg *c, const char *path, char *err, size_t errlen)
     }
     GET("chunk_bits") c->chunk_bits = (unsigned)pz_strtou64(v);
     GET("dp_bits") c->dp_bits = (unsigned)pz_strtou64(v);
+    if (c->chunk_bits > 256 || c->dp_bits > 64) BAD("invalid chunk_bits or dp_bits in %s", path);   /* a damaged file: each mode checks its own bounds later */
     GET("bsgs_entries") c->bsgs_t = pz_strtou64(v);
     GET("part")
     if (v[0]) {
